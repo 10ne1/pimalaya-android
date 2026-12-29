@@ -24,6 +24,7 @@ import org.pimalaya.contact.BookEntry;
 import org.pimalaya.contact.CardStore;
 import org.pimalaya.contact.PimdirContacts;
 import org.pimalaya.file.FileStore;
+import org.pimalaya.mail.MailNetwork;
 import org.pimalaya.mail.MailReader;
 import org.pimalaya.mail.MailStager;
 import org.pimalaya.mail.MailState;
@@ -51,7 +52,7 @@ import java.util.Set;
  *
  * <p>Own files and preferences, {@link SyncPasses} wired as the job wires them;
  * devices share only server and network ({@link #network}). Steps and passes
- * gate on {@link SyncCoordinator#wifi(Context)}: tests go on Wi-Fi.
+ * gate on {@link MailNetwork#allowed}: tests go on Wi-Fi.
  */
 final class E2eDevice {
     /** The network a device sees, injected into Robolectric's connectivity. */
@@ -123,9 +124,9 @@ final class E2eDevice {
                                 NetworkInfo.State.CONNECTED));
     }
 
-    /** Whether the app's Wi-Fi gate lets mail list on this device. */
+    /** Whether the app's network gate lets mail list on this device. */
     boolean wifi() {
-        return SyncCoordinator.wifi(context);
+        return MailNetwork.allowed(context);
     }
 
     /**

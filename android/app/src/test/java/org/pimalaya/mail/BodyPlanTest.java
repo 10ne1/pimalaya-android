@@ -106,7 +106,12 @@ public class BodyPlanTest {
     }
 
     private BodyPlan.Plan plan() {
-        return BodyPlan.of(context, store, accounts, MailState.of(context));
+        return BodyPlan.of(context, store, accounts, MailState.of(context), true);
+    }
+
+    /** The plan on mobile data, mail turned on there. */
+    private BodyPlan.Plan meteredPlan() {
+        return BodyPlan.of(context, store, accounts, MailState.of(context), false);
     }
 
     /** The planned rows of the account, in order, as collection and link id. */
@@ -215,6 +220,30 @@ public class BodyPlanTest {
         MailOffline.setWhole(context, collection("Archive"), true);
 
         assertEquals(List.of(collection("Archive") + " 1"), planned(plan()));
+    }
+
+    @Test
+    public void onMobileDataAMailboxKeptWholePlansItsWindowAlone() {
+        message("Archive", "1", OLD, null);
+        message("Archive", "2", NEW, null);
+        message("Junk", "3", NEW, null);
+        shown("Archive", true);
+        shown("Junk", true);
+        MailOffline.setWhole(context, collection("Archive"), true);
+        MailOffline.setWhole(context, collection("Junk"), true);
+
+        assertEquals(List.of(collection("Archive") + " 2"), planned(meteredPlan()));
+        assertEquals("all of it on Wi-Fi", 3, plan().planned());
+    }
+
+    @Test
+    public void onMobileDataAWholeMailboxStillOwes() {
+        message("Archive", "1", OLD, null);
+        shown("Archive", true);
+        MailOffline.setWhole(context, collection("Archive"), true);
+        MailOwed.owe(context, collection("Archive"), List.of("1"));
+
+        assertEquals(List.of(collection("Archive") + " 1"), planned(meteredPlan()));
     }
 
     @Test

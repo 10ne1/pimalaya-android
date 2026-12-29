@@ -619,10 +619,10 @@ public final class MailList implements SelectionBar.Owner {
     /**
      * The line under the footer's button: about how many a step brings.
      *
-     * <p>Per account, or per mailbox ({@code perMailbox}), and that it waits
-     * for Wi-Fi when there is none.
+     * <p>Per account, or per mailbox ({@code perMailbox}), and what network it
+     * waits for unless {@code allowed} on this one.
      */
-    static String info(android.content.Context context, boolean wifi, boolean perMailbox) {
+    static String info(android.content.Context context, boolean allowed, boolean perMailbox) {
         String line =
                 context.getResources()
                         .getQuantityString(
@@ -631,7 +631,14 @@ public final class MailList implements SelectionBar.Owner {
                                         : R.plurals.mail_more_info,
                                 MailStep.COUNT,
                                 MailStep.COUNT);
-        return wifi ? line : line + " · " + context.getString(R.string.mail_more_wifi);
+        if (allowed) {
+            return line;
+        }
+        int waits =
+                MailNetwork.onMobileData(context)
+                        ? R.string.mail_more_network
+                        : R.string.mail_more_wifi;
+        return line + " · " + context.getString(waits);
     }
 
     /** What the footer's button offers. */
@@ -640,18 +647,18 @@ public final class MailList implements SelectionBar.Owner {
         LOAD,
         /** A step or another pass holds the sync: disabled, loading. */
         LOADING,
-        /** No Wi-Fi: disabled, its line saying it waits for it. */
-        WIFI
+        /** No network mail may sync on: disabled, its line saying so. */
+        WAITING
     }
 
     /**
-     * The footer's state: waiting off Wi-Fi, loading while busy, else ready.
+     * The footer's state: waiting for a network, loading while busy, else ready.
      *
      * <p>Loading while the sync is held, so a second tap queues nothing.
      */
-    static FooterState footerState(boolean wifi, boolean busy) {
-        if (!wifi) {
-            return FooterState.WIFI;
+    static FooterState footerState(boolean allowed, boolean busy) {
+        if (!allowed) {
+            return FooterState.WAITING;
         }
         return busy ? FooterState.LOADING : FooterState.LOAD;
     }
@@ -670,8 +677,8 @@ public final class MailList implements SelectionBar.Owner {
             view = LayoutInflater.from(host).inflate(R.layout.item_mail_window, parent, false);
         }
         Footer footer = layout.footer;
-        boolean wifi = sync.wifi();
-        FooterState state = footerState(wifi, sync.syncHeld());
+        boolean allowed = sync.mailAllowed();
+        FooterState state = footerState(allowed, sync.syncHeld());
         android.widget.Button load = view.findViewById(R.id.mail_window_load);
         load.setEnabled(state == FooterState.LOAD);
         load.setAlpha(state == FooterState.LOAD ? 1f : 0.6f);
@@ -679,7 +686,7 @@ public final class MailList implements SelectionBar.Owner {
                 state == FooterState.LOADING ? R.string.mail_more_loading : R.string.mail_more_load);
         load.setOnClickListener(tapped -> sync.loadMore(footer.steps));
         ((TextView) view.findViewById(R.id.mail_window_info))
-                .setText(info(host, wifi, footer.perMailbox));
+                .setText(info(host, allowed, footer.perMailbox));
         return view;
     }
 

@@ -453,6 +453,11 @@ public class MailStepTest {
                 "About 25 more per account · Waits for Wi-Fi",
                 MailList.info(context, false, false));
         assertEquals("About 25 more per mailbox", MailList.info(context, true, true));
+
+        MailNetwork.setOnMobileData(context, true);
+        assertEquals(
+                "About 25 more per account · Waits for a network",
+                MailList.info(context, false, false));
     }
 
     @Test
@@ -478,10 +483,10 @@ public class MailStepTest {
     public void theFooterSaysItIsLoadingWhileTheSyncIsHeld() {
         assertEquals(MailList.FooterState.LOAD, MailList.footerState(true, false));
         assertEquals(MailList.FooterState.LOADING, MailList.footerState(true, true));
-        assertEquals(MailList.FooterState.WIFI, MailList.footerState(false, false));
+        assertEquals(MailList.FooterState.WAITING, MailList.footerState(false, false));
         assertEquals(
-                "no step runs off Wi-Fi",
-                MailList.FooterState.WIFI,
+                "no step runs off the network",
+                MailList.FooterState.WAITING,
                 MailList.footerState(false, true));
         assertEquals("Loading more", context.getString(R.string.mail_more_loading));
     }

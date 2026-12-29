@@ -215,6 +215,9 @@ public class WrongGrantTest {
         public void bodiesChanged() {}
 
         @Override
+        public void networkChanged() {}
+
+        @Override
         public long contactsIngested() {
             return 0;
         }

@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added a conflict page for the contacts, entries and tasks edited on both sides.
 - Added background sync, and a sync dock showing each step.
 - Added a mail download window, older mail loaded on demand.
+- Added a setting syncing mail on mobile data too, off by default.
 - Added two-way sync with the phone's own contacts and calendars.
 - Added a guard holding back a mass deletion made on the phone.
 - Added one message list across accounts and mailboxes.

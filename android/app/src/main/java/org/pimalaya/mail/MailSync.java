@@ -12,8 +12,8 @@ public interface MailSync {
     /** Whether the sync is held: a step asked for now would do nothing. */
     boolean syncHeld();
 
-    /** Whether the network is not metered. */
-    boolean wifi();
+    /** Whether mail may sync on this network ({@link MailNetwork#allowed}). */
+    boolean mailAllowed();
 
     /** Whether a network is there at all. */
     boolean online();

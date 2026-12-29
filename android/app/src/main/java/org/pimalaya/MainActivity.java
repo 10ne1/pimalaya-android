@@ -346,7 +346,7 @@ public class MainActivity extends Host
         accountSettings.openCalendars(calendarPage::open);
         // NOTE: a restore reloads the lists, so the page is built after them.
         deletedPage = new DeletedItemsPage(this, syncParts, passes, accounts, this::reload);
-        appSettings = new org.pimalaya.setup.AppSettings(this);
+        appSettings = new org.pimalaya.setup.AppSettings(this, sync::networkRuleChanged);
         // NOTE: the two flows reference each other (grants land back in
         // the wizard), so one side binds late.
         oauth = new OauthFlow(this, clients.account(), this);
@@ -1514,6 +1514,11 @@ public class MainActivity extends Host
         if (drawer != null && drawer.isDrawerOpen(Gravity.START)) {
             reloadHome();
         }
+    }
+
+    @Override
+    public void networkChanged() {
+        mailList.redrawFooter();
     }
 
     /** The contacts list's pull ({@link SyncCoordinator#syncContacts}). */

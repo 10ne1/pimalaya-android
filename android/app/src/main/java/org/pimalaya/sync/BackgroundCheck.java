@@ -28,6 +28,7 @@ import org.pimalaya.account.PimDomain;
 import org.pimalaya.account.SecureStore;
 import org.pimalaya.account.SyncScope;
 import org.pimalaya.contact.ContactEngine;
+import org.pimalaya.mail.MailNetwork;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.pimdir.PimdirDb;
@@ -262,9 +263,7 @@ public final class BackgroundCheck {
         }
         // NOTE: a run lists no mail on a metered network, the outbox going
         // out all the same; the next run on Wi-Fi brings what arrived.
-        android.net.ConnectivityManager connectivity =
-                context.getSystemService(android.net.ConnectivityManager.class);
-        boolean listing = connectivity != null && !connectivity.isActiveNetworkMetered();
+        boolean listing = MailNetwork.allowed(context);
         SyncPasses.MailPass pass = passes.mailPass(mailScope, listing);
         if (pass.failure != null) {
             Log.w("pimalaya", "background mail sync failed", pass.failure);

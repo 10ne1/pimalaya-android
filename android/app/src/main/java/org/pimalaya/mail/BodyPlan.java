@@ -30,9 +30,16 @@ public final class BodyPlan {
      * <p>Messages from the frontier (junk and trash out), whole mailboxes, and
      * owed ones ({@link MailOwed}) last; shown mailboxes first, newest first;
      * none failed or gone since last listed ({@link MailBodies.Run#plan}).
+     *
+     * @param unmetered whether whole mailboxes download below their window; on
+     *     mobile data each is planned as one not kept whole
      */
     public static Plan of(
-            Context context, MailStore mail, List<AccountEntry> accounts, MailState state) {
+            Context context,
+            MailStore mail,
+            List<AccountEntry> accounts,
+            MailState state,
+            boolean unmetered) {
         MailBodies.Run run = new MailBodies.Run(state);
         Map<String, Integer> left = new LinkedHashMap<>();
         int planned = 0;
@@ -58,6 +65,12 @@ public final class BodyPlan {
                 // bodies included; what it owes waits for it to be ticked.
                 if (!shown.chosen(stored.id)) {
                     continue;
+                }
+                if (whole && !unmetered) {
+                    if (!MailBodies.downloads(stored.role, false)) {
+                        continue;
+                    }
+                    whole = false;
                 }
                 boolean first = shown.accepts(email, stored.id);
                 List<String> into =
