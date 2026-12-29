@@ -35,6 +35,7 @@
     <string name="field_application">Application</string>
     <string name="application_custom">Custom</string>
     <string name="application_unavailable">Pimalaya has no application at this server. Pick Custom.</string>
+    <string name="field_protocol">Protocol</string>
     <string name="field_security">Security</string>
     <string name="security_starttls" translatable="false">STARTTLS</string>
     <string name="security_tls" translatable="false">SSL/TLS</string>
@@ -207,7 +208,7 @@
     <string name="signin_custom">Custom settings</string>
     <string name="custom_server">Server</string>
     <string name="custom_port">Port</string>
-    <string name="server_insecure">Only encrypted servers are accepted: imaps:// for mail, https:// for contacts and calendars, smtps:// or smtp:// for sending.</string>
+    <string name="server_insecure">Only encrypted servers are accepted: imaps:// for mail, https:// for JMAP, contacts and calendars, smtps:// or smtp:// for sending.</string>
     <string name="server_not_ascii">%1$s is not ASCII: type it in its Punycode form (xn--…), as any IDNA converter writes it.</string>
     <string name="token_refused">Token not accepted</string>
     <string name="oauth_title">Your OAuth client</string>

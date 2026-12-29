@@ -187,6 +187,24 @@ final class SetupPlan {
         }
     }
 
+    /**
+     * The service a server typed for a domain is read over: JMAP when picked,
+     * else the domain's own protocol.
+     */
+    static String typedService(PimDomain domain, boolean jmap) {
+        if (jmap) {
+            return "jmap";
+        }
+        switch (domain) {
+            case MAIL:
+                return "imap";
+            case CONTACTS:
+                return "carddav";
+            default:
+                return "caldav";
+        }
+    }
+
     /** The first sending row that goes with what mail is read through. */
     static SubmitOption firstOffered(SetupOption selected, List<SubmitOption> options) {
         for (SubmitOption option : options) {

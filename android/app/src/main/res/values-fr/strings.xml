@@ -29,6 +29,7 @@
     <string name="field_application">Application</string>
     <string name="application_custom">Personnalisée</string>
     <string name="application_unavailable">Pimalaya n\'a pas d\'application sur ce serveur. Choisissez Personnalisée.</string>
+    <string name="field_protocol">Protocole</string>
     <string name="field_security">Sécurité</string>
     <string name="signin_through">Même connexion que %1$s</string>
     <string name="signin_done">Connecté</string>
@@ -468,7 +469,7 @@
     <string name="signin_custom">Paramètres personnalisés</string>
     <string name="custom_server">Serveur</string>
     <string name="custom_port">Port</string>
-    <string name="server_insecure">Seuls les serveurs chiffrés sont acceptés : imaps:// pour le courrier, https:// pour les contacts et les agendas, smtps:// ou smtp:// pour l\'envoi.</string>
+    <string name="server_insecure">Seuls les serveurs chiffrés sont acceptés : imaps:// pour le courrier, https:// pour JMAP, les contacts et les agendas, smtps:// ou smtp:// pour l\'envoi.</string>
     <string name="server_not_ascii">%1$s n\'est pas en ASCII : saisissez sa forme Punycode (xn--…), telle que l\'écrit tout convertisseur IDNA.</string>
     <string name="token_refused">Jeton refusé</string>
     <string name="oauth_title">Votre client OAuth</string>

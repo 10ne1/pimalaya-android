@@ -1064,10 +1064,21 @@ public final class OnboardingFlow {
 
         PillField port;
 
+        /**
+         * Whether a typed reading form's server is a JMAP one, rather than
+         * the domain's own protocol.
+         */
+        boolean jmap;
+
+        /** The protocol row, shown while the server is typed. */
+        View protocolRow;
+
         /** Whether sending upgrades with STARTTLS rather than starts in TLS. */
         boolean starttls;
 
-        /** The values of the form's security, sign-in and application rows. */
+        /** The values of the form's menu rows. */
+        TextView protocolValue;
+
         TextView securityValue;
 
         TextView authValue;
@@ -1383,6 +1394,9 @@ public final class OnboardingFlow {
             return host.getString(R.string.signin_custom);
         }
         DomainSetup setup = setups.get(card.domain);
+        if (card.sending && cards.get(cardIndex(PimDomain.MAIL, false)).jmap) {
+            return host.getString(R.string.signin_through, nameOf(false, PimDomain.MAIL));
+        }
         if (!card.sending || sendsOverSession(setup) || sendsThroughGrant(setup)) {
             return sentence(setup.selected);
         }
@@ -1726,6 +1740,7 @@ public final class OnboardingFlow {
         if (card.port != null) {
             card.port.input.setText("");
         }
+        setProtocol(card, false);
         setAuth(card, Auth.PASSWORD);
         card.filling = false;
         card.form = true;
@@ -1751,6 +1766,7 @@ public final class OnboardingFlow {
         card.filling = true;
         card.preset = !typeable(option);
         card.from = option;
+        setProtocol(card, false);
         if (card.preset) {
             card.server.input.setText(
                     option.detail != null ? option.detail : SetupPlan.hostOf(option.baseUrl));
@@ -1883,6 +1899,14 @@ public final class OnboardingFlow {
         }
     }
 
+    /** Sets what a typed reading form's server speaks, its row saying it. */
+    private void setProtocol(Card card, boolean jmap) {
+        card.jmap = jmap;
+        if (card.protocolValue != null) {
+            card.protocolValue.setText(protocolName(SetupPlan.typedService(card.domain, jmap)));
+        }
+    }
+
     /** Sets how a card's form signs in, its row saying it. */
     private void setAuth(Card card, Auth auth) {
         card.auth = auth;
@@ -1950,6 +1974,43 @@ public final class OnboardingFlow {
         showPage();
     }
 
+    /**
+     * The protocol picked in a reading form's menu: by hand, custom.
+     *
+     * <p>JMAP drops a server nobody typed, a discovered one speaking the other
+     * protocol, for the one another section typed: one session serves every
+     * domain. Mail's sending is planned again, JMAP's going through it.
+     */
+    private void pickProtocol(Card card, boolean jmap) {
+        if (jmap == card.jmap) {
+            return;
+        }
+        setProtocol(card, jmap);
+        if (jmap && card.auth == Auth.OAUTH) {
+            setAuth(card, Auth.PASSWORD);
+        }
+        if (jmap && (!card.edited || card.server.text().isEmpty())) {
+            card.server.input.setText(typedJmapServer(card));
+        }
+        layoutForm(card);
+        edited(card);
+        if (card.domain == PimDomain.MAIL) {
+            setups.get(PimDomain.MAIL).selected = jmap ? typedOption(card) : manualOption();
+            replanSending();
+        }
+        showPage();
+    }
+
+    /** The JMAP server typed in another section, empty when none is. */
+    private String typedJmapServer(Card card) {
+        for (Card other : cards) {
+            if (other != card && other.jmap && !other.server.text().isEmpty()) {
+                return other.server.text();
+            }
+        }
+        return "";
+    }
+
     /** The security picked in a sending form's menu: by hand, custom. */
     private void pickSecurity(Card card, boolean starttls) {
         if (starttls == card.starttls) {
@@ -1962,8 +2023,9 @@ public final class OnboardingFlow {
 
     /**
      * The ways a card's form may sign in: a preset's, the ones found for its
-     * server; for sending, OAuth only when mail signs in through the browser,
-     * whose grant then covers it.
+     * server; for a typed JMAP server, a password or a token; for sending,
+     * OAuth only when mail signs in through the browser, whose grant then
+     * covers it.
      */
     private List<Auth> authsOf(Card card) {
         if (card.preset) {
@@ -1976,21 +2038,35 @@ public final class OnboardingFlow {
             }
             return auths;
         }
-        if (!card.sending || setups.get(PimDomain.MAIL).selected.isOauth()) {
+        if (!card.jmap && (!card.sending || setups.get(PimDomain.MAIL).selected.isOauth())) {
             return List.of(Auth.PASSWORD, Auth.TOKEN, Auth.OAUTH);
         }
         return List.of(Auth.PASSWORD, Auth.TOKEN);
     }
 
     /**
-     * Makes a card's form once: a host and a port for mail and sending, the
-     * security for sending, a URL for contacts and calendars, how it signs in,
-     * then a reading form's OAuth application and the user's client; an edit
-     * of the server makes it custom.
+     * Makes a card's form once: a reading form's protocol, a host and a port
+     * for mail and sending, the security for sending, a URL for contacts and
+     * calendars, how it signs in, then a reading form's OAuth application and
+     * the user's client; an edit of the server makes it custom.
      */
     private void ensureForm(Card card) {
         if (card.server != null) {
             return;
+        }
+        if (!card.sending) {
+            List<String> protocols =
+                    List.of(
+                            protocolName(SetupPlan.typedService(card.domain, false)),
+                            protocolName(SetupPlan.typedService(card.domain, true)));
+            LinearLayout protocol =
+                    menuRow(
+                            R.string.field_protocol,
+                            protocols.get(card.jmap ? 1 : 0),
+                            row -> showMenu(row, protocols, index -> pickProtocol(card, index == 1)));
+            card.protocolValue = (TextView) protocol.getChildAt(1);
+            card.protocolRow = protocol;
+            card.formViews.add(protocol);
         }
         if (card.dav()) {
             card.server = PillField.labeled(host, R.string.field_url, "", false, true);
@@ -2094,19 +2170,22 @@ public final class OnboardingFlow {
     }
 
     /**
-     * Shows what a card's form asks: its port unless a preset's, whose server
-     * is said rather than typed; while it signs in with OAuth, the application
-     * and, for Custom, the user's client, by issuer or by endpoints.
+     * Shows what a card's form asks: its protocol and port unless a preset's,
+     * whose server is said rather than typed, a JMAP server being a URL; while
+     * it signs in with OAuth, the application and, for Custom, the user's
+     * client, by issuer or by endpoints.
      */
     private void layoutForm(Card card) {
         card.server.input.setEnabled(!card.preset);
         if (card.port != null) {
-            card.port.view.setVisibility(card.preset ? View.GONE : View.VISIBLE);
+            card.port.view.setVisibility(card.preset || card.jmap ? View.GONE : View.VISIBLE);
         }
-        if (card.dav()) {
-            ((TextView) card.server.view.getChildAt(0))
-                    .setText(card.preset ? R.string.custom_server : R.string.field_url);
+        if (card.protocolRow != null) {
+            card.protocolRow.setVisibility(card.preset ? View.GONE : View.VISIBLE);
         }
+        boolean url = !card.preset && (card.dav() || card.jmap);
+        ((TextView) card.server.view.getChildAt(0))
+                .setText(url ? R.string.field_url : R.string.custom_server);
         boolean oauth = card.auth == Auth.OAUTH;
         if (card.sending) {
             card.throughMail.setVisibility(oauth ? View.VISIBLE : View.GONE);
@@ -2268,6 +2347,9 @@ public final class OnboardingFlow {
 
     /** Where a custom reading form signs in, null when it is not encrypted. */
     private static String customUrl(Card card) {
+        if (card.jmap) {
+            return Endpoints.jmapUrl(card.server.text());
+        }
         if (card.port == null) {
             return Endpoints.manualUrl(card.domain, card.server.text());
         }
@@ -2435,10 +2517,7 @@ public final class OnboardingFlow {
      */
     private SetupOption typedOption(Card card) {
         String url = customUrl(card);
-        String service =
-                card.domain == PimDomain.MAIL
-                        ? "imap"
-                        : card.domain == PimDomain.CONTACTS ? "carddav" : "caldav";
+        String service = SetupPlan.typedService(card.domain, card.jmap);
         String server = SetupPlan.hostOf(url);
         AuthMethod method;
         String resource = null;

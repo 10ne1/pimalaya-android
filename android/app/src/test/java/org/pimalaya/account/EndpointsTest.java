@@ -41,6 +41,19 @@ public class EndpointsTest {
     }
 
     @Test
+    public void aTypedJmapServerIsHttpsOrNothing() {
+        assertEquals("jmap://jmap.example.org", Endpoints.jmapUrl(" jmap.example.org "));
+        assertEquals("jmap://jmap.example.org:8443", Endpoints.jmapUrl("jmap.example.org:8443"));
+        assertEquals(
+                "jmap://api.example.org/jmap/session",
+                Endpoints.jmapUrl("https://api.example.org/jmap/session"));
+        assertNull(Endpoints.jmapUrl("http://jmap.example.org"));
+        assertNull(Endpoints.jmapUrl("imaps://mail.example.org:993"));
+        assertNull(Endpoints.jmapUrl("jmap.bücher.de"));
+        assertNull(Endpoints.jmapUrl(""));
+    }
+
+    @Test
     public void aTypedSubmissionServerIsSmtpOrNothing() {
         assertEquals("smtps://smtp.example.org:465", Endpoints.submitUrl("smtp.example.org"));
         assertEquals("smtp://smtp.example.org:587", Endpoints.submitUrl("smtp.example.org:587"));

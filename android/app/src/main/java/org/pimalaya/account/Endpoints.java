@@ -49,6 +49,17 @@ public final class Endpoints {
     }
 
     /**
+     * A typed JMAP server as the base its session is read from.
+     *
+     * <p>A host alone, whose session its well-known names (RFC 8620 section
+     * 2.2), or the session's own https URL; null for any other scheme.
+     */
+    public static String jmapUrl(String entered) {
+        String url = manualUrl(PimDomain.CONTACTS, entered);
+        return url == null ? null : AccountClient.jmapBase(url);
+    }
+
+    /**
      * The host a server field names when it is not ASCII, else null.
      *
      * <p>Such a host is refused, to be typed in its Punycode form ({@code
