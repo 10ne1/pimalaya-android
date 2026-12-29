@@ -244,6 +244,30 @@ public class SetupPlanTest {
                         .isEmpty());
     }
 
+    /** A typed JMAP server serves any domain and sends mail over its session. */
+    @Test
+    public void aTypedServerIsReadOverItsDomainsProtocolOrJmap() {
+        assertEquals("imap", SetupPlan.typedService(PimDomain.MAIL, false));
+        assertEquals("carddav", SetupPlan.typedService(PimDomain.CONTACTS, false));
+        assertEquals("caldav", SetupPlan.typedService(PimDomain.CALENDAR, false));
+        for (PimDomain domain : PimDomain.values()) {
+            assertEquals("jmap", SetupPlan.typedService(domain, true));
+        }
+
+        String base = AccountClient.jmapBase("jmap.example.org");
+        SetupOption typed =
+                new SetupOption(
+                        SetupPlan.typedService(PimDomain.MAIL, true),
+                        "JMAP",
+                        "jmap.example.org",
+                        base,
+                        null,
+                        AuthMethod.password(),
+                        null);
+        assertFalse(typed.isManual());
+        assertFalse(typed.asksSubmission());
+    }
+
     /** Google's rule names its CardDAV and CalDAV too; only its APIs are offered. */
     @Test
     public void googleConnectsOverItsApisAlone() {

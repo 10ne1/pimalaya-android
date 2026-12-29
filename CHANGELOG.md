@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added automatic setup from an email address or a domain.
 
   Provider rules, PACC, autoconfig, CardDAV, CalDAV and JMAP discovery, over DNS-over-HTTPS.
+- Added a JMAP server entered by hand, for an address whose domain does not name it.
 - Added sign-in by password, API token or OAuth 2.0.
 
   Google and Microsoft clients ship with the app; custom and self-registered clients work too.
