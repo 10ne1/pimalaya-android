@@ -32,6 +32,7 @@ import org.pimalaya.mail.MailBodies;
 import org.pimalaya.mail.MailEngine;
 import org.pimalaya.mail.MailFill;
 import org.pimalaya.mail.MailList;
+import org.pimalaya.mail.MailNetwork;
 import org.pimalaya.mail.MailState;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.MailSync;
@@ -87,6 +88,9 @@ public final class SyncCoordinator implements MailSync {
 
         /** Redraws what shows bodies left to download, drawer pills (main). */
         void bodiesChanged();
+
+        /** Redraws what says it waits for a network, the mail footer (main). */
+        void networkChanged();
 
         /** When a pass last brought a Contacts-app edit in (any thread). */
         long contactsIngested();
@@ -162,6 +166,9 @@ public final class SyncCoordinator implements MailSync {
 
     /** The body step's plan for the loop under way, else null; io thread. */
     private MailBodies.Run bodies;
+
+    /** Whether {@link #bodies} was planned on an unmetered network. */
+    private boolean plannedUnmetered;
 
     /** Whether the body step replans at its next step (a pass, a setting). */
     private volatile boolean replanBodies;
@@ -515,7 +522,7 @@ public final class SyncCoordinator implements MailSync {
         }
         // NOTE: on a metered network the outbox still goes out, and the
         // listing waits for Wi-Fi.
-        boolean listing = wifi();
+        boolean listing = mailAllowed();
         MergedFilter filter = filterOf(PimDomain.MAIL);
         host.io.execute(
                 () -> {
@@ -530,7 +537,7 @@ public final class SyncCoordinator implements MailSync {
                                     report(pass.failure);
                                 }
                                 if (!listing) {
-                                    waitForWifi(() -> syncMail(role));
+                                    waitForNetwork(() -> syncMail(role));
                                 }
                                 fillMail();
                             });
@@ -631,7 +638,7 @@ public final class SyncCoordinator implements MailSync {
         if (!startSync()) {
             return;
         }
-        boolean listing = wifi();
+        boolean listing = mailAllowed();
         host.io.execute(
                 () -> {
                     progress.planSync(PimDomain.CONTACTS, SyncScope.all(host), null);
@@ -649,7 +656,7 @@ public final class SyncCoordinator implements MailSync {
                                 screens.reload(PimDomain.CALENDAR);
                                 reportSync(outcome);
                                 if (!listing) {
-                                    waitForWifi(() -> syncMail(null));
+                                    waitForNetwork(() -> syncMail(null));
                                 }
                                 fillMail();
                                 // NOTE: one error dialog, the contacts
@@ -771,12 +778,13 @@ public final class SyncCoordinator implements MailSync {
     /**
      * The mail tab's first sync: a {@link org.pimalaya.mail.MailStep} each.
      *
-     * <p>On each owing account's one session, on Wi-Fi only; otherwise the dock
-     * says it waits, and it runs once Wi-Fi is back.
+     * <p>On each owing account's one session, where mail may sync ({@link
+     * MailNetwork}); otherwise the dock says it waits, and it runs once such a
+     * network is back.
      */
     private void firstMail(List<AccountEntry> owing) {
-        if (!wifi()) {
-            waitForWifi(() -> firstSyncIfOwed(screens.shown()));
+        if (!mailAllowed()) {
+            waitForNetwork(() -> firstSyncIfOwed(screens.shown()));
             return;
         }
         progress.syncAccount(null);
@@ -879,12 +887,12 @@ public final class SyncCoordinator implements MailSync {
     /**
      * The first step of each never-listed mailbox of {@code taken}.
      *
-     * <p>By account, about 50 newest messages each, under the dock, on Wi-Fi
-     * only (once back otherwise); their bodies download after.
+     * <p>By account, about 50 newest messages each, under the dock, where mail
+     * may sync (once back otherwise); their bodies download after.
      */
     public void firstOfMailboxes(Map<String, List<String>> taken) {
-        if (!wifi()) {
-            waitForWifi(() -> firstOfMailboxes(taken));
+        if (!mailAllowed()) {
+            waitForNetwork(() -> firstOfMailboxes(taken));
             return;
         }
         if (isSyncing()) {
@@ -962,9 +970,9 @@ public final class SyncCoordinator implements MailSync {
      * what a first sync or Load more just showed reads whole before any older
      * envelope is listed, and Graph never sees the bodies' batch and three
      * listings at once. A chunk landing bodies to plan has the body step run
-     * beside the listing. Both stop off the foreground or Wi-Fi, on a sync or
-     * a failure, resuming from the store's floors; Gmail and JMAP are not
-     * listed.
+     * beside the listing. Both stop off the foreground or the network, on a
+     * sync or a failure, resuming from the store's floors; the listing runs on
+     * Wi-Fi only; Gmail and JMAP are not listed.
      */
     public void fillMail() {
         replanBodies = true;
@@ -976,7 +984,7 @@ public final class SyncCoordinator implements MailSync {
 
     /** Starts the fill's listing loop on its own thread unless it runs. */
     private void startListing() {
-        if (fillAllowed() && listing.compareAndSet(false, true)) {
+        if (listingAllowed() && listing.compareAndSet(false, true)) {
             fillThread.execute(this::listMail);
         }
     }
@@ -995,10 +1003,17 @@ public final class SyncCoordinator implements MailSync {
 
     /** One step of the body step (io thread), the next queued. */
     private void bodyStep() {
-        if (bodies == null || replanBodies) {
+        boolean unmetered = MailNetwork.unmetered(host);
+        if (bodies == null || replanBodies || plannedUnmetered != unmetered) {
             replanBodies = false;
+            plannedUnmetered = unmetered;
             BodyPlan.Plan plan =
-                    BodyPlan.of(host, mail, passes.accountsFor(PimDomain.MAIL), MailState.of(host));
+                    BodyPlan.of(
+                            host,
+                            mail,
+                            passes.accountsFor(PimDomain.MAIL),
+                            MailState.of(host),
+                            unmetered);
             for (Map.Entry<String, Integer> left : plan.left().entrySet()) {
                 if (left.getValue() == 0) {
                     bodiesLeft.remove(left.getKey());
@@ -1061,7 +1076,7 @@ public final class SyncCoordinator implements MailSync {
                                     new WorkerPool.Source() {
                                         @Override
                                         public String next() {
-                                            MailStore.Edge edge = queue.take(fillAllowed());
+                                            MailStore.Edge edge = queue.take(listingAllowed());
                                             if (edge == null) {
                                                 return null;
                                             }
@@ -1099,7 +1114,7 @@ public final class SyncCoordinator implements MailSync {
             Log.d(
                     "pimalaya",
                     "mail fill " + AccountEntry.redacted(emails.get(index)) + ": "
-                            + queues.get(index).outcome(fillAllowed()));
+                            + queues.get(index).outcome(listingAllowed()));
         }
         closePools(listingPools);
         listing.set(false);
@@ -1146,10 +1161,11 @@ public final class SyncCoordinator implements MailSync {
     /**
      * Whether an account's bodies may download now.
      *
-     * <p>The app in the foreground, no other sync, the account on, and Wi-Fi.
+     * <p>The app in the foreground, no other sync, the account on, and a
+     * network mail may sync on.
      */
     private boolean bodiesAllowed(String accountEmail) {
-        return foreground && !isSyncing() && AccountActivation.enabled(host, accountEmail) && wifi();
+        return fillAllowed() && AccountActivation.enabled(host, accountEmail);
     }
 
     /**
@@ -1265,9 +1281,14 @@ public final class SyncCoordinator implements MailSync {
         pools.clear();
     }
 
-    /** Whether the fill may run now: foreground, no other sync, and Wi-Fi. */
+    /** Whether the fill may run now: foreground, no other sync, a network. */
     private boolean fillAllowed() {
-        return foreground && !isSyncing() && wifi();
+        return foreground && !isSyncing() && mailAllowed();
+    }
+
+    /** Whether the fill may list older mail now: on Wi-Fi, whatever is on. */
+    private boolean listingAllowed() {
+        return fillAllowed() && MailNetwork.unmetered(host);
     }
 
     /** Whether a network is there at all. */
@@ -1279,91 +1300,114 @@ public final class SyncCoordinator implements MailSync {
     }
 
     /**
-     * Whether the network is not metered, the one mail passes and fills run on.
+     * Whether mail passes and steps may run on the network ({@link
+     * MailNetwork#allowed}).
      *
      * <p>Opening one message is an explicit act and fetches on any network
      * ({@link #online}).
      */
     @Override
-    public boolean wifi() {
-        return wifi(host);
-    }
-
-    /** Whether the network a context sees is not metered ({@link #wifi()}). */
-    public static boolean wifi(android.content.Context context) {
-        android.net.ConnectivityManager connectivity =
-                context.getSystemService(android.net.ConnectivityManager.class);
-        return connectivity != null
-                && connectivity.getActiveNetwork() != null
-                && !connectivity.isActiveNetworkMetered();
+    public boolean mailAllowed() {
+        return MailNetwork.allowed(host);
     }
 
     /**
-     * What runs once Wi-Fi is back (a mail sync asked on mobile data), or null.
+     * What runs once mail may sync again (a mail sync asked on mobile data), or
+     * null.
      */
-    private Runnable owedOnWifi;
+    private Runnable owedOnNetwork;
 
     /**
-     * Says on the dock that the mail sync waits for Wi-Fi.
+     * Says on the dock that the mail sync waits for Wi-Fi, or any network.
      *
-     * <p>Runs {@code then} once it is back ({@link #wifiBack}).
+     * <p>Runs {@code then} once it is back ({@link #networkBack}).
      */
-    void waitForWifi(Runnable then) {
-        owedOnWifi = then;
+    void waitForNetwork(Runnable then) {
+        owedOnNetwork = then;
         if (!isSyncing()) {
             SyncDock.Pass wait = new SyncDock.Pass();
             wait.title = host.getString(R.string.sync_line_mail);
-            wait.line = host.getString(R.string.sync_line_wifi);
+            wait.line =
+                    host.getString(
+                            MailNetwork.onMobileData(host)
+                                    ? R.string.sync_line_network
+                                    : R.string.sync_line_wifi);
             wait.total = -1;
             wait.download = true;
             screens.dock().pass(wait);
         }
     }
 
-    /**
-     * Whether {@link #wifiWatch} last heard an unmetered network.
-     *
-     * <p>False until it hears one after it is registered.
-     */
-    private volatile boolean unmetered;
+    /** What {@link #networkWatch} may hear of the network, worst first. */
+    private enum Heard {
+        NONE,
+        METERED,
+        UNMETERED
+    }
 
     /**
-     * Hears Wi-Fi come back while the app is open, once per network.
+     * What {@link #networkWatch} last heard.
      *
-     * <p>Never on the capability changes Wi-Fi reports every few seconds while
+     * <p>None until it hears one after it is registered.
+     */
+    private volatile Heard heard = Heard.NONE;
+
+    /**
+     * Hears a network mail may sync on come back while the app is open.
+     *
+     * <p>Once per network, and once more as Wi-Fi takes over from mobile data.
+     * Never on the capability changes Wi-Fi reports every few seconds while
      * up (signal, bandwidth), each of which would restart the body step and
      * fill.
      */
-    private final android.net.ConnectivityManager.NetworkCallback wifiWatch =
+    private final android.net.ConnectivityManager.NetworkCallback networkWatch =
             new android.net.ConnectivityManager.NetworkCallback() {
                 @Override
                 public void onCapabilitiesChanged(
                         android.net.Network network,
                         android.net.NetworkCapabilities capabilities) {
-                    boolean was = unmetered;
-                    unmetered =
+                    Heard was = heard;
+                    heard =
                             capabilities.hasCapability(
-                                    android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED);
-                    if (unmetered && !was) {
-                        host.postAlive(SyncCoordinator.this::wifiBack);
+                                            android.net.NetworkCapabilities
+                                                    .NET_CAPABILITY_NOT_METERED)
+                                    ? Heard.UNMETERED
+                                    : Heard.METERED;
+                    if (heard.compareTo(was) > 0) {
+                        host.postAlive(SyncCoordinator.this::networkBack);
                     }
                 }
 
                 @Override
                 public void onLost(android.net.Network network) {
-                    unmetered = false;
+                    heard = Heard.NONE;
                 }
             };
 
     /**
-     * Runs what waited for Wi-Fi, then the fill and the bodies (main thread).
+     * Mail turned on or off on mobile data (main thread).
+     *
+     * <p>What waits runs if it now may, else says what it waits for.
      */
-    private void wifiBack() {
-        if (!foreground || !wifi()) {
+    public void networkRuleChanged() {
+        screens.networkChanged();
+        if (owedOnNetwork != null && !mailAllowed()) {
+            waitForNetwork(owedOnNetwork);
+        }
+        networkBack();
+    }
+
+    /**
+     * Runs what waited for a network, then the fill and the bodies (main
+     * thread).
+     */
+    private void networkBack() {
+        if (!foreground || !mailAllowed()) {
             return;
         }
-        Runnable owed = owedOnWifi;
-        owedOnWifi = null;
+        screens.networkChanged();
+        Runnable owed = owedOnNetwork;
+        owedOnNetwork = null;
         if (owed != null) {
             screens.dock().synced();
             owed.run();
@@ -1372,7 +1416,7 @@ public final class SyncCoordinator implements MailSync {
     }
 
     /**
-     * Takes the footer's {@code steps} under the dock, on Wi-Fi only.
+     * Takes the footer's {@code steps} under the dock, where mail may sync.
      *
      * <p>One after another, each account's on its one session: Gmail over All
      * Mail or its one shown label, others by mailbox. Then the list reloads and
@@ -1380,7 +1424,7 @@ public final class SyncCoordinator implements MailSync {
      */
     @Override
     public void loadMore(List<MailList.Step> steps) {
-        if (isSyncing() || !wifi()) {
+        if (isSyncing() || !mailAllowed()) {
             return;
         }
         // NOTE: while the fill lists the older envelopes, a step the store
@@ -1477,7 +1521,8 @@ public final class SyncCoordinator implements MailSync {
     }
 
     /**
-     * The activity in the foreground: fill and body step resume, Wi-Fi heard.
+     * The activity in the foreground: fill and body step resume, the network
+     * heard.
      */
     public void resumed() {
         // NOTE: the background fill stops when the app leaves the
@@ -1486,20 +1531,20 @@ public final class SyncCoordinator implements MailSync {
         android.net.ConnectivityManager connectivity =
                 host.getSystemService(android.net.ConnectivityManager.class);
         if (connectivity != null) {
-            unmetered = false;
-            connectivity.registerDefaultNetworkCallback(wifiWatch);
+            heard = Heard.NONE;
+            connectivity.registerDefaultNetworkCallback(networkWatch);
         }
         fillMail();
     }
 
-    /** The activity leaving the foreground: the fill stops, Wi-Fi unheard. */
+    /** The activity leaving the foreground: the fill stops, nothing heard. */
     public void paused() {
         foreground = false;
         android.net.ConnectivityManager connectivity =
                 host.getSystemService(android.net.ConnectivityManager.class);
         if (connectivity != null) {
             try {
-                connectivity.unregisterNetworkCallback(wifiWatch);
+                connectivity.unregisterNetworkCallback(networkWatch);
             } catch (IllegalArgumentException unregistered) {
                 // NOTE: never registered, the resume having failed early.
             }

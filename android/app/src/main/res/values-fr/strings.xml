@@ -61,6 +61,9 @@
     <string name="settings_signin_label">Connexion</string>
     <!-- Les réglages de l'app (AppSettings). -->
     <string name="settings_title">Réglages</string>
+    <string name="settings_mail_label">E-mails</string>
+    <string name="mail_mobile_data">Synchroniser les e-mails en données mobiles</string>
+    <string name="mail_mobile_data_note">Désactivé, les e-mails attendent le Wi-Fi. Activé, les nouveaux messages, leurs pièces jointes et « Charger plus » utilisent aussi les données mobiles. Le téléchargement de tous les anciens e-mails attend toujours le Wi-Fi.</string>
     <string name="settings_calendar_label">Agenda</string>
     <string name="settings_notifications_label">Notifications</string>
     <string name="locked_details">Expéditeur et objet sur l\'écran verrouillé</string>
@@ -195,6 +198,7 @@
         <item quantity="other">Environ %1$d de plus par boîte</item>
     </plurals>
     <string name="mail_more_wifi">Attend le Wi-Fi</string>
+    <string name="mail_more_network">Attend le réseau</string>
     <string name="mail_window_all">Tous mes e-mails</string>
     <string name="mail_window_release_title">Libérer les anciens messages ?</string>
     <string name="mail_window_release_message">Les messages d\'avant le %1$s quittent ce téléphone. Leurs en-têtes restent, la recherche les trouve encore, et en ouvrir un le télécharge à nouveau.</string>
@@ -522,6 +526,7 @@
     <string name="sync_line_starting">Connexion</string>
     <string name="sync_line_account">%1$s · %2$s</string>
     <string name="sync_line_wifi">En attente du Wi-Fi</string>
+    <string name="sync_line_network">En attente du réseau</string>
     <string name="sync_line_mail">Synchronisation des messages</string>
     <string name="sync_line_contacts">Synchronisation des contacts</string>
     <string name="sync_line_calendars">Synchronisation des agendas</string>

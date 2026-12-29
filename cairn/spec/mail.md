@@ -8,7 +8,7 @@ status: current
 
 Mail is a list of summaries: a pass connects to an account on a few sessions and lists its mailboxes on them side by side, storing every message as an item with its summary and sort key and no body, which is what pimdir's detail ladder calls the meta level. The merged list is one descending scan of the sort key across the mail collections the filter lets through, read a page at a time around the scroll position and sized by a count, so a listing never parses a date and never holds the whole store.
 
-A message rises off that rung by being opened, or by a step of its account (about 50 messages brought whole, older than what it holds) and the body step behind the list, on Wi-Fi only: what was fetched is filed as the item's object, as the bytes the server sent, so the item reaches full and every read after it, offline included, is a read of the store.
+A message rises off that rung by being opened, or by a step of its account (about 50 messages brought whole, older than what it holds) and the body step behind the list, on Wi-Fi, or on mobile data once turned on: what was fetched is filed as the item's object, as the bytes the server sent, so the item reaches full and every read after it, offline included, is a read of the store.
 
 Every mailbox but Gmail's and JMAP's runs io-pimdir's sync, on a session of the pass's pool, from its floor: its first pass lists its 50 newest messages, the floor being the `Date` of the 50th by `Date` on IMAP and the oldest `Date` among them elsewhere, and a background fill widens it a chunk of messages at a time toward the account's bound, all of its mail or the last N months on the `Date` header. One LIST names the mailboxes and a few are listed at once, each on its own session, the inbox begun first. A mailbox carrying a `(UIDVALIDITY, HIGHESTMODSEQ)` checkpoint on a QRESYNC server is selected with the QRESYNC parameter, the server streams what moved and what went, and the messages that moved are read for their header fields in the same pass. Anything else is a round: the UIDs `UID SEARCH` finds in the scope, newest first, read 500 at a time by `UID FETCH` for their markers, their size and the header fields pimdir STORAGE Annex A derives a summary from, `Content-Type` among them and no `BODYSTRUCTURE`. The connection ENABLEs CONDSTORE and QRESYNC once when it opens, which RFC 7162 section 3.1 requires before the parameter may be used at all. Every message a page lists arrives named, so it is listed the moment its page lands: there is no probe and no upgrade after the sync. Each page is one write with the round's resume cursor, so a pass cut off resumes below its last page, and only the round's last page retires what it found absent, within the bound; mail outside the bound is never deleted by a sync, only by narrowing the bound.
 
@@ -612,7 +612,7 @@ After a mail tab's first sync, and on every return to the app or pass after it, 
 #### Scenario: A metered network
 - GIVEN a phone on mobile data
 - WHEN the app is open
-- THEN no chunk is listed until Wi-Fi is back
+- THEN no chunk is listed until Wi-Fi is back, mail turned on for mobile data or not
 
 ### Requirement: Each page's time is logged
 A mail pass SHALL log, page by page, how many messages a page listed and the time spent on the network, on the JSON this side reads and writes, in the engine, and in the store's loads and writes; and, for each account's run, its wall time against the network time summed over its mailboxes.
@@ -682,7 +682,7 @@ A mailbox's row on the mail filter page SHALL offer "Download", which after a co
 - THEN every message of the Archive is listed and its body stored, and the account's other mailboxes keep their year and fetch bodies on open
 
 ### Requirement: Bodies download behind the list
-For each account that is on, the app SHALL raise to `Full`, through the engine's upgrade, every listed message dated on or after its mailbox's frontier in every mailbox but the junk and the trash, every listed message of a mailbox kept whole, and every owed message (Arrivals download whatever their date), after each pass, step and fill step while the app is open: newest first, the mailboxes the mail filter shows before the account's others, the owed ones last, at most 24 bodies an account a step. A step's own messages SHALL be stored from the files it read, never read again. A message with no date SHALL be downloaded only under a frontier of all mail or in a mailbox kept whole, and a pending create never. Whether a message is taken SHALL be read again against the current frontier as its chunk downloads. A body the store already holds under the same link id SHALL be linked rather than fetched where the link id names the message across mailboxes (A link id names a message across mailboxes only where the account lists them as one). The body SHALL be stored as the bytes the server sent, its base moved to it, its summary and sort key kept, its attachment mark restated from its parts. The step SHALL run only while the app is in the foreground, no other sync runs, and on Wi-Fi; it SHALL never be periodic work, and SHALL stop when the user starts a sync or leaves the app. It SHALL start again only on a real trigger (a pass, a step, a fill step, the app returning to the foreground, Wi-Fi coming back), never on a capability change of a Wi-Fi network that stays up. A body that fails SHALL be tried again in the run (A body that fails is tried again in the run). A background run that lists mail SHALL, apart from this step, download the bodies of the messages it is about to notify before posting the notification, so opening it shows them downloaded; a failure there SHALL still notify.
+For each account that is on, the app SHALL raise to `Full`, through the engine's upgrade, every listed message dated on or after its mailbox's frontier in every mailbox but the junk and the trash, every listed message of a mailbox kept whole, and every owed message (Arrivals download whatever their date), after each pass, step and fill step while the app is open: newest first, the mailboxes the mail filter shows before the account's others, the owed ones last, at most 24 bodies an account a step. A step's own messages SHALL be stored from the files it read, never read again. A message with no date SHALL be downloaded only under a frontier of all mail or in a mailbox kept whole, and a pending create never. Whether a message is taken SHALL be read again against the current frontier as its chunk downloads. A body the store already holds under the same link id SHALL be linked rather than fetched where the link id names the message across mailboxes (A link id names a message across mailboxes only where the account lists them as one). The body SHALL be stored as the bytes the server sent, its base moved to it, its summary and sort key kept, its attachment mark restated from its parts. The step SHALL run only while the app is in the foreground, no other sync runs, and on a network mail may sync on (Mail syncs on Wi-Fi, and on mobile data once turned on); on mobile data a mailbox kept whole SHALL download as one that is not, its window's and its owed messages alone, the junk and the trash none, and a change between Wi-Fi and mobile data SHALL plan the run again; it SHALL never be periodic work, and SHALL stop when the user starts a sync or leaves the app. It SHALL start again only on a real trigger (a pass, a step, a fill step, the app returning to the foreground, such a network coming back, Wi-Fi taking over from mobile data, the setting changed), never on a capability change of a Wi-Fi network that stays up. A body that fails SHALL be tried again in the run (A body that fails is tried again in the run). A background run that lists mail SHALL, apart from this step, download the bodies of the messages it is about to notify before posting the notification, so opening it shows them downloaded; a failure there SHALL still notify.
 
 #### Scenario: Within the frontier only
 - GIVEN an account whose frontier is 1 September, holding a header from yesterday and one from March
@@ -695,9 +695,14 @@ For each account that is on, the app SHALL raise to `Full`, through the engine's
 - THEN its body is not downloaded
 
 #### Scenario: A metered network
-- GIVEN an account on mobile data
+- GIVEN an account on mobile data, mail not turned on there
 - WHEN a pass would end
 - THEN no body is downloaded until Wi-Fi is back
+
+#### Scenario: A mailbox kept whole on mobile data
+- GIVEN mail turned on for mobile data, and a mailbox kept whole holding a header above its frontier and one below
+- WHEN the body step runs on mobile data
+- THEN the first one's body is downloaded, and the other's waits for Wi-Fi
 
 #### Scenario: The same message under two labels
 - GIVEN a Gmail message under two labels, its body downloaded in one
@@ -746,13 +751,23 @@ The Rust bridge SHALL log to logcat under the app's tag, warnings and above only
 - WHEN the bridge waits to send it again
 - THEN logcat names the status, the reason and the wait
 
-### Requirement: Mail syncs on Wi-Fi only
-A mail pass SHALL list nothing, and no step, fill step or body download SHALL run, on a metered network; the outbox SHALL still go out there. The sync dock SHALL then say the sync waits for Wi-Fi (*Waiting for Wi-Fi*), and what was asked SHALL run once an unmetered network is back while the app is open. A background run on a metered network SHALL send the outbox and list nothing. Opening one message SHALL fetch it on any network.
+### Requirement: Mail syncs on Wi-Fi, and on mobile data once turned on
+A mail pass SHALL list nothing, and no step, fill step or body download SHALL run, on a metered network, unless "Sync mail on mobile data" is turned on in the app's Settings page, off by default; the outbox SHALL go out there either way. Turned on, passes, steps and the bodies behind them SHALL run on any network, background runs and their notifications included, while the older mail's fill SHALL still list on an unmetered one only. While mail may not sync, the sync dock SHALL say what it waits for (*Waiting for Wi-Fi*, or *Waiting for a network* once turned on), and what was asked SHALL run once such a network is back, or the setting is turned on, while the app is open. A background run on a metered network SHALL send the outbox and, the setting off, list nothing. Opening one message SHALL fetch it on any network.
 
 #### Scenario: A first sync on mobile data
 - GIVEN an account just connected, on mobile data
 - WHEN the mail tab is opened
 - THEN nothing is listed, the dock says it waits for Wi-Fi, and the first step runs once Wi-Fi is back
+
+#### Scenario: Mobile data turned on
+- GIVEN the dock saying it waits for Wi-Fi after a pull on mobile data
+- WHEN "Sync mail on mobile data" is turned on
+- THEN the pull runs at once, and the new messages are listed with their bodies
+
+#### Scenario: No network at all
+- GIVEN mail turned on for mobile data, and no network
+- WHEN the list is pulled
+- THEN the dock says it waits for a network, and the pull runs once mobile data is back
 
 #### Scenario: Opening a message on mobile data
 - GIVEN a message not on the phone, on mobile data
@@ -809,7 +824,7 @@ Each mail account SHALL keep a frontier, as app state beside the account: the `D
 - THEN Sent steps from 1 October, not from 1 August
 
 ### Requirement: The mail list ends on Load more
-While a shown account that is on has more to load, the mail list SHALL end on a footer: a button, *Load more*, over a line saying about how many messages a step brings each account, or each mailbox where one steps mailbox by mailbox (*About 50 more per account*, *About 50 more per mailbox*). A Gmail account shown by one of its labels alone has more to load while that label's frontier is not all mail; any other account has more in each shown mailbox whose frontier is not all mail. A tap SHALL take one step of each such Gmail account and of each such mailbox of any other account, one after another under the sync dock, then read the list again and download the bodies left. While a step or any other pass holds the sync (a tap's, the first sync's, a pull's, the drawer's, a background run's), the button SHALL be disabled and read *Loading more*, so a second tap queues nothing, and SHALL read *Load more* again once every account's step ended. Off Wi-Fi the line SHALL add that it waits for Wi-Fi and the button SHALL be disabled. Mailboxes kept whole SHALL take no part. The junk and the trash, which no step of their account brings, SHALL take part only when their account shows one of them alone: a tap SHALL then step it by its label on Gmail (`labelIds` `SPAM` or `TRASH` with `includeSpamTrash`), and elsewhere widen it by its next chunk of headers, its bodies left to opening, until it is listed down to its account's bound. The footer SHALL hide under a search, and SHALL stand in for an empty list's empty state.
+While a shown account that is on has more to load, the mail list SHALL end on a footer: a button, *Load more*, over a line saying about how many messages a step brings each account, or each mailbox where one steps mailbox by mailbox (*About 50 more per account*, *About 50 more per mailbox*). A Gmail account shown by one of its labels alone has more to load while that label's frontier is not all mail; any other account has more in each shown mailbox whose frontier is not all mail. A tap SHALL take one step of each such Gmail account and of each such mailbox of any other account, one after another under the sync dock, then read the list again and download the bodies left. While a step or any other pass holds the sync (a tap's, the first sync's, a pull's, the drawer's, a background run's), the button SHALL be disabled and read *Loading more*, so a second tap queues nothing, and SHALL read *Load more* again once every account's step ended. Where mail may not sync the line SHALL add the network it waits for (*Waits for Wi-Fi*, or *Waits for a network* once mail is turned on for mobile data) and the button SHALL be disabled. Mailboxes kept whole SHALL take no part. The junk and the trash, which no step of their account brings, SHALL take part only when their account shows one of them alone: a tap SHALL then step it by its label on Gmail (`labelIds` `SPAM` or `TRASH` with `includeSpamTrash`), and elsewhere widen it by its next chunk of headers, its bodies left to opening, until it is listed down to its account's bound. The footer SHALL hide under a search, and SHALL stand in for an empty list's empty state.
 
 #### Scenario: Two accounts
 - GIVEN accounts A and B shown together, both with older mail

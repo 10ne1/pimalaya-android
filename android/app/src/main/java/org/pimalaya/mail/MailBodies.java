@@ -15,7 +15,7 @@ import org.pimalaya.account.AccountEntry;
  * Which bodies download without being opened, and the step downloading them.
  *
  * <p>From the frontier ({@link MailWindow}), whole mailboxes, owed ones; after
- * each pass, step and fill step, open on Wi-Fi, never periodic. Raised through
+ * each pass, step and fill step, app open, never periodic. Raised through
  * {@link MailEngine#download}, which links a held body, newest first.
  */
 public final class MailBodies {
@@ -144,7 +144,7 @@ public final class MailBodies {
 
     /** What a step reaches for, so the step itself can be tested. */
     public interface Host {
-        /** Whether bodies may download now: foreground, no sync, on, Wi-Fi. */
+        /** Whether bodies may download now: foreground, no sync, a network. */
         boolean allowed(String accountEmail);
 
         /**
@@ -205,7 +205,7 @@ public final class MailBodies {
         /** Some bodies landed or were tried; another step follows. */
         AGAIN,
         /**
-         * Nothing may download now (background, sync, no Wi-Fi): resumed later.
+         * Nothing may download now (background, sync, no network): resumed later.
          */
         PAUSED,
         /** Nothing is left of the plan. */

@@ -69,6 +69,9 @@
     <string name="settings_signin_label">Sign-in</string>
     <!-- The app's settings (AppSettings). -->
     <string name="settings_title">Settings</string>
+    <string name="settings_mail_label">Mail</string>
+    <string name="mail_mobile_data">Sync mail on mobile data</string>
+    <string name="mail_mobile_data_note">Off, mail waits for Wi-Fi. On, new messages, their attachments and Load more also use mobile data. The download of all older mail still waits for Wi-Fi.</string>
     <string name="settings_calendar_label">Calendar</string>
     <string name="settings_notifications_label">Notifications</string>
     <string name="locked_details">Sender and subject on the lock screen</string>
@@ -265,6 +268,7 @@
     <!-- Two parts of a dock line: the domain then the step, or the account then the step. -->
     <string name="sync_line_account">%1$s · %2$s</string>
     <string name="sync_line_wifi">Waiting for Wi-Fi</string>
+    <string name="sync_line_network">Waiting for a network</string>
     <string name="sync_line_mail">Syncing mail</string>
     <string name="sync_line_contacts">Syncing contacts</string>
     <string name="sync_line_calendars">Syncing calendars</string>
@@ -493,6 +497,7 @@
         <item quantity="other">About %1$d more per mailbox</item>
     </plurals>
     <string name="mail_more_wifi">Waits for Wi-Fi</string>
+    <string name="mail_more_network">Waits for a network</string>
     <string name="mail_window_all">All my mail</string>
     <string name="mail_window_release_title">Free older messages?</string>
     <string name="mail_window_release_message">Messages before %1$s leave this phone. Their headers stay, so search still finds them, and opening one downloads it again.</string>

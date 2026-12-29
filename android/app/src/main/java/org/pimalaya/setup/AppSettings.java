@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.pimalaya.R;
 import org.pimalaya.calendar.WeekStart;
+import org.pimalaya.mail.MailNetwork;
 import org.pimalaya.sync.BackgroundCheck;
 import org.pimalaya.ui.Faces;
 import org.pimalaya.ui.Host;
@@ -25,11 +26,16 @@ import org.pimalaya.ui.Switches;
 public final class AppSettings {
     private final Host host;
 
+    /** Runs once mail was turned on or off on mobile data. */
+    private final Runnable networkRuleChanged;
+
     /** The screen under the page, given back when it closes. */
     private int cameFrom;
 
-    public AppSettings(Host host) {
+    /** The page over {@code host}, telling the sync of a new network rule. */
+    public AppSettings(Host host, Runnable networkRuleChanged) {
         this.host = host;
+        this.networkRuleChanged = networkRuleChanged;
     }
 
     /** Wires the page's back arrow. */
@@ -56,6 +62,27 @@ public final class AppSettings {
         LinearLayout content = host.findViewById(R.id.settings_content);
         Sections sections = new Sections(host, content);
         sections.clear();
+        label(content, R.string.settings_mail_label);
+        Switch mobile = Switches.of(host);
+        mobile.setChecked(MailNetwork.onMobileData(host));
+        mobile.setOnCheckedChangeListener(
+                (view, checked) -> {
+                    MailNetwork.setOnMobileData(host, checked);
+                    networkRuleChanged.run();
+                });
+        sections.section(
+                0,
+                0,
+                List.of(
+                        AccountSettings.switchRow(
+                                host,
+                                sections,
+                                host.getString(R.string.mail_mobile_data),
+                                host.getString(R.string.mail_mobile_data_note),
+                                mobile)),
+                null,
+                false);
+
         label(content, R.string.settings_calendar_label);
 
         int first = WeekStart.of(host);
