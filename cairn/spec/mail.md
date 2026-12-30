@@ -59,7 +59,7 @@ The mail list SHALL list every stored message of every mailbox the filter lets t
 - THEN nothing syncs, and the list shows what the phone holds in it
 
 ### Requirement: The drawer opens a mailbox
-Under each account's card, the drawer SHALL list the mailboxes the account's settings sync and no other, the outbox left out: the inbox, the drafts, the sent mail, the archive, every other by name, the junk and the trash last, each under the name it is shown by everywhere. Each account's inbox SHALL carry how many unread messages the list shows of it, and the drafts how many messages, nothing at zero; no other mailbox SHALL carry a count. A tap SHALL close the drawer and show the mail list on that mailbox alone, whatever list was on screen, the search and every other filter cleared. It is the filter panel's own choice of mailboxes: its pill takes it off again, and it is kept across restarts. The mailbox shown alone SHALL stand on the grey of what is picked. A mailbox chosen there that no longer syncs SHALL narrow nothing.
+Under each account's card, the drawer SHALL list the mailboxes the account's settings sync and no other, the outbox left out: the inbox, the drafts, the sent mail, the archive, every other by name, the junk and the trash last, each under the name it is shown by everywhere. A mailbox SHALL carry how many unread messages the list shows of it, the drafts how many messages, nothing at zero. The account's settings SHALL choose which mailboxes carry one, a box per mailbox synced, each change applied as made; until chosen, the inbox and the drafts alone SHALL. A tap SHALL close the drawer and show the mail list on that mailbox alone, whatever list was on screen, the search and every other filter cleared. It is the filter panel's own choice of mailboxes: its pill takes it off again, and it is kept across restarts. The mailbox shown alone SHALL stand on the grey of what is picked. A mailbox chosen there that no longer syncs SHALL narrow nothing.
 
 #### Scenario: Drafts from the contacts
 - GIVEN an account syncing its inbox and its drafts, which hold three messages, and the contacts on screen
@@ -70,6 +70,11 @@ Under each account's card, the drawer SHALL list the mailboxes the account's set
 - GIVEN two accounts, the inbox of the first holding two unread messages and a read one, that of the second read messages alone
 - WHEN the drawer opens
 - THEN the first inbox is followed by a 2, the second by nothing
+
+#### Scenario: A count for another mailbox
+- GIVEN an account syncing its inbox and a Clients mailbox, one unread message in each
+- WHEN Clients is ticked and the inbox unticked under *Unread counts in the menu*
+- THEN the drawer's Clients is followed by a 1, the inbox by nothing
 
 #### Scenario: A mailbox that does not sync
 - GIVEN an account whose trash is unticked in its settings

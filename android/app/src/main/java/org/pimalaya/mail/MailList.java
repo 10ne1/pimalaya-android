@@ -354,7 +354,7 @@ public final class MailList implements SelectionBar.Owner {
                         offers.addAll(mailboxes.keySet());
                     }
                     ticked.retainAll(offers);
-                    List<MailFolders.Folder> listing = MailFolders.of(store, filter, edges);
+                    List<MailFolders.Folder> listing = MailFolders.of(host, store, filter, edges);
                     // NOTE: the mailboxes ticked, any when none is; one left out
                     // of this list alone still syncs.
                     BiPredicate<String, String> shown =

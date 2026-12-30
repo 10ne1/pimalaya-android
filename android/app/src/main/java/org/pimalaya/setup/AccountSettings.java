@@ -36,6 +36,8 @@ import org.pimalaya.client.Account;
 import org.pimalaya.client.Protocol;
 import org.pimalaya.contact.BookEntry;
 import org.pimalaya.contact.PimdirContacts;
+import org.pimalaya.mail.MailCounts;
+import org.pimalaya.mail.MailFolders;
 import org.pimalaya.mail.MailScope;
 import org.pimalaya.mail.ComposeFormat;
 import org.pimalaya.mail.SenderName;
@@ -432,7 +434,8 @@ public final class AccountSettings {
 
     /**
      * Mail's rows: the setup's (notifications, subscribed mailboxes, sync
-     * period), then the window of mail on the phone and rich writing.
+     * period), the counts in the drawer, then the window of mail on the phone
+     * and rich writing.
      *
      * <p>The window is since when its mail is on the phone ({@link
      * org.pimalaya.mail.MailWindow}).
@@ -473,6 +476,21 @@ public final class AccountSettings {
         rows.add(notifyRow);
 
         rows.add(subscribedRow(sections, PimDomain.MAIL, R.string.subscribed_mailboxes, email));
+
+        List<String> counted = new ArrayList<>();
+        for (PimdirCollections.Stored mailbox : mailboxesOf(email)) {
+            if (MailCounts.shown(host, mailbox)) {
+                counted.add(parts.mail().mailboxLabel(mailbox));
+            }
+        }
+        rows.add(
+                sections.row(
+                        host.getString(R.string.mail_counts_title),
+                        counted.isEmpty()
+                                ? host.getString(R.string.filter_none)
+                                : String.join(", ", counted),
+                        chevron(),
+                        () -> chooseCounts(email)));
 
         String[] scopes = host.getResources().getStringArray(R.array.mail_scopes);
         int scope = scopeIndex(parts.mail().monthsOf(email));
@@ -529,6 +547,43 @@ public final class AccountSettings {
                         host.getString(R.string.compose_rich_default_line),
                         rich));
         return rows;
+    }
+
+    /** The mailboxes the account syncs, off or not, as the drawer orders them. */
+    private List<PimdirCollections.Stored> mailboxesOf(String email) {
+        return MailFolders.listed(
+                parts.mail(), List.of(email), MergedFilter.of(host, PimDomain.MAIL)::ticked);
+    }
+
+    /**
+     * The mailboxes whose count the drawer shows, a box per synced one; each
+     * change applies as made.
+     */
+    private void chooseCounts(String email) {
+        List<PimdirCollections.Stored> mailboxes = mailboxesOf(email);
+        String[] labels = new String[mailboxes.size()];
+        boolean[] shown = new boolean[labels.length];
+        for (int index = 0; index < labels.length; index++) {
+            PimdirCollections.Stored mailbox = mailboxes.get(index);
+            String label = parts.mail().mailboxLabel(mailbox);
+            labels[index] =
+                    "drafts".equals(mailbox.role)
+                            ? host.getString(R.string.mail_counts_whole, label)
+                            : label;
+            shown[index] = MailCounts.shown(host, mailbox);
+        }
+        new AlertDialog.Builder(host)
+                .setTitle(R.string.mail_counts_title)
+                .setMultiChoiceItems(
+                        labels,
+                        shown,
+                        (dialog, index, checked) -> {
+                            MailCounts.show(host, mailboxes.get(index).id, checked);
+                            shell.reload(PimDomain.MAIL);
+                            renderIfOpen(email);
+                        })
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     /** Sending's rows: the name mail goes out under, and where it goes. */

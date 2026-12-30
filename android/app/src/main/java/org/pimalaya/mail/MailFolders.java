@@ -1,5 +1,6 @@
 package org.pimalaya.mail;
 
+import android.content.Context;
 import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -14,6 +15,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiPredicate;
 import java.util.function.Consumer;
 import org.pimalaya.R;
 import org.pimalaya.account.MergedFilter;
@@ -41,7 +43,7 @@ public final class MailFolders {
         final String label;
         final String role;
 
-        /** How many unread an inbox lists, or messages the drafts; else 0. */
+        /** How many unread it lists, or messages for the drafts; 0 for no count. */
         final long count;
 
         Folder(String email, String id, String label, String role, long count) {
@@ -74,7 +76,8 @@ public final class MailFolders {
     private MailFolders() {}
 
     /** Every synced mailbox of the accounts {@code edges} names, in order. */
-    static List<Folder> of(MailStore store, MergedFilter synced, List<MailStore.Edge> edges) {
+    static List<Folder> of(
+            Context context, MailStore store, MergedFilter synced, List<MailStore.Edge> edges) {
         List<String> emails = new ArrayList<>();
         for (MailStore.Edge edge : edges) {
             if (!emails.contains(edge.accountEmail)) {
@@ -82,41 +85,49 @@ public final class MailFolders {
             }
         }
         List<Folder> folders = new ArrayList<>();
-        for (PimdirCollections.Stored mailbox : store.loadMailboxes(emails)) {
-            if (Outbox.holds(mailbox.id) || !synced.accepts(mailbox.accountEmail, mailbox.id)) {
-                continue;
-            }
+        for (PimdirCollections.Stored mailbox : listed(store, emails, synced::accepts)) {
             folders.add(
                     new Folder(
                             mailbox.accountEmail,
                             mailbox.id,
                             store.mailboxLabel(mailbox),
                             mailbox.role,
-                            countOf(store, mailbox, edges)));
+                            MailCounts.shown(context, mailbox)
+                                    ? countOf(store, mailbox, edges)
+                                    : 0));
         }
-        folders.sort(
-                Comparator.comparingInt((Folder folder) -> rank(folder.role))
-                        .thenComparing(folder -> folder.label, String.CASE_INSENSITIVE_ORDER));
         return folders;
     }
 
     /**
-     * The count a mailbox's row carries: an inbox's unread, every draft, 0
-     * for any other mailbox.
-     *
-     * <p>Of the messages it lists when opened, down to its floor.
+     * The mailboxes of {@code emails} that {@code synced} takes, by account
+     * and id, in the drawer's order, the outbox left out.
+     */
+    public static List<PimdirCollections.Stored> listed(
+            MailStore store, List<String> emails, BiPredicate<String, String> synced) {
+        List<PimdirCollections.Stored> mailboxes = new ArrayList<>();
+        for (PimdirCollections.Stored mailbox : store.loadMailboxes(emails)) {
+            if (!Outbox.holds(mailbox.id) && synced.test(mailbox.accountEmail, mailbox.id)) {
+                mailboxes.add(mailbox);
+            }
+        }
+        mailboxes.sort(
+                Comparator.comparingInt((PimdirCollections.Stored mailbox) -> rank(mailbox.role))
+                        .thenComparing(store::mailboxLabel, String.CASE_INSENSITIVE_ORDER));
+        return mailboxes;
+    }
+
+    /**
+     * How many unread messages a mailbox lists when opened, down to its
+     * floor; for the drafts, how many messages.
      */
     private static long countOf(
             MailStore store, PimdirCollections.Stored mailbox, List<MailStore.Edge> edges) {
-        boolean inbox = "inbox".equals(mailbox.role);
-        if (!inbox && !"drafts".equals(mailbox.role)) {
-            return 0;
-        }
         String id = mailbox.id;
         MailStore.Query alone =
                 store.query((email, collection) -> id.equals(collection), false, false, "");
         MailStore.Query listed = alone.since(store.floorOf(alone, edges));
-        return store.count(inbox ? listed.unread() : listed);
+        return store.count("drafts".equals(mailbox.role) ? listed : listed.unread());
     }
 
     private static int rank(String role) {
