@@ -7,6 +7,7 @@ import org.json.JSONException;
 import org.pimalaya.R;
 import org.pimalaya.client.ComposeDraft;
 import org.pimalaya.client.Flags;
+import org.pimalaya.client.PimdirSql;
 import org.pimalaya.client.ReopenedDraft;
 import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.pimdir.PimdirSummary;
@@ -76,15 +77,7 @@ final class MailDrafts {
                         id,
                         new String(source, StandardCharsets.UTF_8),
                         Flags.of(Flags.Marker.SEEN, Flags.Marker.DRAFT),
-                        PimdirSummary.mail(
-                                messageId,
-                                message.subject,
-                                null,
-                                message.from,
-                                message.to.split(",")[0].trim(),
-                                date,
-                                source.length,
-                                false),
+                        PimdirSql.derive(PimdirSummary.MAIL, source).summary(),
                         PimdirSummary.mailSortKey(date));
         remove(message);
         message.draftCollection = drafts;

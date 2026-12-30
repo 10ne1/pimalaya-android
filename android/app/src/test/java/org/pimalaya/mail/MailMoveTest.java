@@ -1353,6 +1353,26 @@ public class MailMoveTest {
         assertEquals(List.of("Lunch"), draftSubjects());
     }
 
+    /** JMAP's all mail lists a draft too, a message sent beside it. */
+    @Test
+    public void aDraftIsToldInEveryMailboxListingIt() throws Exception {
+        drafts(named("7", "Lunch"));
+        String all = store.collectionOf(EMAIL, "all");
+        file(all, named("7", "Lunch"));
+        file(all, named("8", "Dinner"));
+        java.util.Map<String, Boolean> told = new java.util.TreeMap<>();
+        for (MailStore.StoredMessage message : MailFixtures.merged(store, 10)) {
+            told.put(message.mailbox + " " + message.subject, message.recipients != null);
+        }
+        assertEquals(
+                java.util.Map.of(
+                        "INBOX Hello", false,
+                        "Drafts Lunch", true,
+                        "all Lunch", true,
+                        "all Dinner", false),
+                told);
+    }
+
     /** The new version goes first: cut short, the server holds both. */
     @Test
     public void aDraftSavedAgainReplacesTheVersionBefore() throws Exception {

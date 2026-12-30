@@ -32,8 +32,17 @@ public final class MailFixtures {
     /** Saves a draft of {@code from}, as the composer does. */
     public static void draft(Context context, PimdirDb pimdir, String from, String subject)
             throws Exception {
+        draft(context, pimdir, from, "", "", subject);
+    }
+
+    /** Saves a draft written to {@code to} and {@code cc}, each empty for nobody. */
+    public static void draft(
+            Context context, PimdirDb pimdir, String from, String to, String cc, String subject)
+            throws Exception {
         MessageCompose.Prefill message = new MessageCompose.Prefill();
         message.from = from;
+        message.to = to;
+        message.cc = cc;
         message.subject = subject;
         message.rich = false;
         MailStore store = new MailStore(context, pimdir);

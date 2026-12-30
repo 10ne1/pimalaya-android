@@ -1,6 +1,9 @@
 package org.pimalaya.mail;
 
 import android.graphics.Typeface;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -1212,10 +1215,7 @@ public final class MailList implements SelectionBar.Owner {
                 message.subject.isEmpty()
                         ? host.getString(R.string.message_no_subject)
                         : message.subject);
-        from.setText(
-                message.sender().isEmpty()
-                        ? host.getString(R.string.message_no_sender)
-                        : message.sender());
+        from.setText(who(message));
         date.setText(timeOf(message));
         // NOTE: a waiting message says it is waiting, not that it is in the
         // outbox: the reader asks whether it went. A refused one says so.
@@ -1231,11 +1231,14 @@ public final class MailList implements SelectionBar.Owner {
         // NOTE: keyed by address alone, so a sender respelling their name
         // keeps the colour the eye learned.
         boolean unread = !message.seen() && !message.pending();
+        boolean addressed = message.recipients != null && !message.recipients.isEmpty();
+        String face = addressed ? message.recipients.get(0).address() : message.fromAddress;
         AvatarSlot.bind(
                 host,
                 view,
-                Avatar.letter(message.fromAddress),
-                message.fromAddress,
+                Avatar.letter(face),
+                message.recipients == null || addressed ? 0 : roleIcon("drafts"),
+                face,
                 null,
                 isSelected(message));
         AvatarSlot.unread(view, unread);
@@ -1243,6 +1246,37 @@ public final class MailList implements SelectionBar.Owner {
         subject.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
 
         bindMarks(view, message);
+    }
+
+    /**
+     * Whom a row names: the sender, or for a draft, whose sender is the reader,
+     * the word that it is one and whom it is written to.
+     */
+    private CharSequence who(MailStore.StoredMessage message) {
+        if (message.recipients == null) {
+            return message.sender().isEmpty()
+                    ? host.getString(R.string.message_no_sender)
+                    : message.sender();
+        }
+        List<String> names = new ArrayList<>();
+        for (MailStore.StoredMessage.Recipient recipient : message.recipients) {
+            names.add(recipient.shown());
+        }
+        String draft = host.getString(R.string.message_draft);
+        SpannableString line =
+                new SpannableString(
+                        draft
+                                + " · "
+                                + (names.isEmpty()
+                                        ? host.getString(R.string.message_draft_no_recipient)
+                                        : host.getString(
+                                                R.string.message_to, String.join(", ", names))));
+        line.setSpan(
+                new ForegroundColorSpan(host.getColor(R.color.accent_ink)),
+                0,
+                draft.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return line;
     }
 
     /** What a row says of where its message stands. */

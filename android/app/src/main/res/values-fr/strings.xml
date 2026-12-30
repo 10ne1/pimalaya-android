@@ -915,6 +915,8 @@
     <string name="message_to">À : %s</string>
     <string name="message_cc">Cc : %s</string>
     <string name="message_no_sender">(Expéditeur inconnu)</string>
+    <string name="message_draft">Brouillon</string>
+    <string name="message_draft_no_recipient">Pas encore de destinataire</string>
     <string name="message_no_subject">(Sans objet)</string>
     <string name="message_no_content">Ce message n\'a pas de contenu lisible</string>
     <string name="message_no_account">Le compte d\'où vient ce message n\'existe plus</string>

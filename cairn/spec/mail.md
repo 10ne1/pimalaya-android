@@ -34,6 +34,14 @@ A message row SHALL carry a badge on its avatar's top right corner while unread,
 - WHEN it is long pressed
 - THEN its avatar turns into a check, the badge still on it, ringed in the grey of the picked row
 
+### Requirement: A draft's row names whom it is written to
+A row of a draft SHALL name, in the sender's place, the word *Draft* in the accent's ink, then whom it is written to: every recipient of its To, then its Cc and its Bcc, by name, else by address, or that it has none yet. Its avatar SHALL be the first recipient's, or the drafts' glyph with none. A draft is a message the account's drafts mailbox holds, whichever mailbox lists it (JMAP's all mail) and whichever client wrote it: what a tap opens as one. A draft saved on the phone SHALL be summarised from its own body, so its row reads the same before and after the sync files it.
+
+#### Scenario: Drafts of three kinds
+- GIVEN a draft to Ann Lee and carl@example.com, one to nobody, and one to Bob with no subject
+- WHEN the drafts are listed
+- THEN the rows read *Draft · To: Ann Lee, carl@example.com*, *Draft · No recipient yet*, and *Draft · To: Bob* over *(No subject)*
+
 ### Requirement: A mailbox with a role is shown under the role's name
 Wherever a mailbox is named to the reader (a row, the reader, the filter page, deleted items), a mailbox whose source states a role a chip names (inbox, sent, drafts, trash, junk, archive) SHALL be shown under that chip's name in the reader's language, and any other under its own name. Servers name those mailboxes in their own words, IMAP's `INBOX` and Gmail's system labels `SENT`, `DRAFT`, `TRASH` and `SPAM` among them. The name the server knows the mailbox by stays its address.
 

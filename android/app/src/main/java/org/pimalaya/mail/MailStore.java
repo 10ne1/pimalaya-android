@@ -26,11 +26,13 @@ import org.pimalaya.pimdir.PimdirStorage;
 import org.pimalaya.pimdir.PimdirSummary;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
 
 /**
@@ -350,6 +352,12 @@ public final class MailStore {
         public final boolean bodied;
 
         /**
+         * Whom a draft is written to, in the order of its To, Cc and Bcc,
+         * empty for nobody yet; null on a message that is no draft.
+         */
+        final List<Recipient> recipients;
+
+        /**
          * The queue row this message is, null for a synced message.
          *
          * <p>A waiting message is a queue action carrying its bytes, not an
@@ -400,6 +408,7 @@ public final class MailStore {
          * @param sortKey the row's sort key, null read as empty
          * @param attachment 1 with, 0 without, null never examined
          * @param size its size in bytes, null where the store does not know it
+         * @param recipients whom a draft is written to, null for no draft
          */
         public record Listing(
                 String mailboxLabel,
@@ -408,7 +417,16 @@ public final class MailStore {
                 Flags flags,
                 Integer attachment,
                 Long size,
-                boolean bodied) {}
+                boolean bodied,
+                List<Recipient> recipients) {}
+
+        /** One person a draft is written to, the name empty when it has none. */
+        public record Recipient(String name, String address) {
+            /** The person as a row shows them: the name, else the address. */
+            String shown() {
+                return name.isEmpty() ? address : name;
+            }
+        }
 
         /**
          * The queue row a message waiting to go out is.
@@ -444,6 +462,7 @@ public final class MailStore {
             this.attachment = 0;
             this.size = null;
             this.bodied = true;
+            this.recipients = null;
             this.queued = queued;
             this.objectHash = queued.objectHash();
             this.failed = queued.failed();
@@ -472,6 +491,7 @@ public final class MailStore {
             this.attachment = listing.attachment();
             this.size = listing.size();
             this.bodied = listing.bodied();
+            this.recipients = listing.recipients();
             this.queued = null;
             this.objectHash = null;
             this.failed = false;
@@ -1065,9 +1085,10 @@ public final class MailStore {
         List<StoredMessage> messages = new ArrayList<>(limit);
         Map<String, PimdirCollections.Stored> mailboxes =
                 query.roster != null ? query.roster : mailboxes();
+        Map<String, Set<String>> drafts = new HashMap<>();
         try (Cursor cursor = PimdirDb.query(items.readable(), bound)) {
             while (cursor.moveToNext()) {
-                StoredMessage message = row(cursor, mailboxes);
+                StoredMessage message = row(cursor, mailboxes, drafts);
                 if (message != null) {
                     messages.add(message);
                 }
@@ -1100,16 +1121,29 @@ public final class MailStore {
         key.put("link_id", linkId);
         PimdirSql.Bound bound = PimdirSql.bind("GET_MAIL_ROW", key);
         try (Cursor cursor = PimdirDb.query(items.readable(), bound)) {
-            return cursor.moveToFirst() ? row(cursor, mailboxes()) : null;
+            return cursor.moveToFirst() ? row(cursor, mailboxes(), new HashMap<>()) : null;
         }
     }
 
-    /** One mail page row as listed, null when its mailbox is unknown. */
-    private StoredMessage row(Cursor cursor, Map<String, PimdirCollections.Stored> mailboxes) {
+    /**
+     * One mail page row as listed, null when its mailbox is unknown.
+     *
+     * <p>{@code drafts} keeps each account's drafts from one row of a page to
+     * the next ({@link #draftIds}).
+     */
+    private StoredMessage row(
+            Cursor cursor,
+            Map<String, PimdirCollections.Stored> mailboxes,
+            Map<String, Set<String>> drafts) {
         PimdirCollections.Stored mailbox = mailboxes.get(cursor.getString(0));
         if (mailbox == null) {
             return null;
         }
+        Flags flags = flags(cursor.isNull(3) ? null : cursor.getString(3));
+        boolean draft =
+                drafts.computeIfAbsent(
+                                mailbox.accountEmail, email -> draftIds(email, mailboxes.values()))
+                        .contains(cursor.getString(2));
         return StoredMessage.synced(
                 new StoredMessage.MessageHeader(
                         mailbox.accountEmail,
@@ -1127,10 +1161,61 @@ public final class MailStore {
                         mailboxLabel(mailbox),
                         cursor.isNull(5) ? "" : cursor.getString(5),
                         cursor.getLong(1),
-                        flags(cursor.isNull(3) ? null : cursor.getString(3)),
+                        flags,
                         cursor.isNull(13) ? null : cursor.getInt(13),
                         cursor.isNull(12) ? null : cursor.getLong(12),
-                        !cursor.isNull(4) && cursor.getInt(6) >= PimdirItems.FULL));
+                        !cursor.isNull(4) && cursor.getInt(6) >= PimdirItems.FULL,
+                        draft ? recipients(cursor.getString(0), cursor.getString(2)) : null));
+    }
+
+    /**
+     * The messages an account's drafts mailbox holds, by link id: what tells a
+     * draft wherever it is listed, as {@link #draftOf} does for one.
+     */
+    private Set<String> draftIds(
+            String accountEmail, Collection<PimdirCollections.Stored> mailboxes) {
+        Set<String> ids = new HashSet<>();
+        for (PimdirCollections.Stored mailbox : mailboxes) {
+            if (!"drafts".equals(mailbox.role) || !accountEmail.equals(mailbox.accountEmail)) {
+                continue;
+            }
+            try (Cursor cursor =
+                    PimdirDb.query(
+                            items.readable(),
+                            "LIST_LIVE_MAIL",
+                            PimdirSql.values("collection", mailbox.id))) {
+                while (cursor.moveToNext()) {
+                    ids.add(cursor.getString(0));
+                }
+            }
+        }
+        return ids;
+    }
+
+    /** Whom a message is written to, its To first, then its Cc and its Bcc. */
+    private List<StoredMessage.Recipient> recipients(String collection, String linkId) {
+        Map<String, List<StoredMessage.Recipient>> roles = new LinkedHashMap<>();
+        for (String role : new String[] {"to", "cc", "bcc"}) {
+            roles.put(role, new ArrayList<>());
+        }
+        PimdirSql.Bound bound =
+                PimdirSql.bind(
+                        "LOAD_VALUES",
+                        PimdirSql.values("collection", collection, "link_id", linkId));
+        try (Cursor cursor = PimdirDb.query(items.readable(), bound)) {
+            while (cursor.moveToNext()) {
+                List<StoredMessage.Recipient> role = roles.get(cursor.getString(0));
+                if (role != null) {
+                    role.add(
+                            new StoredMessage.Recipient(
+                                    cursor.isNull(3) ? "" : cursor.getString(3),
+                                    cursor.getString(2)));
+                }
+            }
+        }
+        List<StoredMessage.Recipient> recipients = new ArrayList<>();
+        roles.values().forEach(recipients::addAll);
+        return recipients;
     }
 
     /**
