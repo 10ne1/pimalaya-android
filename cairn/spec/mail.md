@@ -1204,6 +1204,21 @@ A new message SHALL start in the account's default format; a reply SHALL start r
 - WHEN it is replied to
 - THEN the composer opens in plain text
 
+### Requirement: A message being written is kept on the phone
+While the composer is open the app SHALL keep what its fields say, the sender, the recipients, the subject, the text with its format and what it answers, in one file of its own beside the store: every three seconds when it changed, and before the app leaves the screen. Each version SHALL be flushed to the disk and SHALL replace the one before whole, so a crash or an empty battery leaves the last one. A message still as the composer opened it SHALL NOT be kept. A version that cannot be written SHALL be said once a message, and tried again.
+
+The message SHALL be forgotten when it is queued, when it is discarded and when the account it is sent from is removed. A screen made anew (a rotation, the app stopped in the background) SHALL open it again; any other start SHALL offer it once, to continue or to discard. One message is kept: opening the composer on another SHALL first ask what becomes of it, and it SHALL NOT be written over unasked. It reaches no server.
+
+#### Scenario: The app crashes while a message is written
+- GIVEN a message with recipients, a subject and a bold word
+- WHEN the app is killed seconds after, and started again
+- THEN the message is offered, and continuing opens it with every field and the bold word
+
+#### Scenario: Another message is begun
+- GIVEN an unsent message whose offer was dismissed
+- WHEN a reply is begun
+- THEN the app asks whether to continue or discard the unsent one, and dismissing that keeps it
+
 ### Requirement: The composer sends and waits for a reply
 A long press on Send SHALL offer Send and Send and wait for a reply; the latter SHALL queue the mail as Send does and file a task carrying `CATEGORIES:waiting` in the calendar the last capture went to, its first recipient as `CONTACT` and the `Message-ID` it was queued under as an `ATTACH` `mid:` URI.
 

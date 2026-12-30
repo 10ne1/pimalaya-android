@@ -901,6 +901,9 @@
     <string name="compose_no_recipient">Enter at least one recipient</string>
     <string name="compose_discard_confirm">Discard this message?</string>
     <string name="compose_discard">Discard</string>
+    <string name="compose_unsent">Unsent message</string>
+    <string name="compose_unsent_resume">Continue</string>
+    <string name="compose_not_kept">Could not keep a copy of this message on the phone: it would be lost if the app stopped</string>
     <string name="event_new">New event</string>
     <string name="event_component_event">Event</string>
     <string name="event_component_todo">To-do</string>

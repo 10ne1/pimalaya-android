@@ -21,12 +21,15 @@ import org.pimalaya.ui.PillField;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * The composer: who it is from, who it goes to, and what it says.
  *
- * <p>Rich (styled, with a formatting bar, sent with its Markdown) or plain; no
- * draft: leaving loses what was typed, and says so. Sending queues for the
+ * <p>Rich (styled, with a formatting bar, sent with its Markdown) or plain.
+ * What is typed is kept on the phone meanwhile ({@link KeptMessage}) and
+ * offered again after a crash; no mailbox holds it, so leaving discards it,
+ * and says so. Sending queues for the
  * next sync, offline too. The account is fixed once opened (a
  * server checks the sender), so with several the picker comes first.
  */
@@ -36,9 +39,26 @@ public final class MessageCompose {
         R.id.compose_to, R.id.compose_cc, R.id.compose_bcc
     };
 
+    /** How often what is typed is kept, when it changed. */
+    private static final long KEEP_MILLIS = 3_000;
+
     private final Host host;
 
     private final MailParts parts;
+
+    private final KeptMessage kept;
+
+    /** Keeps what is typed, again and again while a message is open. */
+    private final Runnable keeping = this::keepOn;
+
+    /** Whether a message is open and not handed to the outbox. */
+    private boolean writing;
+
+    /** What the phone was last asked to keep; null for nothing. */
+    private String keptContent;
+
+    /** Whether a failure to keep this message was told, once being enough. */
+    private boolean keepFailed;
 
     /** The reader, which stages the parent's answered marker. */
     private final MessageView messageView;
@@ -64,6 +84,7 @@ public final class MessageCompose {
 
         String to = "";
         String cc = "";
+        String bcc = "";
         String subject = "";
         String body = "";
 
@@ -78,6 +99,14 @@ public final class MessageCompose {
 
         /** The message replied to, marked answered once the reply is queued. */
         MailStore.StoredMessage parent;
+
+        /** Where {@link #parent} is read again, for a message kept; else empty. */
+        String parentCollection = "";
+
+        String parentId = "";
+
+        /** Whether it was being written before, so it has something to lose. */
+        boolean resumed;
     }
 
     /** The composer of {@code messageView}, reloading {@code mailList}. */
@@ -86,6 +115,7 @@ public final class MessageCompose {
         this.parts = parts;
         this.messageView = messageView;
         this.mailList = mailList;
+        this.kept = new KeptMessage(host);
         messageView.compose = this;
 
         MarkdownField body = body();
@@ -129,11 +159,75 @@ public final class MessageCompose {
     }
 
     /**
-     * Opens the composer filled, on the prefill's account when it can send.
+     * Opens the composer filled, an unsent message being settled first: there
+     * is room for one, and it is never written over unasked.
+     */
+    void open(Prefill prefill) {
+        keep();
+        Prefill unsent = kept.read();
+        if (unsent == null) {
+            choose(prefill);
+        } else {
+            ask(unsent, () -> choose(prefill));
+        }
+    }
+
+    /**
+     * Offers the message a crash left unsent, if there is one.
+     *
+     * <p>{@code answered} runs once the user closed the offer, so one a
+     * rotation took away is made again.
+     */
+    public void offerUnsent(Runnable answered) {
+        Prefill unsent = kept.read();
+        if (unsent != null) {
+            ask(unsent, () -> {}).setOnDismissListener(dialog -> answered.run());
+        }
+    }
+
+    /** Opens the unsent message again, the screen being made anew under it. */
+    public void resumeUnsent() {
+        Prefill unsent = kept.read();
+        if (unsent != null) {
+            resume(unsent);
+        }
+    }
+
+    /** Asks what becomes of the unsent message; dismissed, it stays kept. */
+    private AlertDialog ask(Prefill unsent, Runnable discarded) {
+        String name = unsent.subject.trim();
+        if (name.isEmpty()) {
+            name = unsent.to.isEmpty() ? unsent.body.trim().split("\n")[0] : unsent.to;
+        }
+        return new AlertDialog.Builder(host)
+                .setTitle(R.string.compose_unsent)
+                .setMessage(name)
+                .setPositiveButton(
+                        R.string.compose_unsent_resume, (dialog, which) -> resume(unsent))
+                .setNeutralButton(
+                        R.string.compose_discard,
+                        (dialog, which) -> {
+                            stop();
+                            kept.drop();
+                            discarded.run();
+                        })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void resume(Prefill unsent) {
+        if (!unsent.parentId.isEmpty()) {
+            unsent.parent = parts.mail().message(unsent.parentCollection, unsent.parentId);
+        }
+        choose(unsent);
+    }
+
+    /**
+     * Opens the composer on the prefill's account when it can send.
      *
      * <p>Otherwise asks which account sends when several, taking the only one.
      */
-    void open(Prefill prefill) {
+    private void choose(Prefill prefill) {
         List<AccountEntry> accounts = new ArrayList<>();
         for (AccountEntry candidate : parts.store().accountsFor(PimDomain.MAIL)) {
             // NOTE: an account with nowhere to submit is not offered rather
@@ -183,7 +277,7 @@ public final class MessageCompose {
         ((TextView) host.findViewById(R.id.compose_from)).setText(account.email);
         ((ChipField) host.findViewById(R.id.compose_to)).set(prefill.to);
         ((ChipField) host.findViewById(R.id.compose_cc)).set(prefill.cc);
-        ((ChipField) host.findViewById(R.id.compose_bcc)).clear();
+        ((ChipField) host.findViewById(R.id.compose_bcc)).set(prefill.bcc);
         ((EditText) host.findViewById(R.id.compose_subject)).setText(prefill.subject);
         MarkdownField body = body();
         boolean rich = prefill.rich != null ? prefill.rich : ComposeFormat.rich(host, account.email);
@@ -193,9 +287,96 @@ public final class MessageCompose {
         // NOTE: the caret above a quote, where a reply is written.
         body.setSelection(0);
 
-        copies(!prefill.cc.isEmpty());
+        copies(!prefill.cc.isEmpty() || !prefill.bcc.isEmpty());
         host.findViewById(R.id.compose_copies).setOnClickListener(view -> copies(true));
         host.show(Panels.COMPOSE);
+
+        keptContent = null;
+        keepFailed = false;
+        write();
+    }
+
+    /** Whether a message is open, to be opened again on a screen made anew. */
+    public boolean isWriting() {
+        return writing;
+    }
+
+    /** Starts keeping what is typed. */
+    private void write() {
+        writing = true;
+        host.main.removeCallbacks(keeping);
+        host.main.postDelayed(keeping, KEEP_MILLIS);
+    }
+
+    /** Stops keeping what is typed; what is kept stays. */
+    private void stop() {
+        writing = false;
+        host.main.removeCallbacks(keeping);
+    }
+
+    private void keepOn() {
+        keep();
+        write();
+    }
+
+    /** Keeps what the fields say, if it changed; nothing for one untouched. */
+    private void keep() {
+        if (!writing) {
+            return;
+        }
+        String content = untouched() ? null : KeptMessage.content(typed());
+        if (Objects.equals(content, keptContent)) {
+            return;
+        }
+        keptContent = content;
+        if (content == null) {
+            kept.drop();
+            return;
+        }
+        kept.keep(
+                content,
+                failure ->
+                        host.postAlive(
+                                () -> {
+                                    keptContent = null;
+                                    if (!keepFailed) {
+                                        keepFailed = true;
+                                        host.toast(host.getString(R.string.compose_not_kept));
+                                    }
+                                }));
+    }
+
+    /** The fields as the message to open again. */
+    private Prefill typed() {
+        Prefill typed = new Prefill();
+        typed.from = account.email;
+        typed.to = recipients(R.id.compose_to);
+        typed.cc = recipients(R.id.compose_cc);
+        typed.bcc = recipients(R.id.compose_bcc);
+        typed.subject = value(R.id.compose_subject);
+        typed.body = body().markdown();
+        typed.rich = body().isRich();
+        typed.inReplyTo = opened.inReplyTo;
+        typed.references = opened.references;
+        typed.parent = opened.parent;
+        return typed;
+    }
+
+    /** Keeps what is typed before the app leaves the screen, on the disk. */
+    public void paused() {
+        if (!writing) {
+            return;
+        }
+        keep();
+        host.main.removeCallbacks(keeping);
+        kept.settle();
+    }
+
+    /** Goes on keeping what is typed, back on the screen. */
+    public void resumed() {
+        if (writing) {
+            write();
+        }
     }
 
     /** Whether the two copy rows are showing, and their reveal with them. */
@@ -209,13 +390,13 @@ public final class MessageCompose {
     /**
      * Leaves the composer, asking first when there is anything to lose.
      *
-     * <p>Asked rather than saved: a draft nobody can come back to is
-     * worse than no draft, and coming back to one means storing it,
-     * which is the mailbox the composer does not have yet.
+     * <p>Asked rather than saved: what the phone keeps is for a crash, one
+     * message at a time, and a draft to come back to is stored in the
+     * mailbox the composer does not have yet.
      */
     public void close() {
         if (untouched()) {
-            host.showBack(Panels.MAIL);
+            leave();
             return;
         }
 
@@ -223,17 +404,25 @@ public final class MessageCompose {
                 .setMessage(R.string.compose_discard_confirm)
                 .setPositiveButton(
                         R.string.compose_discard,
-                        (dialog, which) -> host.showBack(Panels.MAIL))
+                        (dialog, which) -> leave())
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /** Leaves the composer, nothing of the message being kept. */
+    private void leave() {
+        stop();
+        kept.drop();
+        host.showBack(Panels.MAIL);
     }
 
     /** Whether every field still reads what the composer opened with. */
     private boolean untouched() {
         Prefill prefill = opened != null ? opened : new Prefill();
-        return recipients(R.id.compose_to).equals(normalized(prefill.to))
+        return !prefill.resumed
+                && recipients(R.id.compose_to).equals(normalized(prefill.to))
                 && recipients(R.id.compose_cc).equals(normalized(prefill.cc))
-                && recipients(R.id.compose_bcc).isEmpty()
+                && recipients(R.id.compose_bcc).equals(normalized(prefill.bcc))
                 && value(R.id.compose_subject).equals(prefill.subject.trim())
                 && body().markdown().trim().equals(loaded.trim());
     }
@@ -301,6 +490,8 @@ public final class MessageCompose {
         Account server = account.server(PimDomain.MAIL);
         MailStore.StoredMessage parent =
                 opened == null || !server.info().keepsAnswered() ? null : opened.parent;
+        keep();
+        stop();
         host.setSending(true);
         host.io.execute(
                 () -> {
@@ -312,6 +503,7 @@ public final class MessageCompose {
                                                 parts.mail(),
                                                 new MailStager(parts.pimdir(), parts.clients()))
                                         .queue(draft);
+                        kept.drop();
                         if (wait && waiting != null) {
                             String to = draft.to() == null ? "" : draft.to();
                             waiting.sent(
@@ -329,6 +521,8 @@ public final class MessageCompose {
                             () -> {
                                 host.setSending(false);
                                 if (outcome != null) {
+                                    keptContent = null;
+                                    write();
                                     host.showError(outcome, R.string.compose_failed);
                                     return;
                                 }

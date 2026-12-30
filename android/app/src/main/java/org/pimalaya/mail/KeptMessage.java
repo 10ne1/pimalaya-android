@@ -1,0 +1,171 @@
+package org.pimalaya.mail;
+
+import android.content.Context;
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
+
+/**
+ * The message being written, kept on the phone until it is sent or discarded.
+ *
+ * <p>One file beside the store rather than an item in it: a composed message
+ * has lost what the composer holds (the Markdown, a half typed address), and
+ * nothing here is for a server. A crash or an empty battery leaves the last
+ * version written, whole: each is flushed to the disk under another name, then
+ * renamed over the one before.
+ *
+ * <p>Every read and write takes its turn on one thread the process shares, so
+ * a write queued before a removal never lands after it.
+ */
+public final class KeptMessage {
+    private static final String FILE = "unsent-message.json";
+
+    /** The longest the main thread waits for the disk. */
+    private static final long WAIT_SECONDS = 3;
+
+    private static final ExecutorService DISK =
+            Executors.newSingleThreadExecutor(
+                    task -> {
+                        Thread thread = new Thread(task, "pimalaya-kept-message");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+
+    private final File file;
+
+    public KeptMessage(Context context) {
+        file = new File(context.getFilesDir(), FILE);
+    }
+
+    /** Drops what is kept when it was to be sent from a removed account. */
+    public static void forget(Context context, String email) {
+        KeptMessage kept = new KeptMessage(context);
+        MessageCompose.Prefill message = kept.read();
+        if (message != null && email.equals(message.from)) {
+            kept.drop();
+        }
+    }
+
+    /** Keeps {@code content} in place of the last, or tells why it could not. */
+    void keep(String content, Consumer<IOException> failed) {
+        DISK.execute(
+                () -> {
+                    try {
+                        write(content);
+                    } catch (IOException error) {
+                        Log.w("pimalaya", "unsent message not kept", error);
+                        failed.accept(error);
+                    }
+                });
+    }
+
+    /** Forgets the message: sent, or discarded. */
+    void drop() {
+        DISK.execute(
+                () -> {
+                    try {
+                        Files.deleteIfExists(file.toPath());
+                    } catch (IOException error) {
+                        Log.w("pimalaya", "unsent message not removed", error);
+                    }
+                });
+    }
+
+    /** Waits for what was asked so far, as the app may be stopped next. */
+    void settle() {
+        await(() -> null);
+    }
+
+    /** The message kept, marked {@code resumed}; null for none. */
+    MessageCompose.Prefill read() {
+        return await(
+                () -> {
+                    if (!file.isFile()) {
+                        return null;
+                    }
+                    return parse(
+                            new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+                });
+    }
+
+    private void write(String content) throws IOException {
+        File temp = new File(file.getPath() + ".new");
+        try (FileOutputStream out = new FileOutputStream(temp)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            out.getFD().sync();
+        }
+        Files.move(
+                temp.toPath(),
+                file.toPath(),
+                StandardCopyOption.ATOMIC_MOVE,
+                StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static <T> T await(java.util.concurrent.Callable<T> task) {
+        try {
+            return DISK.submit(task).get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException error) {
+            Log.w("pimalaya", "unsent message not read or written in time", error);
+        }
+        return null;
+    }
+
+    /** A message as the file holds it. */
+    static String content(MessageCompose.Prefill message) {
+        try {
+            JSONObject content =
+                    new JSONObject()
+                            .put("from", message.from)
+                            .put("to", message.to)
+                            .put("cc", message.cc)
+                            .put("bcc", message.bcc)
+                            .put("subject", message.subject)
+                            .put("body", message.body)
+                            .put("rich", message.rich)
+                            .put("inReplyTo", message.inReplyTo)
+                            .put("references", message.references);
+            if (message.parent != null) {
+                content.put("parentCollection", message.parent.collection)
+                        .put("parentId", message.parent.id);
+            }
+            return content.toString();
+        } catch (JSONException error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    private static MessageCompose.Prefill parse(String content) throws JSONException {
+        JSONObject read = new JSONObject(content);
+        MessageCompose.Prefill message = new MessageCompose.Prefill();
+        message.resumed = true;
+        message.from = read.getString("from");
+        message.to = read.getString("to");
+        message.cc = read.getString("cc");
+        message.bcc = read.getString("bcc");
+        message.subject = read.getString("subject");
+        message.body = read.getString("body");
+        message.rich = read.getBoolean("rich");
+        message.inReplyTo = read.getString("inReplyTo");
+        message.references = read.getString("references");
+        message.parentCollection = read.optString("parentCollection", "");
+        message.parentId = read.optString("parentId", "");
+        return message;
+    }
+}

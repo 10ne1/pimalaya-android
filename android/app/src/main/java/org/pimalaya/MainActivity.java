@@ -881,6 +881,32 @@ public class MainActivity extends Host
         super.onSaveInstanceState(state);
         fileActions.save(state);
         filesList.save(state);
+        state.putBoolean(COMPOSING, screen == Panels.COMPOSE && compose.isWriting());
+    }
+
+    /** Whether the composer was open on the screen being made anew. */
+    private static final String COMPOSING = "composing";
+
+    /**
+     * Brings an unsent message back: opened when the screen it was written on
+     * is made anew, else offered, once a process, on a start of its own.
+     *
+     * <p>Here since the fields take their own saved text after onCreate, which
+     * has lost the message's styles.
+     */
+    @Override
+    protected void onPostCreate(Bundle savedInstanceState) {
+        super.onPostCreate(savedInstanceState);
+        if (refused) {
+            return;
+        }
+        AppState state = App.of(this).state;
+        if (savedInstanceState != null && savedInstanceState.getBoolean(COMPOSING)) {
+            state.unsentOffered = true;
+            compose.resumeUnsent();
+        } else if (!state.unsentOffered && screen == PANEL_ROOT) {
+            compose.offerUnsent(() -> state.unsentOffered = true);
+        }
     }
 
     @Override
@@ -1122,10 +1148,12 @@ public class MainActivity extends Host
         }
 
         sync.resumed();
+        compose.resumed();
     }
 
     @Override
     protected void onPause() {
+        compose.paused();
         sync.paused();
         App.of(this).state.onScreen = false;
         // NOTE: an account connected or removed while the app was open
