@@ -55,6 +55,24 @@ The mail list SHALL list every stored message of every mailbox the filter lets t
 - WHEN the Trash chip is chosen
 - THEN nothing syncs, and the list shows what the phone holds in it
 
+### Requirement: The drawer opens a mailbox
+Under each account's card, the drawer SHALL list the mailboxes the account's settings sync and no other, the outbox left out: the inbox, the drafts, the sent mail, the archive, every other by name, the junk and the trash last, each under the name it is shown by everywhere. The drafts SHALL carry how many messages the list shows of them, nothing at zero. A tap SHALL close the drawer and show the mail list on that mailbox alone, whatever list was on screen, the search and every other filter cleared. It is the filter panel's own choice of mailboxes: its pill takes it off again, and it is kept across restarts. The mailbox shown alone SHALL stand on the grey of what is picked. A mailbox chosen there that no longer syncs SHALL narrow nothing.
+
+#### Scenario: Drafts from the contacts
+- GIVEN an account syncing its inbox and its drafts, which hold three messages, and the contacts on screen
+- WHEN the drawer is opened and Drafts, followed by a 3, is pressed
+- THEN the mail list shows the three drafts alone, under a *Drafts* pill
+
+#### Scenario: A mailbox that does not sync
+- GIVEN an account whose trash is unticked in its settings
+- WHEN the drawer opens
+- THEN the trash is not listed
+
+#### Scenario: The open mailbox no longer synced
+- GIVEN the mail list on the drafts alone
+- WHEN the drafts are unticked in the account's settings
+- THEN the drawer lists them no more, and the mail list shows every mailbox still synced
+
 ### Requirement: The mail list selects
 A long press on a message SHALL start a selection holding it, and while one runs a tap SHALL add or remove a message rather than open it. The top bar SHALL then carry the count and select-all, and the bar in the navigation's place delete after asking, read or unread, and star or unstar, each over the whole selection, a toggle going the way that changes something. The selection SHALL be keyed by store id, and select-all SHALL select what the list's query lets through, read whole only when the bar acts on it. Back SHALL clear the selection.
 

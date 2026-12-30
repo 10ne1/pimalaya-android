@@ -97,6 +97,16 @@ public final class MailList implements SelectionBar.Owner {
         R.drawable.ic_folder_open,
     };
 
+    /** The glyph of a mail role, a folder for one no chip names. */
+    static int roleIcon(String role) {
+        for (int index = 0; index < ROLES.length; index++) {
+            if (ROLES[index].equals(role)) {
+                return ROLE_ICONS[index];
+            }
+        }
+        return R.drawable.ic_folder_open;
+    }
+
     /**
      * What a list shows and a pull syncs under a role chip.
      *
@@ -200,6 +210,12 @@ public final class MailList implements SelectionBar.Owner {
     /** The mailboxes the panel offers, by account then id, as last read. */
     private Map<String, Map<String, String>> offered = new LinkedHashMap<>();
 
+    /** The mailboxes the drawer lists, as last read. */
+    private List<MailFolders.Folder> folders = new ArrayList<>();
+
+    /** Run once {@link #folders} changed, for the drawer to follow. */
+    public Runnable onFolders = () -> {};
+
     /** The messages selected one by one, keyed by their store id. */
     private final Map<String, MailStore.StoredMessage> selected = new LinkedHashMap<>();
 
@@ -300,7 +316,8 @@ public final class MailList implements SelectionBar.Owner {
      * Reads the list's shape from the store again and swaps it in whole.
      *
      * <p>Counts, per-day counts, the badge and the pages around the scroll, so
-     * the screen never flashes through placeholders.
+     * the screen never flashes through placeholders. A mailbox ticked but no
+     * longer synced narrows nothing, having no pill to take it off by.
      */
     public void reload() {
         int asked = ++generation;
@@ -327,6 +344,14 @@ public final class MailList implements SelectionBar.Owner {
                     Map<String, String> roles = store.roles();
                     BiPredicate<String, String> synced =
                             narrowed(filter, narrowing, roles)::collection;
+                    List<MailStore.Edge> edges = store.edges();
+                    Map<String, Map<String, String>> found = offeredOf(filter, edges);
+                    Set<String> offers = new HashSet<>();
+                    for (Map<String, String> mailboxes : found.values()) {
+                        offers.addAll(mailboxes.keySet());
+                    }
+                    ticked.retainAll(offers);
+                    List<MailFolders.Folder> listing = MailFolders.of(store, filter, edges);
                     // NOTE: the mailboxes ticked, any when none is; one left out
                     // of this list alone still syncs.
                     BiPredicate<String, String> shown =
@@ -334,8 +359,6 @@ public final class MailList implements SelectionBar.Owner {
                                     (ticked.isEmpty() || ticked.contains(collection))
                                             && synced.test(email, collection);
                     MailStore.Query wanted = store.query(shown, seen, attachments, words);
-                    List<MailStore.Edge> edges = store.edges();
-                    Map<String, Map<String, String>> found = offeredOf(filter, edges);
 
                     Map<String, String> windows = new HashMap<>();
                     Map<String, String> mailboxWindows = new HashMap<>();
@@ -402,6 +425,10 @@ public final class MailList implements SelectionBar.Owner {
                                 layout = next;
                                 offered = found;
                                 drawFilters();
+                                if (!listing.equals(folders)) {
+                                    folders = listing;
+                                    onFolders.run();
+                                }
                                 pages.clear();
                                 loading.clear();
                                 pages.putAll(read);
@@ -409,6 +436,40 @@ public final class MailList implements SelectionBar.Owner {
                                 render();
                             });
                 });
+    }
+
+    /**
+     * Adds the rows of {@code email}'s synced mailboxes to {@code into}, the
+     * drawer's, a tap handing a mailbox's id to {@code open}.
+     */
+    public void drawFolders(
+            LinearLayout into, String email, java.util.function.Consumer<String> open) {
+        ListFilter.State on = filter.applied();
+        Set<String> mailboxes = on.set(MAILBOXES);
+        boolean alone = mailboxes.size() == 1 && on.set(SHOW).isEmpty();
+        String shown = alone ? mailboxes.iterator().next() : null;
+        MailFolders.draw(host, into, folders, email, shown, open);
+    }
+
+    /**
+     * Shows one mailbox alone, whole: any other filter and the search go.
+     *
+     * <p>The filter the panel edits, so its pill takes the mailbox off again.
+     */
+    public void openFolder(String collection) {
+        ListFilter.State on = filter.applied();
+        on.set(SHOW).clear();
+        on.set(ONLY).clear();
+        on.set(MAILBOXES).clear();
+        on.set(MAILBOXES).add(collection);
+        filter.save();
+        query = "";
+        header.clearSearch();
+        if (isSelectionMode()) {
+            exitSelection();
+        }
+        ((ListView) host.findViewById(R.id.mail_list)).setSelection(0);
+        reload();
     }
 
     /**
