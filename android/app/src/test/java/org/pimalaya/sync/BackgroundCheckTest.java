@@ -99,7 +99,7 @@ public class BackgroundCheckTest {
                 new MailStore.StoredMessage.MessageHeader(
                         JANE, "inbox", "INBOX", id, "Subject", "", "a@example.org"),
                 new MailStore.StoredMessage.Listing(
-                        "Inbox", sortKey, 1, Flags.none(), 0, null, false));
+                        "Inbox", sortKey, 1, Flags.none(), 0, null, false, null));
     }
 
     @Test

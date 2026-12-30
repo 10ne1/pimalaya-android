@@ -55,6 +55,6 @@ public class LockedNotificationTest {
                 new MailStore.StoredMessage.MessageHeader(
                         JANE, "inbox", "INBOX", id, "Subject", "Ann", "ann@example.org"),
                 new MailStore.StoredMessage.Listing(
-                        "Inbox", "2026-11-07T08:00:00Z", 1, Flags.none(), 0, null, false));
+                        "Inbox", "2026-11-07T08:00:00Z", 1, Flags.none(), 0, null, false, null));
     }
 }

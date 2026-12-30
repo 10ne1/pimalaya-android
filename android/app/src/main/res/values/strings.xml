@@ -614,6 +614,8 @@
     <string name="event_duration_minutes">%1$d min</string>
     <string name="event_duration_days">%1$d days</string>
     <string name="message_no_sender">(Unknown sender)</string>
+    <string name="message_draft">Draft</string>
+    <string name="message_draft_no_recipient">No recipient yet</string>
     <string name="message_no_subject">(No subject)</string>
     <string name="message_answered">Replied</string>
     <string name="message_flagged">Important</string>
