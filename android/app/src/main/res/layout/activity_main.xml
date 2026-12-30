@@ -648,6 +648,29 @@
 
                 <include layout="@layout/page_bar_lead" />
 
+                <!-- Throw the message away, or save it to the drafts. -->
+                <ImageButton
+                    android:id="@+id/bar_discard"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="4dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/compose_discard"
+                    android:src="@drawable/ic_delete_bar"
+                    android:tint="?android:attr/textColorPrimary"
+                    android:tooltipText="@string/compose_discard" />
+
+                <ImageButton
+                    android:id="@+id/bar_draft"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="8dp"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/compose_draft_save"
+                    android:src="@drawable/ic_save"
+                    android:tint="?android:attr/textColorPrimary"
+                    android:tooltipText="@string/compose_draft_save" />
+
                 <!-- Send, the page's main action, naming what it does. -->
                 <TextView
                     android:id="@+id/bar_send"

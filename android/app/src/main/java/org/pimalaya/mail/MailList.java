@@ -247,6 +247,11 @@ public final class MailList implements SelectionBar.Owner {
                     }
                     if (isSelectionMode()) {
                         toggle(message);
+                        return;
+                    }
+                    MailStore.StoredMessage draft = store.draftOf(message);
+                    if (draft != null) {
+                        messageView.compose.openDraft(draft);
                     } else {
                         messageView.open(message);
                     }

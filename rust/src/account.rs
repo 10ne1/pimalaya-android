@@ -94,6 +94,13 @@ impl Backend {
         matches!(self, Self::Carddav)
     }
 
+    /// True when a draft staged here uploads: an IMAP APPEND, or the JMAP
+    /// `Email/import` (RFC 8621 section 4.8). Graph and Gmail would need a
+    /// verb of their own, so theirs stays on the phone.
+    pub fn files_drafts(self) -> bool {
+        matches!(self, Self::Carddav | Self::Jmap)
+    }
+
     /// How changed cards are read in bulk.
     pub fn card_fetch(self) -> CardFetch {
         match self {
@@ -273,6 +280,8 @@ pub struct AccountInfo {
     pub card_push: CardPush,
     /// See [`Backend::card_round_guards`].
     pub card_round_guards: bool,
+    /// See [`Backend::files_drafts`].
+    pub files_drafts: bool,
     /// See [`Backend::has_all_mail`].
     pub has_all_mail: bool,
     /// The host the base URL reaches, the providers' APIs by their name;
@@ -308,6 +317,7 @@ impl AccountInfo {
             card_fetch: backend.card_fetch(),
             card_push: backend.card_push(),
             card_round_guards: backend.card_round_guards(),
+            files_drafts: backend.files_drafts(),
             has_all_mail: backend.has_all_mail(),
             host,
             keeps_answered: backend.keeps_answered(),
@@ -547,6 +557,7 @@ mod tests {
                 reads_back_revision: row.13,
                 sessions: row.14,
                 submits_over_session: row.15,
+                files_drafts: !matches!(row.12, Protocol::Google | Protocol::Graph),
                 card_round_guards: row.16,
             };
             assert_eq!(AccountInfo::of(row.0), expected, "{}", row.0);

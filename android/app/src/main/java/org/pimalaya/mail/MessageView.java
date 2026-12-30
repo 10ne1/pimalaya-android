@@ -393,20 +393,26 @@ public final class MessageView implements FilesList.Origins {
         if (saved != null) {
             return saved;
         }
-        java.io.File source = parts.mail().sourceFile(message);
+        java.io.File source = sourceOf(message);
         if (source == null) {
-            AccountEntry account = fetchable(message);
-            reader().fetch(message, () -> sync.openMail(account));
-            host.postAlive(mailList::reload);
-            source = parts.mail().sourceFile(message);
-            if (source == null) {
-                throw new IllegalStateException(host.getString(R.string.attachment_failed));
-            }
+            throw new IllegalStateException(host.getString(R.string.attachment_failed));
         }
         java.io.File part = OpenedCopies.partFile(host, attachment.seq);
         reader().part(
                 message, source, attachment.part, part, () -> sync.openMail(fetchable(message)));
         return part;
+    }
+
+    /** A message's stored body, fetched first when not held; null if it is not kept. */
+    java.io.File sourceOf(MailStore.StoredMessage message) {
+        java.io.File source = parts.mail().sourceFile(message);
+        if (source != null) {
+            return source;
+        }
+        AccountEntry account = fetchable(message);
+        reader().fetch(message, () -> sync.openMail(account));
+        host.postAlive(mailList::reload);
+        return parts.mail().sourceFile(message);
     }
 
     /**

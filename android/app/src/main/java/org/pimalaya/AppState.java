@@ -22,9 +22,6 @@ final class AppState {
     /** When a pass last brought a calendar-app edit in, for a reload. */
     volatile long calendarsIngested;
 
-    /** Whether an unsent message's offer was answered since the process started. */
-    boolean unsentOffered;
-
     /**
      * The composer's message on a screen being made anew, nothing typed in it.
      *

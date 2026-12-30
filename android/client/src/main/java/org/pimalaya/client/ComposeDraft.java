@@ -23,6 +23,8 @@ import org.json.JSONObject;
  * @param inReplyTo the {@code Message-ID} replied to, or empty
  * @param references the thread a reply continues, oldest first, space
  *     separated; empty outside a reply
+ * @param unfinished whether it is kept to go on writing rather than sent: it
+ *     may name no recipient, and {@link MailClient#reopen} reads it back
  */
 public record ComposeDraft(
         String from,
@@ -36,7 +38,26 @@ public record ComposeDraft(
         String date,
         String messageId,
         String inReplyTo,
-        String references) {
+        String references,
+        boolean unfinished) {
+    /** A message to send. */
+    public ComposeDraft(
+            String from,
+            String fromName,
+            String to,
+            String cc,
+            String bcc,
+            String subject,
+            String body,
+            boolean markdown,
+            String date,
+            String messageId,
+            String inReplyTo,
+            String references) {
+        this(from, fromName, to, cc, bcc, subject, body, markdown, date, messageId, inReplyTo,
+                references, false);
+    }
+
     JSONObject toJson() {
         try {
             return new JSONObject()
@@ -51,7 +72,8 @@ public record ComposeDraft(
                     .put("date", date)
                     .put("messageId", messageId)
                     .put("inReplyTo", inReplyTo)
-                    .put("references", references);
+                    .put("references", references)
+                    .putOpt("unfinished", unfinished ? true : null);
         } catch (JSONException error) {
             throw new PimalayaException("Unwritable draft: " + error.getMessage());
         }

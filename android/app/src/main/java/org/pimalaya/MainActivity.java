@@ -414,6 +414,8 @@ public class MainActivity extends Host
         findViewById(R.id.fab_extended).setOnClickListener(view -> onFabClick());
         findViewById(R.id.bar_send).setOnClickListener(view -> compose.send());
         findViewById(R.id.bar_send).setOnLongClickListener(view -> sendMenu(view));
+        findViewById(R.id.bar_draft).setOnClickListener(view -> compose.saveDraft());
+        findViewById(R.id.bar_discard).setOnClickListener(view -> compose.discard());
         for (int page : PAGES) {
             pageBack(page).setOnClickListener(view -> onBarBack());
         }
@@ -891,7 +893,7 @@ public class MainActivity extends Host
 
     /**
      * Brings an unsent message back: opened when the screen it was written on
-     * is made anew, else offered, once a process, on a start of its own.
+     * is made anew, else moved to the drafts.
      *
      * <p>Here since the fields take their own saved text after onCreate, which
      * has lost the message's styles.
@@ -904,11 +906,10 @@ public class MainActivity extends Host
         }
         AppState state = App.of(this).state;
         if (savedInstanceState != null && savedInstanceState.getBoolean(COMPOSING)) {
-            state.unsentOffered = true;
             compose.resumeUnsent(state.untyped);
             state.untyped = null;
-        } else if (!state.unsentOffered && screen == PANEL_ROOT) {
-            compose.offerUnsent(() -> state.unsentOffered = true);
+        } else {
+            compose.recoverUnsent();
         }
     }
 
@@ -1970,12 +1971,14 @@ public class MainActivity extends Host
         add.setAlpha(busy ? 0.4f : 1f);
     }
 
-    /** The composer's send button, inert while the message is written out. */
+    /** The composer's buttons, inert while the message is written out. */
     @Override
     public void setSending(boolean sending) {
-        View send = findViewById(R.id.bar_send);
-        send.setEnabled(!sending);
-        send.setAlpha(sending ? 0.4f : 1f);
+        for (int id : new int[] {R.id.bar_send, R.id.bar_draft, R.id.bar_discard}) {
+            View button = findViewById(id);
+            button.setEnabled(!sending);
+            button.setAlpha(sending ? 0.4f : 1f);
+        }
     }
 
     /**

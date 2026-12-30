@@ -779,8 +779,19 @@
     <string name="compose_no_recipient">Indiquez au moins un destinataire</string>
     <string name="compose_discard_confirm">Abandonner ce message ?</string>
     <string name="compose_discard">Abandonner</string>
-    <string name="compose_unsent">Message non envoyé</string>
-    <string name="compose_unsent_resume">Continuer</string>
+    <string name="compose_draft_ask">Enregistrer dans les brouillons ?</string>
+    <string name="compose_draft_kept">Sinon, le brouillon reste tel qu\'il a été enregistré.</string>
+    <string name="compose_draft_yes">Oui</string>
+    <string name="compose_draft_no">Non</string>
+    <string name="compose_draft_save">Enregistrer le brouillon</string>
+    <string name="compose_draft_saved">Enregistré dans les brouillons</string>
+    <string name="compose_draft_saved_here">Enregistré dans les brouillons de ce téléphone seulement : ce compte ne prend pas les brouillons de l\'application</string>
+    <string name="compose_draft_empty">Rien à enregistrer pour l\'instant</string>
+    <string name="compose_draft_failed">Impossible d\'enregistrer le brouillon</string>
+    <string name="compose_draft_no_mailbox">%1$s n\'a pas de dossier Brouillons</string>
+    <string name="compose_draft_delete">Supprimer ce brouillon ?</string>
+    <string name="compose_draft_recovered">Le message que vous écriviez est dans les brouillons</string>
+    <string name="compose_draft_read_only">Ce brouillon a des pièces jointes ou une mise en forme que l\'éditeur ne peut pas garder : il peut seulement être lu ici</string>
     <string name="compose_not_kept">Impossible de garder une copie de ce message sur le téléphone : il serait perdu si l\'application s\'arrêtait</string>
 
     <!-- Les deux verbes autour de l'édition d'une entrée. -->

@@ -54,6 +54,11 @@ pub fn formatted(markdown: &str) -> bool {
     })
 }
 
+/// Whether the text reads the same as Markdown and as plain text.
+pub fn literal(text: &str) -> bool {
+    !formatted(text) && rich(text).text == text
+}
+
 /// The Markdown as the HTML of a rich message's text/html part.
 ///
 /// A line break is kept as one, as a message's author means it, where
@@ -436,6 +441,14 @@ mod tests {
         assert!(formatted("`x`"));
         assert!(formatted("> quoted"));
         assert!(formatted("- item"));
+    }
+
+    #[test]
+    fn text_with_no_syntax_is_literal() {
+        assert!(literal("Hi Léa,\n\nsee you."));
+        assert!(!literal("2\\*3"));
+        assert!(!literal("Hi **you**"));
+        assert!(!literal("> quoted"));
     }
 
     #[test]

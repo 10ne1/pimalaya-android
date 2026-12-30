@@ -225,9 +225,32 @@ public final class MailStore {
 
     /** An account's sent collection (RFC 6154 {@code \Sent}), or null. */
     String sentOf(String accountEmail) {
+        return holding(accountEmail, "sent");
+    }
+
+    /** An account's drafts collection (RFC 6154 {@code \Drafts}), or null. */
+    public String draftsOf(String accountEmail) {
+        return holding(accountEmail, "drafts");
+    }
+
+    /**
+     * The draft a listed message is, null for one that is none: itself in the
+     * drafts mailbox, or its copy there when a view of the whole account lists
+     * it (JMAP's all mail).
+     */
+    StoredMessage draftOf(StoredMessage message) {
+        String drafts = message.pending() ? null : draftsOf(message.accountEmail);
+        if (drafts == null || drafts.equals(message.collection)) {
+            return drafts == null ? null : message;
+        }
+        return message(drafts, message.id);
+    }
+
+    /** The first of an account's collections stating a role, or null. */
+    private String holding(String accountEmail, String wanted) {
         String prefix = PimdirAccount.collectionId(accounts.idOf(accountEmail), "");
         for (Map.Entry<String, String> role : roles().entrySet()) {
-            if ("sent".equals(role.getValue()) && role.getKey().startsWith(prefix)) {
+            if (wanted.equals(role.getValue()) && role.getKey().startsWith(prefix)) {
                 return role.getKey();
             }
         }

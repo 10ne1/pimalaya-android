@@ -105,7 +105,7 @@ public abstract class Host extends Activity {
     /** A list's add button, inert while the list works (import, export). */
     public abstract void setListBusy(boolean busy);
 
-    /** The composer's send button, inert while the message is written out. */
+    /** The composer's buttons, inert while the message is written out. */
     public abstract void setSending(boolean sending);
 
     /** The mail item's unread count, hidden at zero. */

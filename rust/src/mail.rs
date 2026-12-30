@@ -13,6 +13,7 @@
 //! [`listing`] is the page every backend answers an `enumerate` yield with.
 
 pub mod compose;
+pub mod draft;
 pub mod gmail;
 pub mod gmail_step;
 pub mod imap;

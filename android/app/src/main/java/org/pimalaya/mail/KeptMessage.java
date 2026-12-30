@@ -20,11 +20,13 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 
 /**
- * The message being written, kept on the phone until it is sent or discarded.
+ * The message being written, kept on the phone until it is sent, saved or
+ * discarded.
  *
  * <p>One file beside the store rather than an item in it: a composed message
  * has lost what the composer holds (the Markdown, a half typed address), and
- * nothing here is for a server. A crash or an empty battery leaves the last
+ * nothing here is for a server. It is the open message alone: one a crash left
+ * goes to the drafts ({@link #recover}). A crash or an empty battery leaves the last
  * version written, whole: each is flushed to the disk under another name, then
  * renamed over the one before.
  *
@@ -92,14 +94,52 @@ public final class KeptMessage {
 
     /** The message kept, marked {@code resumed}; null for none. */
     MessageCompose.Prefill read() {
-        return await(
+        return await(this::load);
+    }
+
+    /** Puts a message kept somewhere it lasts, or throws. */
+    interface Saver {
+        void save(MessageCompose.Prefill message) throws Exception;
+    }
+
+    /**
+     * Hands the message a crash left to {@code saver} and forgets it, telling
+     * {@code saved}; one that could not be saved stays kept, for {@code
+     * failed}. Nothing is told when there is none.
+     *
+     * <p>In this file's one turn, so a message begun meanwhile is kept after
+     * it, never lost to it.
+     */
+    void recover(Saver saver, Runnable saved, Consumer<MessageCompose.Prefill> failed) {
+        DISK.execute(
                 () -> {
-                    if (!file.isFile()) {
-                        return null;
+                    MessageCompose.Prefill message;
+                    try {
+                        message = load();
+                    } catch (IOException | JSONException error) {
+                        Log.w("pimalaya", "unsent message not read", error);
+                        return;
                     }
-                    return parse(
-                            new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+                    if (message == null) {
+                        return;
+                    }
+                    try {
+                        saver.save(message);
+                        Files.deleteIfExists(file.toPath());
+                    } catch (Exception error) {
+                        Log.w("pimalaya", "unsent message not saved as a draft", error);
+                        failed.accept(message);
+                        return;
+                    }
+                    saved.run();
                 });
+    }
+
+    private MessageCompose.Prefill load() throws IOException, JSONException {
+        if (!file.isFile()) {
+            return null;
+        }
+        return parse(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
     }
 
     private void write(String content) throws IOException {
@@ -140,7 +180,9 @@ public final class KeptMessage {
                             .put("body", message.body)
                             .put("rich", message.rich)
                             .put("inReplyTo", message.inReplyTo)
-                            .put("references", message.references);
+                            .put("references", message.references)
+                            .put("draftCollection", message.draftCollection)
+                            .put("draftId", message.draftId);
             if (message.parent != null) {
                 content.put("parentCollection", message.parent.collection)
                         .put("parentId", message.parent.id);
@@ -164,6 +206,8 @@ public final class KeptMessage {
         message.rich = read.getBoolean("rich");
         message.inReplyTo = read.getString("inReplyTo");
         message.references = read.getString("references");
+        message.draftCollection = read.optString("draftCollection", "");
+        message.draftId = read.optString("draftId", "");
         message.parentCollection = read.optString("parentCollection", "");
         message.parentId = read.optString("parentId", "");
         return message;
