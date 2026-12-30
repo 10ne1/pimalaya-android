@@ -2,8 +2,12 @@ package org.pimalaya.mail;
 
 import android.content.Context;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.pimalaya.client.Clients;
 import org.pimalaya.pimdir.PimdirDb;
+import org.pimalaya.pimdir.PimdirSummary;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -48,6 +52,40 @@ public final class MailFixtures {
         MailStore store = new MailStore(context, pimdir);
         new MailDrafts(context, new MailParts(pimdir, Clients.real(), store, null, null, null))
                 .save(message);
+    }
+
+    /** Files one message in {@code collection} as the sync would, read or not. */
+    public static void received(
+            PimdirDb pimdir, String collection, String handle, boolean seen)
+            throws JSONException {
+        String date = "2026-10-07T08:00:00Z";
+        JSONArray flags = new JSONArray();
+        if (seen) {
+            flags.put("\\Seen");
+        }
+        JSONObject placement =
+                new JSONObject()
+                        .put("collection", collection)
+                        .put("handle", handle)
+                        .put("linkId", handle)
+                        .put("level", "meta")
+                        .put("status", "clean")
+                        .put(
+                                "summary",
+                                PimdirSummary.mail(
+                                        handle + "@example.org", handle, "", "bob@example.org",
+                                        null, date, 0, false))
+                        .put("sortKey", PimdirSummary.mailSortKey(date))
+                        .put("flags", flags)
+                        .put("base", new JSONObject().put("flags", flags));
+        JSONArray writes =
+                new JSONArray().put(new JSONObject().put("op", "upsert").put("placement", placement));
+        String reply =
+                new MailStager(pimdir, Clients.real())
+                        .serve(new JSONObject().put("op", "write").put("writes", writes).toString());
+        if (!"{}".equals(reply)) {
+            throw new IllegalStateException(reply);
+        }
     }
 
     /** Queues {@link #outgoing} from {@code from} in its outbox. */

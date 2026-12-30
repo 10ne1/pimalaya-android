@@ -64,12 +64,17 @@ The mail list SHALL list every stored message of every mailbox the filter lets t
 - THEN nothing syncs, and the list shows what the phone holds in it
 
 ### Requirement: The drawer opens a mailbox
-Under each account's card, the drawer SHALL list the mailboxes the account's settings sync and no other, the outbox left out: the inbox, the drafts, the sent mail, the archive, every other by name, the junk and the trash last, each under the name it is shown by everywhere. The drafts SHALL carry how many messages the list shows of them, nothing at zero. A tap SHALL close the drawer and show the mail list on that mailbox alone, whatever list was on screen, the search and every other filter cleared. It is the filter panel's own choice of mailboxes: its pill takes it off again, and it is kept across restarts. The mailbox shown alone SHALL stand on the grey of what is picked. A mailbox chosen there that no longer syncs SHALL narrow nothing.
+Under each account's card, the drawer SHALL list the mailboxes the account's settings sync and no other, the outbox left out: the inbox, the drafts, the sent mail, the archive, every other by name, the junk and the trash last, each under the name it is shown by everywhere. Each account's inbox SHALL carry how many unread messages the list shows of it, and the drafts how many messages, nothing at zero; no other mailbox SHALL carry a count. A tap SHALL close the drawer and show the mail list on that mailbox alone, whatever list was on screen, the search and every other filter cleared. It is the filter panel's own choice of mailboxes: its pill takes it off again, and it is kept across restarts. The mailbox shown alone SHALL stand on the grey of what is picked. A mailbox chosen there that no longer syncs SHALL narrow nothing.
 
 #### Scenario: Drafts from the contacts
 - GIVEN an account syncing its inbox and its drafts, which hold three messages, and the contacts on screen
 - WHEN the drawer is opened and Drafts, followed by a 3, is pressed
 - THEN the mail list shows the three drafts alone, under a *Drafts* pill
+
+#### Scenario: Two inboxes
+- GIVEN two accounts, the inbox of the first holding two unread messages and a read one, that of the second read messages alone
+- WHEN the drawer opens
+- THEN the first inbox is followed by a 2, the second by nothing
 
 #### Scenario: A mailbox that does not sync
 - GIVEN an account whose trash is unticked in its settings

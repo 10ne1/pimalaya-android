@@ -156,6 +156,31 @@ public class DrawerFoldersTest {
                 List.of("Inbox", "Drafts 2", "Clients", "Trash", "Inbox"), texts(opened(start())));
     }
 
+    private void received(String email, String mailbox, String handle, boolean seen)
+            throws Exception {
+        MailFixtures.received(
+                App.of(context).pimdir(), store().collectionOf(email, mailbox), handle, seen);
+    }
+
+    /** Each account's own, and no other mailbox's. */
+    @Test
+    public void theInboxesCarryTheirUnread() throws Exception {
+        toggle(JANE, "Clients");
+        received(JANE, "INBOX", "one", false);
+        received(JANE, "INBOX", "two", false);
+        received(JANE, "INBOX", "three", true);
+        received(JANE, "Clients", "four", false);
+        received(JOHN, "INBOX", "five", false);
+        MainActivity host = start();
+        assertEquals(List.of("Inbox 2", "Clients", "Inbox 1"), texts(opened(host)));
+
+        received(JANE, "INBOX", "one", true);
+        received(JOHN, "INBOX", "five", true);
+        host.mailList.reload();
+        settled(host);
+        assertEquals(List.of("Inbox 1", "Clients", "Inbox"), texts(rows(host)));
+    }
+
     @Test
     public void aTapShowsThatFolderAlone() throws Exception {
         toggle(JANE, "Drafts");
