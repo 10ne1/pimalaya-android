@@ -114,6 +114,8 @@
     <string name="subscribed_addressbooks">Carnets d\'adresses suivis</string>
     <string name="mailboxes_default">Toutes sauf Indésirables et Corbeille</string>
     <string name="subscribed_all">Tous</string>
+    <string name="mail_counts_title">Nombre de non lus dans le menu</string>
+    <string name="mail_counts_whole">%1$s (tous les messages)</string>
     <string name="subscribed_of">%1$d sur %2$d</string>
     <string name="password_show">Afficher le mot de passe</string>
     <string name="password_hide">Masquer le mot de passe</string>

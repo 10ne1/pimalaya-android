@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
@@ -22,6 +23,7 @@ import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.account.SecureStore;
 import org.pimalaya.client.Mailbox;
+import org.pimalaya.mail.MailCounts;
 import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.ui.ListFilter;
@@ -29,6 +31,7 @@ import org.pimalaya.ui.Panels;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.shadows.ShadowAlertDialog;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -179,6 +182,62 @@ public class DrawerFoldersTest {
         host.mailList.reload();
         settled(host);
         assertEquals(List.of("Inbox 1", "Clients", "Inbox"), texts(rows(host)));
+    }
+
+    /** The account's settings say which rows carry a count. */
+    @Test
+    public void theCountsAreChosenPerMailbox() throws Exception {
+        toggle(JANE, "Clients");
+        toggle(JANE, "Drafts");
+        received(JANE, "INBOX", "one", false);
+        received(JANE, "Clients", "two", false);
+        received(JANE, "Clients", "three", true);
+        received(JOHN, "INBOX", "four", false);
+        MailFixtures.draft(context, App.of(context).pimdir(), JANE, "Lunch");
+        MainActivity host = start();
+        assertEquals(
+                List.of("Inbox 1", "Drafts 1", "Clients", "Inbox 1"), texts(opened(host)));
+
+        ((ViewGroup) host.findViewById(R.id.home_container)).getChildAt(0).performClick();
+        settled(host);
+        clickSetting(host, host.getString(R.string.mail_counts_title));
+        AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        ListView boxes = dialog.getListView();
+        assertEquals("Inbox", boxes.getItemAtPosition(0));
+        assertEquals("Drafts (all messages)", boxes.getItemAtPosition(1));
+        assertEquals("Clients", boxes.getItemAtPosition(2));
+        assertEquals(3, boxes.getCount());
+        for (int index = 0; index < 3; index++) {
+            // NOTE: the dialog ticks a box as its row is drawn.
+            boxes.getAdapter().getView(index, null, boxes);
+            assertEquals(index < 2, boxes.isItemChecked(index));
+            boxes.performItemClick(null, index, index);
+        }
+        dialog.dismiss();
+        settled(host);
+        assertEquals(List.of("Inbox", "Drafts", "Clients 1", "Inbox 1"), texts(rows(host)));
+
+        MailCounts.forget(context, List.of(store().collectionOf(JANE, "Clients")));
+        host.mailList.reload();
+        settled(host);
+        assertEquals(List.of("Inbox", "Drafts", "Clients", "Inbox 1"), texts(rows(host)));
+    }
+
+    /** Clicks the account settings' row titled {@code text}, on screen or not. */
+    private static void clickSetting(MainActivity host, String text) {
+        ListView list = host.findViewById(R.id.account_list);
+        ArrayList<View> found = new ArrayList<>();
+        for (int index = 0; index < list.getAdapter().getCount(); index++) {
+            list.getAdapter()
+                    .getView(index, null, list)
+                    .findViewsWithText(found, text, View.FIND_VIEWS_WITH_TEXT);
+        }
+        assertEquals(1, found.size());
+        View row = found.get(0);
+        while (!row.hasOnClickListeners()) {
+            row = (View) row.getParent();
+        }
+        row.performClick();
     }
 
     @Test

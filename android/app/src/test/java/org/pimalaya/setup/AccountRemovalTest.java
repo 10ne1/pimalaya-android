@@ -26,6 +26,7 @@ import org.pimalaya.client.Clients;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.contact.CardStore;
 import org.pimalaya.contact.PimdirContacts;
+import org.pimalaya.mail.MailCounts;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.SenderName;
 import org.pimalaya.pimdir.DefaultCollection;
@@ -103,6 +104,7 @@ public class AccountRemovalTest {
         mail.replaceMailboxes(EMAIL, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Archive", "")));
         String archive = mail.collectionOf(EMAIL, "Archive");
         MergedFilter.of(context, PimDomain.MAIL).toggleCollection(archive);
+        MailCounts.show(context, archive, true);
 
         events.replaceCalendars(
                 EMAIL,
@@ -138,6 +140,8 @@ public class AccountRemovalTest {
         assertNull(AccountEntry.find(store.loadAll(), EMAIL));
         assertEquals(1, contacts.list(LocalBook.URL).size());
         assertEquals("Bob", contacts.list(LocalBook.URL).get(0).name);
+        assertTrue(
+                context.getSharedPreferences("mail-counts", Context.MODE_PRIVATE).getAll().isEmpty());
         assertTrue(new PimdirCollections(pimdir, context).list(PimdirSummary.MAIL).isEmpty());
         assertTrue(events.loadCalendars().isEmpty());
 

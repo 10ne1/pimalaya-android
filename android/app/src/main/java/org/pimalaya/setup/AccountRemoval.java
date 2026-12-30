@@ -16,6 +16,7 @@ import org.pimalaya.contact.PimdirContacts;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.ComposeFormat;
 import org.pimalaya.mail.KeptMessage;
+import org.pimalaya.mail.MailCounts;
 import org.pimalaya.mail.SenderName;
 import org.pimalaya.pimdir.DefaultCollection;
 import org.pimalaya.pimdir.PimdirCollections;
@@ -121,6 +122,7 @@ final class AccountRemoval {
         MergedFilter.of(context, domain).forget(email, ids);
         switch (domain) {
             case MAIL:
+                MailCounts.forget(context, ids);
                 mail.forgetMailboxes(email);
                 break;
             case CONTACTS:
@@ -161,6 +163,9 @@ final class AccountRemoval {
                 }
             }
             MergedFilter.of(context, domain).forget(email, ids);
+            if (domain == PimDomain.MAIL) {
+                MailCounts.forget(context, ids);
+            }
         }
         DefaultCollection.forget(context, email);
         AccountActivation.set(context, email, true);
