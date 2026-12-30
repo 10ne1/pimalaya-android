@@ -952,8 +952,9 @@
 
     </FrameLayout>
 
-    <!-- The drawer: the app's name, one card per account (reloadHome
-         fills home_container; each card opens the account's settings),
+    <!-- The drawer: the app's name, one card per account over its synced
+         mailboxes (reloadHome fills home_container; each card opens the
+         account's settings, each mailbox the mail list on it),
          scrolling over a line and the actions fixed at the bottom. Width caps at 320dp per the drawer
          spec. -->
     <LinearLayout

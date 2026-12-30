@@ -389,6 +389,7 @@ public class MainActivity extends Host
         }
         io.execute(() -> CacheSweep.run(this, System.currentTimeMillis()));
         mailList.setUp();
+        mailList.onFolders = this::reloadHome;
         setUpContactPanel();
         setUpHomePanel();
         filterPage.setUp();
@@ -1307,10 +1308,8 @@ public class MainActivity extends Host
     }
 
     /**
-     * Rebuilds the drawer: one card per real account, opening its settings.
-     *
-     * <p>No mailboxes: the lists are one merged view the filter narrows, so a
-     * drawer entry per collection would be a second view of the same thing.
+     * Rebuilds the drawer: one card per real account, opening its settings,
+     * over the mailboxes it syncs, each opening the mail list on it alone.
      */
     @Override
     public void reloadHome() {
@@ -1323,8 +1322,16 @@ public class MainActivity extends Host
         for (AccountEntry account : store.loadAll()) {
             if (!LocalBook.is(account.email)) {
                 container.addView(accountCard(account));
+                mailList.drawFolders(container, account.email, this::openMailFolder);
             }
         }
+    }
+
+    /** Opens the mail list on one mailbox, from the drawer. */
+    private void openMailFolder(String collection) {
+        drawer.closeDrawer(Gravity.START);
+        mailList.openFolder(collection);
+        switchDomain(Panels.MAIL);
     }
 
     /** One drawer account card: disc, address, domains and sync pill. */
