@@ -144,6 +144,23 @@ public class UnsentMessageTest {
         assertNull("nothing asked", ShadowDialog.getLatestDialog());
     }
 
+    /** Nothing typed, nothing kept: the composer stays open all the same. */
+    @Test
+    public void aRotationLeavesAnUntouchedComposerOpen() {
+        ActivityController<MainActivity> controller = start();
+        controller.get().compose.open();
+        for (int turn = 0; turn < 2; turn++) {
+            controller.recreate();
+            assertEquals(Panels.COMPOSE, controller.get().screen);
+        }
+        assertFalse(file.exists());
+
+        ShadowDialog.reset();
+        controller.get().compose.close();
+        assertNull("nothing to lose, nothing asked", ShadowDialog.getLatestDialog());
+        assertEquals(Panels.MAIL, controller.get().screen);
+    }
+
     @Test
     public void aRotationOverTheOfferMakesItAgain() {
         type(start().get());
