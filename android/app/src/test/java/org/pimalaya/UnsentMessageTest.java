@@ -8,6 +8,8 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.AlertDialog;
+import android.app.job.JobInfo;
+import android.app.job.JobScheduler;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -25,6 +27,7 @@ import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.MarkdownField;
 import org.pimalaya.client.Mailbox;
+import org.pimalaya.sync.MailUpload;
 import org.pimalaya.ui.ChipField;
 import org.pimalaya.ui.Panels;
 import org.robolectric.Robolectric;
@@ -398,6 +401,78 @@ public class UnsentMessageTest {
         settled(host);
         assertEquals(Panels.MAIL, host.screen);
         assertEquals(List.of(), listed("Drafts"));
+    }
+
+    /** The upload asked of Android, null for none, taken. */
+    private JobInfo upload() {
+        JobScheduler jobs = context.getSystemService(JobScheduler.class);
+        JobInfo upload = jobs.getPendingJob(MailUpload.JOB);
+        jobs.cancel(MailUpload.JOB);
+        return upload;
+    }
+
+    @Test
+    public void aDraftIsUploadedOnceTheComposerIsLeft() {
+        MainActivity host = start().get();
+        upload();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        assertNull("still writing", upload());
+
+        host.compose.close();
+        JobInfo upload = upload();
+        assertNotNull("left", upload);
+        assertEquals("on mobile data too", JobInfo.NETWORK_TYPE_ANY, upload.getNetworkType());
+        assertTrue("a reboot included", upload.isPersisted());
+
+        openDraft(host, listed("Drafts").get(0));
+        host.compose.close();
+        assertNull("nothing changed", upload());
+
+        openDraft(host, listed("Drafts").get(0));
+        subject(host, "Dinner");
+        host.compose.close();
+        press(DialogInterface.BUTTON_NEUTRAL);
+        assertNull("not saved", upload());
+    }
+
+    @Test
+    public void aDraftIsUploadedOnceTheAppIsLeft() {
+        ActivityController<MainActivity> controller = start();
+        upload();
+        type(controller.get());
+        controller.get().compose.saveDraft();
+        settled(controller.get());
+        controller.pause();
+        assertNotNull(upload());
+    }
+
+    @Test
+    public void aMessageSentOrADraftDeletedIsUploaded() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        host.compose.send();
+        upload();
+        settled(host);
+        assertNotNull("sent", upload());
+
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        host.findViewById(R.id.bar_discard).performClick();
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertNotNull("deleted", upload());
+    }
+
+    /** A stop by force drops what Android was asked. */
+    @Test
+    public void startingTheAppAsksAgain() {
+        start();
+        assertNotNull(upload());
     }
 
     /** Killed while changing a draft: the change replaces it, once. */

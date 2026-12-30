@@ -672,6 +672,7 @@ public final class MessageView implements FilesList.Origins {
                                     host.showError(error, R.string.message_write_failed);
                                     return;
                                 }
+                                compose.upload.run();
                                 host.toast(host.getString(R.string.message_sent_again));
                                 mailList.reload();
                                 if (current == message) {

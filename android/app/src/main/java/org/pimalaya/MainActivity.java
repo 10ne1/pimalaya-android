@@ -78,6 +78,7 @@ import org.pimalaya.setup.OauthFlow;
 import org.pimalaya.setup.OnboardingFlow;
 import org.pimalaya.setup.SetupShell;
 import org.pimalaya.sync.BackgroundCheck;
+import org.pimalaya.sync.MailUpload;
 import org.pimalaya.sync.FirstSync;
 import org.pimalaya.sync.SignInRefusals;
 import org.pimalaya.sync.SyncCoordinator;
@@ -377,6 +378,7 @@ public class MainActivity extends Host
         tasksList.nextListed = next -> NextWidget.list(this, next);
         tasksList.reload();
         compose.waiting = this::waitForReply;
+        compose.upload = () -> MailUpload.ask(this);
         calendarList.todoOpened = this::openTodo;
         messageView.addToTasks = this::captureMessage;
         if (savedInstanceState != null) {
@@ -458,13 +460,14 @@ public class MainActivity extends Host
         // choices, dropped here; the background check's job is kept.
         JobScheduler jobs = getSystemService(JobScheduler.class);
         for (android.app.job.JobInfo job : jobs.getAllPendingJobs()) {
-            if (job.getId() != BackgroundCheck.JOB) {
+            if (job.getId() != BackgroundCheck.JOB && job.getId() != MailUpload.JOB) {
                 jobs.cancel(job.getId());
             }
         }
         deleteSharedPreferences("pimalaya.background");
         BackgroundCheck.schedule(this);
         state.onBackgroundEnd = () -> main.post(this::backgroundEnded);
+        state.onUploadEnd = () -> main.post(this::uploadEnded);
 
         // NOTE: the phone's contacts follow the store by events: a pass after
         // each write (PhoneQueue), Android's upload sync, the app's return.
@@ -901,6 +904,7 @@ public class MainActivity extends Host
             return;
         }
         App.of(this).state.onBackgroundEnd = null;
+        App.of(this).state.onUploadEnd = null;
         if (pimdir.index() != null) {
             pimdir.index().onFolded(null);
         }
@@ -1110,6 +1114,7 @@ public class MainActivity extends Host
 
         sync.resumed();
         compose.resumed();
+        MailUpload.ask(this);
     }
 
     @Override
@@ -1139,14 +1144,36 @@ public class MainActivity extends Host
             return;
         }
         reloadedRun = ran;
-        accounts.clear();
-        accounts.add(LocalBook.account());
-        accounts.addAll(storedAccounts());
+        reloadAccounts();
         reloadContacts();
         mailList.reload();
         calendarList.reload();
         tasksList.reload();
         reloadHome();
+    }
+
+    /** Reads the accounts again, a run having maybe renewed a token. */
+    private void reloadAccounts() {
+        accounts.clear();
+        accounts.add(LocalBook.account());
+        accounts.addAll(storedAccounts());
+    }
+
+    /**
+     * What was just written went out, or not yet, on the main thread.
+     *
+     * <p>The mail list alone catches up, nothing said; off screen, the next
+     * return does it.
+     */
+    private void uploadEnded() {
+        if (!App.of(this).state.onScreen || isDestroyed()) {
+            return;
+        }
+        if (!isSyncing()) {
+            reloadAccounts();
+            mailList.reload();
+        }
+        sync.uploadEnded();
     }
 
     /**
@@ -1496,6 +1523,11 @@ public class MainActivity extends Host
     @Override
     public boolean backgroundRunning() {
         return App.of(this).state.backgroundRunning;
+    }
+
+    @Override
+    public boolean uploading() {
+        return App.of(this).state.uploading;
     }
 
     /** Whether a sync pass is running. */

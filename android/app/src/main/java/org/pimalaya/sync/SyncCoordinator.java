@@ -86,6 +86,9 @@ public final class SyncCoordinator implements MailSync {
         /** Whether a background run holds the sync. */
         boolean backgroundRunning();
 
+        /** Whether what was just written is being uploaded, unseen. */
+        boolean uploading();
+
         /** Redraws what shows bodies left to download, drawer pills (main). */
         void bodiesChanged();
 
@@ -236,10 +239,14 @@ public final class SyncCoordinator implements MailSync {
     /**
      * Starts a pass: takes the process's sync lock, false while one holds it.
      *
-     * <p>A background run holding it says so on its own dock.
+     * <p>A background run holding it says so on its own dock. An upload shows
+     * nothing and lasts a moment: {@code again} runs once it ends.
      */
-    private boolean startSync() {
+    private boolean startSync(Runnable again) {
         if (!pimdir.locks().takeSync()) {
+            if (screens.uploading()) {
+                afterUpload = again;
+            }
             return false;
         }
         // NOTE: no background run holds the lock now, so a stop the system
@@ -249,6 +256,18 @@ public final class SyncCoordinator implements MailSync {
         progress.resetSyncPlan();
         setSyncing(true);
         return true;
+    }
+
+    /** The pass asked for while an upload ran, the last one, or null. */
+    private Runnable afterUpload;
+
+    /** An upload ended: the pass it held back runs (main thread). */
+    public void uploadEnded() {
+        Runnable owed = afterUpload;
+        afterUpload = null;
+        if (owed != null) {
+            owed.run();
+        }
     }
 
     /** Pushes the sync flag to every subscriber; ending frees the lock. */
@@ -448,7 +467,7 @@ public final class SyncCoordinator implements MailSync {
             return;
         }
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(this::syncRemote)) {
             return;
         }
 
@@ -517,7 +536,7 @@ public final class SyncCoordinator implements MailSync {
             return;
         }
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(() -> syncMail(role))) {
             return;
         }
         // NOTE: on a metered network the outbox still goes out, and the
@@ -555,7 +574,7 @@ public final class SyncCoordinator implements MailSync {
             return;
         }
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(this::syncCalendars)) {
             return;
         }
         host.io.execute(
@@ -607,7 +626,7 @@ public final class SyncCoordinator implements MailSync {
         }
 
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(this::syncContacts)) {
             return;
         }
         host.io.execute(
@@ -635,7 +654,7 @@ public final class SyncCoordinator implements MailSync {
         }
 
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(this::syncAll)) {
             return;
         }
         boolean listing = mailAllowed();
@@ -788,7 +807,7 @@ public final class SyncCoordinator implements MailSync {
             return;
         }
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(() -> firstSyncIfOwed(screens.shown()))) {
             return;
         }
         firstRun.add(PimDomain.MAIL);
@@ -830,7 +849,7 @@ public final class SyncCoordinator implements MailSync {
      */
     private void firstContacts(List<AccountEntry> owing) {
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(() -> firstSyncIfOwed(screens.shown()))) {
             return;
         }
         firstRun.add(PimDomain.CONTACTS);
@@ -855,7 +874,7 @@ public final class SyncCoordinator implements MailSync {
     /** The calendar tab's first sync: every owing account's calendars. */
     private void firstCalendars(List<AccountEntry> owing) {
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(() -> firstSyncIfOwed(screens.shown()))) {
             return;
         }
         firstRun.add(PimDomain.CALENDAR);
@@ -899,7 +918,7 @@ public final class SyncCoordinator implements MailSync {
             return;
         }
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(() -> firstOfMailboxes(taken))) {
             return;
         }
         host.io.execute(
@@ -1450,7 +1469,7 @@ public final class SyncCoordinator implements MailSync {
             }
         }
         progress.syncAccount(null);
-        if (!startSync()) {
+        if (!startSync(() -> loadMore(steps))) {
             return;
         }
         progress.fill();

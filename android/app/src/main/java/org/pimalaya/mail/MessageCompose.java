@@ -31,8 +31,9 @@ import java.util.Objects;
  * What is typed is kept on the phone meanwhile ({@link KeptMessage}), for a
  * crash. It becomes a draft of the account's mailbox ({@link MailDrafts}) when
  * its writer says so: by the bar's button, or asked as the composer is left.
- * Sending queues for the next sync, offline too. The account is fixed once
- * opened (a server checks the sender), so with several the picker comes first.
+ * Sending queues, offline too; both go out right after ({@link #upload}). The
+ * account is fixed once opened (a server checks the sender), so with several
+ * the picker comes first.
  */
 public final class MessageCompose {
     /** The three address fields. */
@@ -65,6 +66,16 @@ public final class MessageCompose {
 
     /** Whether the message is being saved, sent or deleted, off this thread. */
     private boolean busy;
+
+    /** Whether a draft was saved or deleted since the last {@link #upload}. */
+    private boolean owing;
+
+    /**
+     * Sends out what was written; set by the host. Asked once a message
+     * is queued, and for the drafts once the composer or the app is left: each
+     * save is one more message for the server.
+     */
+    public Runnable upload = () -> {};
 
     /** The reader, which stages the parent's answered marker. */
     private final MessageView messageView;
@@ -226,6 +237,7 @@ public final class MessageCompose {
                 () ->
                         host.postAlive(
                                 () -> {
+                                    upload.run();
                                     host.toast(host.getString(R.string.compose_draft_recovered));
                                     mailList.reload();
                                 }),
@@ -356,6 +368,15 @@ public final class MessageCompose {
     private void stop() {
         writing = false;
         host.main.removeCallbacks(keeping);
+        uploadDrafts();
+    }
+
+    /** Sends the drafts out, if one changed. */
+    private void uploadDrafts() {
+        if (owing) {
+            owing = false;
+            upload.run();
+        }
     }
 
     private void keepOn() {
@@ -413,6 +434,7 @@ public final class MessageCompose {
         if (!writing) {
             return;
         }
+        uploadDrafts();
         keep();
         host.main.removeCallbacks(keeping);
         kept.settle();
@@ -502,6 +524,7 @@ public final class MessageCompose {
                     opened = message;
                     loaded = message.body;
                     keptContent = "";
+                    owing = true;
                     host.toast(
                             host.getString(
                                     uploads
@@ -540,7 +563,12 @@ public final class MessageCompose {
         if (draft == null) {
             leave();
         } else {
-            messageView.stageDelete(List.of(draft), this::leave);
+            messageView.stageDelete(
+                    List.of(draft),
+                    () -> {
+                        owing = true;
+                        leave();
+                    });
         }
     }
 
@@ -669,6 +697,7 @@ public final class MessageCompose {
                                     host.showError(outcome, R.string.compose_failed);
                                     return;
                                 }
+                                upload.run();
                                 host.toast(host.getString(R.string.compose_queued));
                                 host.show(Panels.MAIL);
                                 // NOTE: the parent is answered once the

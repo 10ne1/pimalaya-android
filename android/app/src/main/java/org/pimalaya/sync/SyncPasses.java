@@ -24,6 +24,7 @@ import org.pimalaya.calendar.EventStore;
 import org.pimalaya.calendar.RemoteAccount;
 import org.pimalaya.client.Account;
 import org.pimalaya.client.Addressbook;
+import org.pimalaya.client.BackendInfo;
 import org.pimalaya.client.Calendar;
 import org.pimalaya.client.Clients;
 import org.pimalaya.client.MailClient;
@@ -139,6 +140,23 @@ public final class SyncPasses {
         public Exception failure;
         /** How many outbox messages went out. */
         public int sent;
+
+        /**
+         * Whether trying again may do, for a failure that is no refused
+         * sign-in, the user's to mend.
+         */
+        public boolean again;
+
+        /** Takes one account's failure, null for none. */
+        private void failed(Exception error) {
+            if (error == null) {
+                return;
+            }
+            if (failure == null) {
+                failure = error;
+            }
+            again |= !SignInRefusals.refusal(error);
+        }
     }
 
     private final Context context;
@@ -493,17 +511,17 @@ public final class SyncPasses {
      * Every mail account's outbox drained and, with {@code listing}, synced.
      *
      * <p>On the calling thread, over the accounts the scope takes. A metered
-     * network lists nothing, the outbox going out all the same.
+     * network lists nothing, what the phone wrote going out all the same: the
+     * outbox, then the mailboxes that owe an upload ({@link #owing}).
      */
     public MailPass mailPass(SyncScope scope, boolean listing) {
         progress.account(null);
         MailPass pass = new MailPass();
-        List<String> queued = new ArrayList<>();
-        for (MailStore.StoredMessage waiting : mail.outbox().outgoing()) {
-            queued.add(waiting.accountEmail);
-        }
+        Set<String> queued = queued();
         for (AccountEntry account : accountsFor(PimDomain.MAIL)) {
-            if (!scope.account(account.email) || (!listing && !queued.contains(account.email))) {
+            if (!scope.account(account.email) || (!listing
+                            && !queued.contains(account.email)
+                            && owing(account, scope).isEmpty())) {
                 continue;
             }
             progress.account(account.email);
@@ -519,23 +537,86 @@ public final class SyncPasses {
                     }
                 } catch (Exception error) {
                     Log.w("pimalaya", "outbox drain failed: " + AccountEntry.redacted(account.email), error);
-                    if (pass.failure == null) {
-                        pass.failure = error;
-                    }
+                    pass.failed(error);
                 }
 
-                Exception error = listing ? fetchMail(account, session, scope) : null;
-                if (pass.failure == null) {
-                    pass.failure = error;
-                }
+                pass.failed(
+                        listing
+                                ? fetchMail(account, session, scope)
+                                : upload(account, session, scope));
             } catch (Exception error) {
                 Log.w("pimalaya", "mail sync failed: " + AccountEntry.redacted(account.email), error);
-                if (pass.failure == null) {
-                    pass.failure = error;
-                }
+                pass.failed(error);
             }
         }
         return pass;
+    }
+
+    /** The accounts with a message in their outbox. */
+    private Set<String> queued() {
+        Set<String> queued = new HashSet<>();
+        for (MailStore.StoredMessage waiting : mail.outbox().outgoing()) {
+            queued.add(waiting.accountEmail);
+        }
+        return queued;
+    }
+
+    /** Whether a pass listing nothing would have anything to do. */
+    boolean owes(SyncScope scope) {
+        Set<String> queued = queued();
+        for (AccountEntry account : accountsFor(PimDomain.MAIL)) {
+            if (scope.account(account.email)
+                    && (queued.contains(account.email) || !owing(account, scope).isEmpty())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The mailboxes holding something written here that the server takes.
+     *
+     * <p>The drafts, and the sent mail where its copy is the app's to file.
+     * Where the provider keeps none of the app's drafts or files sent mail
+     * itself, what is staged stays so whatever is pushed.
+     */
+    List<String> owing(AccountEntry account, SyncScope scope) {
+        BackendInfo info = account.server(PimDomain.MAIL).info();
+        PimdirStorage storage = new PimdirStorage(pimdir);
+        List<String> owing = new ArrayList<>();
+        for (String mailbox :
+                new String[] {
+                    info.filesDrafts() ? mail.draftsOf(account.email) : null,
+                    info.submitsOverSession() ? null : mail.sentOf(account.email)
+                }) {
+            if (mailbox != null
+                    && scope.collection(account.email, mailbox)
+                    && storage.pending(mailbox)) {
+                owing.add(mailbox);
+            }
+        }
+        return owing;
+    }
+
+    /**
+     * Syncs the mailboxes an account owes an upload, and no other.
+     *
+     * <p>Answers the first failure, or null; a mailbox the server refuses is
+     * skipped, as in a whole pass.
+     */
+    private Exception upload(AccountEntry account, MailSession session, SyncScope scope) {
+        Exception failure = null;
+        for (String mailbox : owing(account, scope)) {
+            try {
+                new MailEngine(pimdir, clients, session, accountIdOf(account.email)).sync(mailbox);
+            } catch (Exception error) {
+                Log.w("pimalaya", "mail upload failed: " + mailbox, error);
+                if (failure == null && !MailEngine.refused(error)) {
+                    failure = error;
+                }
+            }
+        }
+        return failure;
     }
 
     /**

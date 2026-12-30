@@ -31,6 +31,8 @@ Mail is never written anywhere else on the device.
 
 Each account syncs in the background at the interval its settings pick (every 15 minutes by default, or off), as Android schedules it, its mail limited to the mailboxes your filter shows. A background sync contacts only that account's servers, exactly as a sync you start in the app does.
 
+A message you send and a draft you save go to that account's servers right away, on mobile data too, or once there is a network, with the app closed as well.
+
 ## What we do not do
 
 - We do not operate any server that receives your data; the app talks only to the providers you configure and the services listed below.

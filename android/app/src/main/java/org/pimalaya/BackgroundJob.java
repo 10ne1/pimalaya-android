@@ -105,20 +105,25 @@ public class BackgroundJob extends JobService {
     }
 
     private void check(Context context) {
+        BackgroundCheck.run(
+                context,
+                passes(context),
+                () -> stopped,
+                (email, arrived) -> notify(context, email, arrived));
+    }
+
+    /** The passes of a run nobody watches, over the app's one store. */
+    static SyncPasses passes(Context context) {
         PimdirDb pimdir = App.of(context).pimdir();
         CardStore base = App.of(context).cards();
         SecureStore store = new SecureStore(context);
         MailStore mail = new MailStore(context, pimdir);
         EventStore events = new EventStore(context, pimdir);
         Clients clients = Clients.real();
-        SyncPasses passes =
-                new SyncPasses(
-                        context,
-                        new SyncPasses.Parts(pimdir, base, store, mail, events, clients),
-                        SyncPasses.HEADLESS);
-
-        BackgroundCheck.run(
-                context, passes, () -> stopped, (email, arrived) -> notify(context, email, arrived));
+        return new SyncPasses(
+                context,
+                new SyncPasses.Parts(pimdir, base, store, mail, events, clients),
+                SyncPasses.HEADLESS);
     }
 
     /** Notifies the newest {@link #BURST} arrivals under an account summary. */

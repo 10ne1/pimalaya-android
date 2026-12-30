@@ -1,5 +1,10 @@
 package org.pimalaya.mail;
 
+import android.content.Context;
+
+import org.pimalaya.client.Clients;
+import org.pimalaya.pimdir.PimdirDb;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,8 +29,20 @@ public final class MailFixtures {
         return message.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /** Saves a draft of {@code from}, as the composer does. */
+    public static void draft(Context context, PimdirDb pimdir, String from, String subject)
+            throws Exception {
+        MessageCompose.Prefill message = new MessageCompose.Prefill();
+        message.from = from;
+        message.subject = subject;
+        message.rich = false;
+        MailStore store = new MailStore(context, pimdir);
+        new MailDrafts(context, new MailParts(pimdir, Clients.real(), store, null, null, null))
+                .save(message);
+    }
+
     /** Queues {@link #outgoing} from {@code from} in its outbox. */
-    static void queue(
+    public static void queue(
             MailStore store, String from, String messageId, String subject, String date) {
         store.outbox().queueSubmission(from, outgoing(from, messageId, subject, date));
     }
