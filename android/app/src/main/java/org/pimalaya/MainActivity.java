@@ -881,7 +881,9 @@ public class MainActivity extends Host
         super.onSaveInstanceState(state);
         fileActions.save(state);
         filesList.save(state);
-        state.putBoolean(COMPOSING, screen == Panels.COMPOSE && compose.isWriting());
+        boolean composing = screen == Panels.COMPOSE && compose.isWriting();
+        state.putBoolean(COMPOSING, composing);
+        App.of(this).state.untyped = composing ? compose.untyped() : null;
     }
 
     /** Whether the composer was open on the screen being made anew. */
@@ -903,7 +905,8 @@ public class MainActivity extends Host
         AppState state = App.of(this).state;
         if (savedInstanceState != null && savedInstanceState.getBoolean(COMPOSING)) {
             state.unsentOffered = true;
-            compose.resumeUnsent();
+            compose.resumeUnsent(state.untyped);
+            state.untyped = null;
         } else if (!state.unsentOffered && screen == PANEL_ROOT) {
             compose.offerUnsent(() -> state.unsentOffered = true);
         }

@@ -1207,12 +1207,17 @@ A new message SHALL start in the account's default format; a reply SHALL start r
 ### Requirement: A message being written is kept on the phone
 While the composer is open the app SHALL keep what its fields say, the sender, the recipients, the subject, the text with its format and what it answers, in one file of its own beside the store: every three seconds when it changed, and before the app leaves the screen. Each version SHALL be flushed to the disk and SHALL replace the one before whole, so a crash or an empty battery leaves the last one. A message still as the composer opened it SHALL NOT be kept. A version that cannot be written SHALL be said once a message, and tried again.
 
-The message SHALL be forgotten when it is queued, when it is discarded and when the account it is sent from is removed. A screen made anew (a rotation, the app stopped in the background) SHALL open it again; any other start SHALL offer it once, to continue or to discard. One message is kept: opening the composer on another SHALL first ask what becomes of it, and it SHALL NOT be written over unasked. It reaches no server.
+The message SHALL be forgotten when it is queued, when it is discarded and when the account it is sent from is removed. A screen made anew (a rotation, the app stopped in the background) SHALL open it again, and a rotation SHALL leave the composer open on a message still as it was opened too; any other start SHALL offer it once, to continue or to discard. One message is kept: opening the composer on another SHALL first ask what becomes of it, and it SHALL NOT be written over unasked. It reaches no server.
 
 #### Scenario: The app crashes while a message is written
 - GIVEN a message with recipients, a subject and a bold word
 - WHEN the app is killed seconds after, and started again
 - THEN the message is offered, and continuing opens it with every field and the bold word
+
+#### Scenario: A rotation before anything is typed
+- GIVEN a reply just opened
+- WHEN the phone is rotated
+- THEN the composer still shows the reply, no message is kept, and leaving it asks nothing
 
 #### Scenario: Another message is begun
 - GIVEN an unsent message whose offer was dismissed

@@ -1,5 +1,7 @@
 package org.pimalaya;
 
+import org.pimalaya.mail.MessageCompose;
+
 /** What the activity, the background check and the adapters tell each other. */
 final class AppState {
     /** Whether the app is on screen, which a background run leaves alone. */
@@ -22,4 +24,11 @@ final class AppState {
 
     /** Whether an unsent message's offer was answered since the process started. */
     boolean unsentOffered;
+
+    /**
+     * The composer's message on a screen being made anew, nothing typed in it.
+     *
+     * <p>Here rather than in the saved state, which a long quote could overflow.
+     */
+    MessageCompose.Prefill untyped;
 }

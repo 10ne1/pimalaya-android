@@ -78,7 +78,7 @@ public final class MessageCompose {
     /**
      * What the composer opens with: blank, or a parent's reply or forward.
      */
-    static final class Prefill {
+    public static final class Prefill {
         /** The account to send from, when the message has one; null to ask. */
         String from;
 
@@ -185,8 +185,17 @@ public final class MessageCompose {
         }
     }
 
-    /** Opens the unsent message again, the screen being made anew under it. */
-    public void resumeUnsent() {
+    /**
+     * Opens the message again, the screen being made anew under it.
+     *
+     * <p>{@code untyped} is what {@link #untyped()} said of it, null when it
+     * is the unsent message that is kept.
+     */
+    public void resumeUnsent(Prefill untyped) {
+        if (untyped != null) {
+            choose(untyped);
+            return;
+        }
         Prefill unsent = kept.read();
         if (unsent != null) {
             resume(unsent);
@@ -299,6 +308,11 @@ public final class MessageCompose {
     /** Whether a message is open, to be opened again on a screen made anew. */
     public boolean isWriting() {
         return writing;
+    }
+
+    /** The message while it reads as it was opened, so it is not kept; else null. */
+    public Prefill untyped() {
+        return writing && untouched() ? typed() : null;
     }
 
     /** Starts keeping what is typed. */
