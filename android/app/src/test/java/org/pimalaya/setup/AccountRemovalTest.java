@@ -101,10 +101,10 @@ public class AccountRemovalTest {
                         null,
                         "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:u1\r\nFN:Bob\r\nEND:VCARD\r\n"));
 
-        mail.replaceMailboxes(EMAIL, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Archive", "")));
+        mail.replaceMailboxes(EMAIL, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Archive", "Archive", "", 12L)));
         String archive = mail.collectionOf(EMAIL, "Archive");
         MergedFilter.of(context, PimDomain.MAIL).toggleCollection(archive);
-        MailCounts.show(context, archive, true);
+        MailCounts.choose(context, archive, MailCounts.Kind.ALL);
 
         events.replaceCalendars(
                 EMAIL,
@@ -140,8 +140,10 @@ public class AccountRemovalTest {
         assertNull(AccountEntry.find(store.loadAll(), EMAIL));
         assertEquals(1, contacts.list(LocalBook.URL).size());
         assertEquals("Bob", contacts.list(LocalBook.URL).get(0).name);
-        assertTrue(
-                context.getSharedPreferences("mail-counts", Context.MODE_PRIVATE).getAll().isEmpty());
+        for (String kept : new String[] {"mail-counts", "mail-totals"}) {
+            assertTrue(
+                    context.getSharedPreferences(kept, Context.MODE_PRIVATE).getAll().isEmpty());
+        }
         assertTrue(new PimdirCollections(pimdir, context).list(PimdirSummary.MAIL).isEmpty());
         assertTrue(events.loadCalendars().isEmpty());
 

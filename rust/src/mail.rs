@@ -267,6 +267,9 @@ pub struct Mailbox {
     /// well-known folders. The trash is stored as a delete picks a move or a
     /// marker by it with no network to ask; the others order a pass.
     pub role: String,
+    /// How many messages the server says it holds, where the roster states it
+    /// at no further request (JMAP).
+    pub total: Option<u64>,
 }
 
 /// One message read whole: the headers a reader sees and the body shown.

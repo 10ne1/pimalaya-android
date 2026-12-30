@@ -2090,6 +2090,7 @@ pub fn list_mailboxes<H: Host>(
             role: role_of(&name, &attributes),
             label: name.clone(),
             name,
+            total: None,
         })
         .collect())
 }

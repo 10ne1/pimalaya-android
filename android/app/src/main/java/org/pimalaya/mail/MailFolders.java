@@ -43,14 +43,24 @@ public final class MailFolders {
         final String label;
         final String role;
 
-        /** How many unread it lists, or messages for the drafts; 0 for no count. */
+        /** What {@link #count} counts. */
+        final MailCounts.Kind kind;
+
+        /** The count its row carries, 0 for none. */
         final long count;
 
-        Folder(String email, String id, String label, String role, long count) {
+        Folder(
+                String email,
+                String id,
+                String label,
+                String role,
+                MailCounts.Kind kind,
+                long count) {
             this.email = email;
             this.id = id;
             this.label = label;
             this.role = role;
+            this.kind = kind;
             this.count = count;
         }
 
@@ -64,12 +74,13 @@ public final class MailFolders {
                     && id.equals(folder.id)
                     && label.equals(folder.label)
                     && Objects.equals(role, folder.role)
+                    && kind == folder.kind
                     && count == folder.count;
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(email, id, label, role, count);
+            return Objects.hash(email, id, label, role, kind, count);
         }
     }
 
@@ -86,15 +97,15 @@ public final class MailFolders {
         }
         List<Folder> folders = new ArrayList<>();
         for (PimdirCollections.Stored mailbox : listed(store, emails, synced::accepts)) {
+            MailCounts.Kind kind = MailCounts.of(context, mailbox);
             folders.add(
                     new Folder(
                             mailbox.accountEmail,
                             mailbox.id,
                             store.mailboxLabel(mailbox),
                             mailbox.role,
-                            MailCounts.shown(context, mailbox)
-                                    ? countOf(store, mailbox, edges)
-                                    : 0));
+                            kind,
+                            countOf(context, store, mailbox.id, kind, edges)));
         }
         return folders;
     }
@@ -118,16 +129,31 @@ public final class MailFolders {
     }
 
     /**
-     * How many unread messages a mailbox lists when opened, down to its
-     * floor; for the drafts, how many messages.
+     * The count of one kind a mailbox carries.
+     *
+     * <p>Unread, of the messages it lists when opened, down to its floor. All,
+     * of those it holds on its server too: the phone's own once it lists the
+     * mailbox whole, what is written or removed here counted at once, else the
+     * server's last total, never under what the phone holds.
      */
     private static long countOf(
-            MailStore store, PimdirCollections.Stored mailbox, List<MailStore.Edge> edges) {
-        String id = mailbox.id;
+            Context context,
+            MailStore store,
+            String id,
+            MailCounts.Kind kind,
+            List<MailStore.Edge> edges) {
+        if (kind == MailCounts.Kind.NONE) {
+            return 0;
+        }
         MailStore.Query alone =
                 store.query((email, collection) -> id.equals(collection), false, false, "");
-        MailStore.Query listed = alone.since(store.floorOf(alone, edges));
-        return store.count("drafts".equals(mailbox.role) ? listed : listed.unread());
+        if (kind == MailCounts.Kind.UNREAD) {
+            return store.count(alone.since(store.floorOf(alone, edges)).unread());
+        }
+        long held = store.count(alone);
+        MailStore.Coverage coverage = store.coverage(id);
+        boolean whole = coverage.at != null && coverage.since == null;
+        return whole ? held : Math.max(held, MailCounts.total(context, id));
     }
 
     private static int rank(String role) {
@@ -198,7 +224,20 @@ public final class MailFolders {
         if (folder.count > 0) {
             TextView count = new TextView(host);
             count.setText(String.valueOf(folder.count));
-            count.setTextColor(host.resolveColor(android.R.attr.textColorSecondary));
+            // NOTE: what waits to be read stands out from a mere total.
+            boolean unread = folder.kind == MailCounts.Kind.UNREAD;
+            count.setTextColor(
+                    host.resolveColor(
+                            unread
+                                    ? android.R.attr.textColorPrimary
+                                    : android.R.attr.textColorSecondary));
+            if (unread) {
+                count.setTypeface(Faces.MEDIUM);
+            }
+            count.setContentDescription(
+                    host.getString(
+                            unread ? R.string.mail_counts_unread : R.string.mail_counts_all,
+                            String.valueOf(folder.count)));
             count.setTextSize(14);
             count.setPaddingRelative(host.dp(8), 0, 0, 0);
             row.addView(count);

@@ -80,6 +80,11 @@ public final class MailStore {
         return policy;
     }
 
+    /** Keeps how many messages an account's roster says each mailbox holds. */
+    public void recount(String accountEmail, List<Mailbox> mailboxes) {
+        MailCounts.told(context, accounts.idOf(accountEmail), mailboxes);
+    }
+
     /**
      * Replaces an account's mailbox roster with the walk's, noting the trash.
      *
@@ -121,6 +126,7 @@ public final class MailStore {
         }
 
         collections.replace(accountEmail, PimdirSummary.MAIL, listed);
+        recount(accountEmail, mailboxes);
 
         // NOTE: what the source states and nothing guessed (pimdir STORAGE
         // section 14): a mailbox that says nothing any more loses its role,

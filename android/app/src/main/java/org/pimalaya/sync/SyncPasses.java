@@ -38,6 +38,7 @@ import org.pimalaya.contact.CardStore;
 import org.pimalaya.contact.ContactEngine;
 import org.pimalaya.contact.ContactPhonePass;
 import org.pimalaya.mail.MailBodies;
+import org.pimalaya.mail.MailCounts;
 import org.pimalaya.mail.MailEngine;
 import org.pimalaya.mail.MailState;
 import org.pimalaya.mail.MailStep;
@@ -781,6 +782,12 @@ public final class SyncPasses {
             return error;
         }
 
+        // NOTE: the totals read above are from before this pass's own writes.
+        PimdirStorage storage = new PimdirStorage(pimdir);
+        boolean recounts =
+                MailCounts.tells(context, collections)
+                        && collections.stream().anyMatch(storage::pending);
+
         // NOTE: how many there are before the first lands, so the bar fills
         // from the first count rather than from the first mailbox.
         progress.collections(PimDomain.MAIL, 0, collections.size());
@@ -809,6 +816,15 @@ public final class SyncPasses {
                                             collections.size());
                                 }
                             });
+        }
+        if (recounts) {
+            try {
+                mail.recount(
+                        account.email,
+                        new MailEngine(pimdir, clients, session, accountId).mailboxes());
+            } catch (Exception error) {
+                Log.w("pimalaya", "mailbox totals not read: " + AccountEntry.redacted(account.email), error);
+            }
         }
         // NOTE: a mailbox the server refuses to open is skipped, unless every
         // one is (MailEngine.refused): the next roster drops it if it is gone.

@@ -352,6 +352,7 @@ fn graph_roster(
                 label: path_label(&path),
                 name: path,
                 role: role.into(),
+                total: None,
             },
         ));
     }

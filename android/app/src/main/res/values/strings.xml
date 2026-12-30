@@ -122,8 +122,11 @@
     <string name="subscribed_addressbooks">Subscribed addressbooks</string>
     <string name="mailboxes_default">All but Junk and Trash</string>
     <string name="subscribed_all">All</string>
-    <string name="mail_counts_title">Unread counts in the menu</string>
-    <string name="mail_counts_whole">%1$s (all messages)</string>
+    <string name="mail_counts_title">Counts in the menu</string>
+    <string name="mail_counts_of_unread">Unread: %1$s</string>
+    <string name="mail_counts_of_all">All: %1$s</string>
+    <string name="mail_counts_unread">%1$s unread</string>
+    <string name="mail_counts_all">%1$s in all</string>
     <string name="subscribed_of">%1$d of %2$d</string>
     <string name="password_show">Show password</string>
     <string name="password_hide">Hide password</string>

@@ -423,15 +423,15 @@ public class MailClientTest {
     @Test
     public void mailboxesReadAsBefore() throws Exception {
         String raw =
-                "[{\"name\":\"INBOX\",\"label\":\"INBOX\",\"role\":\"inbox\"},"
-                        + "{\"name\":\"Trash\",\"label\":\"Trash\",\"role\":\"trash\"},"
-                        + "{\"name\":\"A%2FB\",\"label\":\"A/B\",\"role\":\"\"}]";
+                "[{\"name\":\"INBOX\",\"label\":\"INBOX\",\"role\":\"inbox\",\"total\":null},"
+                        + "{\"name\":\"Trash\",\"label\":\"Trash\",\"role\":\"trash\",\"total\":null},"
+                        + "{\"name\":\"A%2FB\",\"label\":\"A/B\",\"role\":\"\",\"total\":8700}]";
         assertMirrors(Mailbox.class, elements(raw).get(0));
         assertEquals(
                 List.of(
                         new Mailbox("INBOX", "inbox"),
                         new Mailbox("Trash", "trash"),
-                        new Mailbox("A%2FB", "A/B", "")),
+                        new Mailbox("A%2FB", "A/B", "", 8700L)),
                 Mailbox.list(Replies.array(raw)));
         assertEquals(List.of(), Mailbox.list(Replies.array("[]")));
     }

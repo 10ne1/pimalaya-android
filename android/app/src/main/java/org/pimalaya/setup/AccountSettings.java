@@ -477,18 +477,10 @@ public final class AccountSettings {
 
         rows.add(subscribedRow(sections, PimDomain.MAIL, R.string.subscribed_mailboxes, email));
 
-        List<String> counted = new ArrayList<>();
-        for (PimdirCollections.Stored mailbox : mailboxesOf(email)) {
-            if (MailCounts.shown(host, mailbox)) {
-                counted.add(parts.mail().mailboxLabel(mailbox));
-            }
-        }
         rows.add(
                 sections.row(
                         host.getString(R.string.mail_counts_title),
-                        counted.isEmpty()
-                                ? host.getString(R.string.filter_none)
-                                : String.join(", ", counted),
+                        countsLine(email),
                         chevron(),
                         () -> chooseCounts(email)));
 
@@ -555,35 +547,111 @@ public final class AccountSettings {
                 parts.mail(), List.of(email), MergedFilter.of(host, PimDomain.MAIL)::ticked);
     }
 
+    /** The mailboxes whose unread mail the drawer counts, then all of it. */
+    private String countsLine(String email) {
+        List<String> unread = new ArrayList<>();
+        List<String> all = new ArrayList<>();
+        for (PimdirCollections.Stored mailbox : mailboxesOf(email)) {
+            MailCounts.Kind kind = MailCounts.of(host, mailbox);
+            if (kind != MailCounts.Kind.NONE) {
+                (kind == MailCounts.Kind.ALL ? all : unread)
+                        .add(parts.mail().mailboxLabel(mailbox));
+            }
+        }
+        List<String> lines = new ArrayList<>();
+        if (!unread.isEmpty()) {
+            lines.add(host.getString(R.string.mail_counts_of_unread, String.join(", ", unread)));
+        }
+        if (!all.isEmpty()) {
+            lines.add(host.getString(R.string.mail_counts_of_all, String.join(", ", all)));
+        }
+        return lines.isEmpty() ? host.getString(R.string.task_none) : String.join("\n", lines);
+    }
+
     /**
-     * The mailboxes whose count the drawer shows, a box per synced one; each
-     * change applies as made.
+     * What the drawer counts of each synced mailbox: a line per mailbox, a
+     * column per {@link MailCounts.Kind}; each change applies as made.
      */
     private void chooseCounts(String email) {
-        List<PimdirCollections.Stored> mailboxes = mailboxesOf(email);
-        String[] labels = new String[mailboxes.size()];
-        boolean[] shown = new boolean[labels.length];
-        for (int index = 0; index < labels.length; index++) {
-            PimdirCollections.Stored mailbox = mailboxes.get(index);
-            String label = parts.mail().mailboxLabel(mailbox);
-            labels[index] =
-                    "drafts".equals(mailbox.role)
-                            ? host.getString(R.string.mail_counts_whole, label)
-                            : label;
-            shown[index] = MailCounts.shown(host, mailbox);
+        MailCounts.Kind[] kinds = MailCounts.Kind.values();
+        String[] names = {
+            host.getString(R.string.task_none),
+            host.getString(R.string.mail_chip_unread),
+            host.getString(R.string.subscribed_all),
+        };
+        LinearLayout list = new LinearLayout(host);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(host.dp(24), host.dp(4), host.dp(12), host.dp(8));
+
+        LinearLayout head = countsRow("");
+        for (String name : names) {
+            TextView column = new TextView(host);
+            column.setText(name);
+            column.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            column.setTextColor(host.resolveColor(android.R.attr.textColorSecondary));
+            column.setGravity(Gravity.CENTER);
+            column.setMaxLines(1);
+            head.addView(column, new LinearLayout.LayoutParams(host.dp(56), host.dp(28)));
         }
-        new AlertDialog.Builder(host)
-                .setTitle(R.string.mail_counts_title)
-                .setMultiChoiceItems(
-                        labels,
-                        shown,
-                        (dialog, index, checked) -> {
-                            MailCounts.show(host, mailboxes.get(index).id, checked);
+        list.addView(head);
+
+        for (PimdirCollections.Stored mailbox : mailboxesOf(email)) {
+            String label = parts.mail().mailboxLabel(mailbox);
+            LinearLayout row = countsRow(label);
+            RadioButton[] choices = new RadioButton[kinds.length];
+            MailCounts.Kind current = MailCounts.of(host, mailbox);
+            for (int index = 0; index < kinds.length; index++) {
+                MailCounts.Kind kind = kinds[index];
+                RadioButton choice = new RadioButton(host);
+                choices[index] = choice;
+                choice.setChecked(kind == current);
+                choice.setContentDescription(label + ", " + names[index]);
+                choice.setMinHeight(host.dp(48));
+                choice.setOnClickListener(
+                        view -> {
+                            for (RadioButton other : choices) {
+                                other.setChecked(other == choice);
+                            }
+                            MailCounts.choose(host, mailbox.id, kind);
                             shell.reload(PimDomain.MAIL);
                             renderIfOpen(email);
-                        })
+                        });
+                FrameLayout cell = new FrameLayout(host);
+                cell.addView(
+                        choice,
+                        new FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.WRAP_CONTENT,
+                                FrameLayout.LayoutParams.WRAP_CONTENT,
+                                Gravity.CENTER));
+                row.addView(cell, new LinearLayout.LayoutParams(host.dp(56), host.dp(48)));
+            }
+            list.addView(row);
+        }
+
+        ScrollView scroll = new ScrollView(host);
+        scroll.addView(list);
+        new AlertDialog.Builder(host)
+                .setTitle(R.string.mail_counts_title)
+                .setView(scroll)
                 .setPositiveButton(android.R.string.ok, null)
                 .show();
+    }
+
+    /** One line of {@link #chooseCounts}, its name ahead of the columns. */
+    private LinearLayout countsRow(String name) {
+        TextView label = new TextView(host);
+        label.setText(name);
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        label.setTextColor(host.resolveColor(android.R.attr.textColorPrimary));
+        label.setMaxLines(2);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+
+        LinearLayout row = new LinearLayout(host);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(
+                label,
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
     }
 
     /** Sending's rows: the name mail goes out under, and where it goes. */
