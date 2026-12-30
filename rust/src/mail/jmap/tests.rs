@@ -440,6 +440,28 @@ fn an_import_the_server_refuses_is_refused_for_good() {
     }
 }
 
+#[test]
+fn a_draft_the_server_holds_already_is_filed() {
+    let answered = |not_created: Value| JmapEmailImportOutput {
+        new_state: String::new(),
+        created: BTreeMap::new(),
+        not_created: from_value(not_created).unwrap(),
+    };
+    let refused = |kind: &str| {
+        draft_filed(answered(
+            json!({ "m0": { "type": kind, "existingId": "E1" } }),
+        ))
+    };
+
+    assert!(refused("alreadyExists").is_ok());
+    assert_eq!(refused("tooLarge").unwrap_err().status, Some(REFUSED));
+    assert_eq!(refused("overQuota").unwrap_err().status, None);
+    assert!(
+        draft_filed(answered(json!({}))).is_err(),
+        "nothing answered"
+    );
+}
+
 /// A narrowed round's enumeration: `Email/query` filtered by the mailbox
 /// alone, no date, ids only, its total asked for (SYNC §4); the paging is
 /// [`paged`]'s, pure-tested in client/jmap.rs.

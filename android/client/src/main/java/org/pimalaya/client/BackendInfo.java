@@ -17,6 +17,8 @@ import org.json.JSONObject;
  * @param cardPush how a round of card changes is pushed
  * @param cardRoundGuards whether a card update is guarded by the round that
  *     pushes it, so a lone change is pushed as a round too
+ * @param filesDrafts whether a draft staged in the drafts mailbox uploads;
+ *     where not, it stays on the phone
  * @param hasAllMail whether mailboxes are labels over an All Mail holding
  *     every message
  * @param host the host the base URL reaches, an API by its name; the URL
@@ -43,6 +45,7 @@ public record BackendInfo(
         CardFetch cardFetch,
         CardPush cardPush,
         boolean cardRoundGuards,
+        boolean filesDrafts,
         boolean hasAllMail,
         String host,
         boolean keepsAnswered,
@@ -62,6 +65,7 @@ public record BackendInfo(
                 CardFetch.of(reply.optString("cardFetch")),
                 CardPush.of(reply.optString("cardPush")),
                 reply.optBoolean("cardRoundGuards"),
+                reply.optBoolean("filesDrafts"),
                 reply.optBoolean("hasAllMail"),
                 Json.string(reply, "host"),
                 reply.optBoolean("keepsAnswered"),

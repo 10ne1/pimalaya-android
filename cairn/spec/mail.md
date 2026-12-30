@@ -1248,22 +1248,47 @@ A new message SHALL start in the account's default format; a reply SHALL start r
 ### Requirement: A message being written is kept on the phone
 While the composer is open the app SHALL keep what its fields say, the sender, the recipients, the subject, the text with its format and what it answers, in one file of its own beside the store: every three seconds when it changed, and before the app leaves the screen. Each version SHALL be flushed to the disk and SHALL replace the one before whole, so a crash or an empty battery leaves the last one. A message still as the composer opened it SHALL NOT be kept. A version that cannot be written SHALL be said once a message, and tried again.
 
-The message SHALL be forgotten when it is queued, when it is discarded and when the account it is sent from is removed. A screen made anew (a rotation, the app stopped in the background) SHALL open it again, and a rotation SHALL leave the composer open on a message still as it was opened too; any other start SHALL offer it once, to continue or to discard. One message is kept: opening the composer on another SHALL first ask what becomes of it, and it SHALL NOT be written over unasked. It reaches no server.
+The message SHALL be forgotten when it is queued, saved to the drafts or discarded, and when the account it is sent from is removed. A screen made anew (a rotation, the app stopped in the background) SHALL open it again, and a rotation SHALL leave the composer open on a message still as it was opened too; any other start SHALL save it to the drafts and say so, asking nothing, or open it in the composer when it cannot be saved there. The file holds the open message alone, and reaches no server.
 
 #### Scenario: The app crashes while a message is written
 - GIVEN a message with recipients, a subject and a bold word
 - WHEN the app is killed seconds after, and started again
-- THEN the message is offered, and continuing opens it with every field and the bold word
+- THEN the message is in Drafts, and opening it shows every field and the bold word
+
+#### Scenario: A crash over a draft being changed
+- GIVEN a saved draft opened, its subject changed
+- WHEN the app is killed seconds after, and started again
+- THEN Drafts holds one draft, with the new subject
 
 #### Scenario: A rotation before anything is typed
 - GIVEN a reply just opened
 - WHEN the phone is rotated
 - THEN the composer still shows the reply, no message is kept, and leaving it asks nothing
 
-#### Scenario: Another message is begun
-- GIVEN an unsent message whose offer was dismissed
-- WHEN a reply is begun
-- THEN the app asks whether to continue or discard the unsent one, and dismissing that keeps it
+### Requirement: A message is saved to the drafts when its writer says so
+The composer's bar SHALL offer to save the message to the drafts, staying on it, and to throw it away, its saved draft with it, asking first. Leaving the composer, or opening it on another message, SHALL ask whether to save when the message is not as it was opened or last saved: yes saves it, no leaves the draft as it was last saved or keeps none, cancel goes on writing. Unchanged, it SHALL ask nothing. A new message SHALL always open blank, whatever the drafts hold. An account naming no drafts mailbox SHALL ask to discard instead.
+
+A saved draft SHALL be a message of the account's drafts mailbox, composed as a sent one is but for naming no recipient when there is none yet, marked `\Seen` and `\Draft`: listed at once, with no network too. Saving again SHALL stage a new message, under a `Message-ID` of its own, then the removal of the version it was opened from; a version gone since is removed nowhere, so one changed in another client stays beside it. Sending SHALL remove the draft once the message is queued.
+
+The next sync SHALL file a draft on its server, by `APPEND` on IMAP and `Email/import` with `$draft` and `$seen` on JMAP, and SHALL file the drafts before it removes any, so a push cut short leaves both versions rather than none. A replaced version SHALL be deleted for good, not taken out of the drafts mailbox alone, whatever views of the account list it (JMAP's all mail, a tag's mailbox), unless it was sent or filed elsewhere meanwhile. An import answered `alreadyExists` SHALL count as filed. On Graph and Gmail a draft stays on the phone, and saving says so.
+
+#### Scenario: Leaving a message half written
+- GIVEN a message with a recipient and a subject
+- WHEN the composer is left and the question answered yes
+- THEN Drafts lists the message, and the next new message is blank
+
+#### Scenario: A draft changed on the phone and elsewhere
+- GIVEN a draft opened on the phone, then saved by another client
+- WHEN it is saved on the phone and synced
+- THEN Drafts holds both versions
+
+### Requirement: A draft opens in the composer
+A tap on a draft SHALL open it in the composer, whichever client wrote it and whichever mailbox lists it, a message it answers marked answered once it is sent. The composer holds text, or Markdown whose HTML part is the one it writes; a draft carrying anything else (an attachment, other HTML, another sender) SHALL open in the reader, saying it can only be read, so saving it again never drops a part unsaid. Display names of recipients are not kept.
+
+#### Scenario: A draft with an attachment
+- GIVEN a draft another client wrote, carrying a PDF
+- WHEN it is tapped
+- THEN the reader shows it, saying it can only be read here
 
 ### Requirement: The composer sends and waits for a reply
 A long press on Send SHALL offer Send and Send and wait for a reply; the latter SHALL queue the mail as Send does and file a task carrying `CATEGORIES:waiting` in the calendar the last capture went to, its first recipient as `CONTACT` and the `Message-ID` it was queued under as an `ATTACH` `mid:` URI.

@@ -29,7 +29,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added background sync, and a sync dock showing each step.
 - Added a mail download window, older mail loaded on demand.
 - Added a setting syncing mail on mobile data too, off by default.
-- Added keeping the message being written on the phone, offered again after a crash.
+- Added drafts: saved from the composer into the account's drafts mailbox, opened from it to go on writing.
+
+  Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail.
+- Added keeping the message being written on the phone, moved to the drafts after a crash.
 - Added two-way sync with the phone's own contacts and calendars.
 - Added a guard holding back a mass deletion made on the phone.
 - Added one message list across accounts and mailboxes.

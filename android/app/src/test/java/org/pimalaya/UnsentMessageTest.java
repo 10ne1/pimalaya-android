@@ -21,8 +21,10 @@ import org.pimalaya.account.AccountCredential;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.account.SecureStore;
 import org.pimalaya.mail.KeptMessage;
+import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.MarkdownField;
+import org.pimalaya.client.Mailbox;
 import org.pimalaya.ui.ChipField;
 import org.pimalaya.ui.Panels;
 import org.robolectric.Robolectric;
@@ -34,9 +36,11 @@ import org.robolectric.shadows.ShadowDialog;
 import java.io.File;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
-/** A message being written outlives the app, until it is sent or discarded. */
+/** A message being written outlives the app, and is saved, sent or discarded. */
 @RunWith(RobolectricTestRunner.class)
 public class UnsentMessageTest {
     private static final String JANE = "jane@example.org";
@@ -56,6 +60,53 @@ public class UnsentMessageTest {
                         "imaps://imap.example.org:993",
                         "smtps://smtp.example.org:465",
                         AccountCredential.password(JANE, "secret"));
+        mailboxes(
+                new Mailbox("INBOX", "inbox"),
+                new Mailbox("Drafts", "drafts"),
+                new Mailbox("Sent", "sent"),
+                new Mailbox("Trash", "trash"));
+    }
+
+    private void mailboxes(Mailbox... mailboxes) {
+        store().replaceMailboxes(JANE, List.of(mailboxes));
+    }
+
+    private MailStore store() {
+        return new MailStore(context, App.of(context).pimdir());
+    }
+
+    /** What a mailbox lists. */
+    private List<MailStore.StoredMessage> listed(String mailbox) {
+        String collection = store().collectionOf(JANE, mailbox);
+        List<MailStore.StoredMessage> messages = new ArrayList<>();
+        for (MailStore.StoredMessage message : MailFixtures.merged(store(), 50)) {
+            if (message.collection.equals(collection)) {
+                messages.add(message);
+            }
+        }
+        return messages;
+    }
+
+    /** Lets what runs beside the main thread end, and its outcome show. */
+    private static void settled(MainActivity host) {
+        for (int round = 0; round < 2; round++) {
+            try {
+                host.interactive.submit(() -> {}).get(20, TimeUnit.SECONDS);
+                host.io.submit(() -> {}).get(20, TimeUnit.SECONDS);
+            } catch (Exception error) {
+                throw new AssertionError(error);
+            }
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    private static void openDraft(MainActivity host, MailStore.StoredMessage draft) {
+        host.compose.openDraft(draft);
+        settled(host);
+    }
+
+    private static void subject(MainActivity host, String subject) {
+        ((EditText) host.findViewById(R.id.compose_subject)).setText(subject);
     }
 
     private static ActivityController<MainActivity> start() {
@@ -67,9 +118,10 @@ public class UnsentMessageTest {
 
     /** Starts the app as after a crash, which stops nothing in order. */
     private ActivityController<MainActivity> startAgain() {
-        App.of(context).state.unsentOffered = false;
         ShadowDialog.reset();
-        return start();
+        ActivityController<MainActivity> again = start();
+        passing();
+        return again;
     }
 
     private static void type(MainActivity host) {
@@ -122,8 +174,11 @@ public class UnsentMessageTest {
         assertTrue("kept without leaving the composer", file.exists());
 
         MainActivity again = startAgain().get();
-        assertEquals("offered, not opened unasked", Panels.MAIL, again.screen);
-        press(DialogInterface.BUTTON_POSITIVE);
+        assertNull("nothing asked", ShadowDialog.getLatestDialog());
+        assertEquals(Panels.MAIL, again.screen);
+        assertFalse("in one place", file.exists());
+        assertEquals(1, listed("Drafts").size());
+        openDraft(again, listed("Drafts").get(0));
         assertTyped(again);
     }
 
@@ -162,21 +217,6 @@ public class UnsentMessageTest {
     }
 
     @Test
-    public void aRotationOverTheOfferMakesItAgain() {
-        type(start().get());
-        passing();
-        ActivityController<MainActivity> controller = startAgain();
-        ShadowDialog.reset();
-        controller.recreate();
-        press(DialogInterface.BUTTON_NEGATIVE);
-
-        ShadowDialog.reset();
-        controller.recreate();
-        assertNull("answered, it is not made again", ShadowDialog.getLatestDialog());
-        assertTrue(file.exists());
-    }
-
-    @Test
     public void aMessageNobodyTypedInIsNotKept() {
         MainActivity host = start().get();
         host.compose.open();
@@ -194,18 +234,6 @@ public class UnsentMessageTest {
     }
 
     @Test
-    public void discardingForgetsTheMessage() {
-        MainActivity host = start().get();
-        type(host);
-        passing();
-        host.compose.close();
-        press(DialogInterface.BUTTON_POSITIVE);
-        passing();
-        assertEquals(Panels.MAIL, host.screen);
-        assertFalse(file.exists());
-    }
-
-    @Test
     public void sendingForgetsTheMessage() throws Exception {
         MainActivity host = start().get();
         type(host);
@@ -216,44 +244,6 @@ public class UnsentMessageTest {
         assertEquals(
                 1, new MailStore(context, App.of(context).pimdir()).outbox().outgoing(JANE).size());
         assertFalse(file.exists());
-    }
-
-    @Test
-    public void aNewMessageNeverWritesOverAnUnsentOne() throws Exception {
-        type(start().get());
-        passing();
-        byte[] kept = Files.readAllBytes(file.toPath());
-
-        MainActivity again = startAgain().get();
-        press(DialogInterface.BUTTON_NEGATIVE);
-        assertEquals(Panels.MAIL, again.screen);
-
-        again.compose.open();
-        press(DialogInterface.BUTTON_NEGATIVE);
-        passing();
-        assertEquals("dismissed, no composer opens", Panels.MAIL, again.screen);
-        assertEquals(new String(kept), new String(Files.readAllBytes(file.toPath())));
-
-        again.compose.open();
-        press(DialogInterface.BUTTON_NEUTRAL);
-        passing();
-        assertEquals(Panels.COMPOSE, again.screen);
-        assertEquals("", body(again).markdown());
-        assertFalse(file.exists());
-    }
-
-    @Test
-    public void aMessageTakenUpAgainIsNotLeftUnasked() {
-        type(start().get());
-        passing();
-        MainActivity again = startAgain().get();
-        press(DialogInterface.BUTTON_POSITIVE);
-        ShadowDialog.reset();
-        assertNull(ShadowDialog.getLatestDialog());
-
-        again.compose.close();
-        assertNotNull("asks before discarding", ShadowDialog.getLatestDialog());
-        assertTrue(file.exists());
     }
 
     @Test
@@ -276,5 +266,151 @@ public class UnsentMessageTest {
         KeptMessage.forget(context, JANE);
         passing();
         assertFalse(file.exists());
+    }
+
+    /** With no Drafts mailbox to move it to, the message is opened instead. */
+    @Test
+    public void aCrashWithNoDraftsMailboxOpensTheMessage() {
+        mailboxes(new Mailbox("INBOX", "inbox"));
+        type(start().get());
+        passing();
+        MainActivity again = startAgain().get();
+        assertTyped(again);
+        assertTrue(file.exists());
+    }
+
+    @Test
+    public void leavingSavesToTheDraftsOnYes() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.close();
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        passing();
+
+        assertEquals(Panels.MAIL, host.screen);
+        assertEquals("Lunch", listed("Drafts").get(0).subject);
+        assertFalse(file.exists());
+        openDraft(host, listed("Drafts").get(0));
+        assertTyped(host);
+        ShadowDialog.reset();
+        host.compose.close();
+        assertNull("nothing changed, nothing asked", ShadowDialog.getLatestDialog());
+        assertEquals(1, listed("Drafts").size());
+    }
+
+    @Test
+    public void leavingSavesNothingOnNo() {
+        MainActivity host = start().get();
+        type(host);
+        passing();
+        host.compose.close();
+        press(DialogInterface.BUTTON_NEUTRAL);
+        settled(host);
+        passing();
+        assertEquals(Panels.MAIL, host.screen);
+        assertEquals(List.of(), listed("Drafts"));
+        assertFalse(file.exists());
+    }
+
+    @Test
+    public void cancelGoesOnWriting() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.close();
+        press(DialogInterface.BUTTON_NEGATIVE);
+        settled(host);
+        assertTyped(host);
+        assertEquals(List.of(), listed("Drafts"));
+        passing();
+        assertTrue("still kept for a crash", file.exists());
+    }
+
+    @Test
+    public void aNewMessageIsBlankWhateverTheDrafts() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        host.compose.close();
+        ShadowDialog.reset();
+
+        host.compose.open();
+        assertNull(ShadowDialog.getLatestDialog());
+        assertEquals(Panels.COMPOSE, host.screen);
+        assertEquals("", body(host).markdown());
+        assertEquals("", chips(host, R.id.compose_to));
+    }
+
+    @Test
+    public void savingStaysOnTheMessageAndKeepsOneDraft() {
+        MainActivity host = start().get();
+        type(host);
+        host.findViewById(R.id.bar_draft).performClick();
+        settled(host);
+        assertTyped(host);
+        assertEquals(1, listed("Drafts").size());
+        passing();
+        assertFalse("saved, there is nothing to lose", file.exists());
+
+        subject(host, "Dinner");
+        host.findViewById(R.id.bar_draft).performClick();
+        settled(host);
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("Dinner", listed("Drafts").get(0).subject);
+
+        subject(host, "Breakfast");
+        host.compose.close();
+        press(DialogInterface.BUTTON_NEUTRAL);
+        settled(host);
+        assertEquals("No keeps it as last saved", "Dinner", listed("Drafts").get(0).subject);
+    }
+
+    @Test
+    public void savingABlankMessageSavesNothing() {
+        MainActivity host = start().get();
+        host.compose.open();
+        host.compose.saveDraft();
+        settled(host);
+        assertEquals(List.of(), listed("Drafts"));
+    }
+
+    @Test
+    public void sendingADraftLeavesNoDraft() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        host.compose.send();
+        settled(host);
+        assertEquals(List.of(), listed("Drafts"));
+        assertEquals(1, store().outbox().outgoing(JANE).size());
+    }
+
+    @Test
+    public void discardingADraftDeletesIt() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        host.findViewById(R.id.bar_discard).performClick();
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.MAIL, host.screen);
+        assertEquals(List.of(), listed("Drafts"));
+    }
+
+    /** Killed while changing a draft: the change replaces it, once. */
+    @Test
+    public void aCrashOverADraftLeavesOneWithTheChange() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        subject(host, "Dinner");
+        passing();
+        startAgain();
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("Dinner", listed("Drafts").get(0).subject);
     }
 }

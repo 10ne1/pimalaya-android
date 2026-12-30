@@ -23,6 +23,8 @@ public record Flags(List<String> markers) {
         ANSWERED("\\Answered"),
         /** The IMAP {@code \Flagged} flag: the message was marked important. */
         FLAGGED("\\Flagged"),
+        /** The IMAP {@code \Draft} flag: the message is still being written. */
+        DRAFT("\\Draft"),
         /**
          * The IMAP {@code \Deleted} flag: removed by a later expunge.
          *

@@ -521,6 +521,23 @@ final class Native {
     static native String appendMessage(
             Transport transport, long session, String mailbox, byte[] source, String flags);
 
+    /**
+     * Files one unfinished message in {@code mailbox}; IMAP and JMAP.
+     *
+     * <p>The push of a draft saved in the composer. Returns {@code {}}.
+     */
+    static native String fileDraft(
+            Transport transport, long session, String mailbox, byte[] source);
+
+    /**
+     * One stored draft as the composer's fields, offline.
+     *
+     * <p>Returns {@code {from, to, cc, bcc, subject, body, format, inReplyTo,
+     * references}} as {@link ReopenedDraft}, or {@code {}} for a draft the
+     * composer would lose part of.
+     */
+    static native String reopenDraft(byte[] source);
+
     /** Lists the account's calendars with their URLs, a JSON array. */
     static native String listCalendars(Transport transport, String account);
 

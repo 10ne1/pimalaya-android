@@ -66,6 +66,9 @@ public final class MailEngine extends PimdirEngine {
         Flags.Marker.SEEN, Flags.Marker.ANSWERED, Flags.Marker.FLAGGED, Flags.Marker.DELETED
     };
 
+    /** The roles of the mailboxes a message that was a draft is filed in. */
+    private static final Set<String> FILED = Set.of("inbox", "sent", "trash", "junk", "archive");
+
     /**
      * Messages a mailbox's first pass lists: a count, never a time span.
      */
@@ -1305,14 +1308,41 @@ public final class MailEngine extends PimdirEngine {
         JSONArray changes = yielded.getJSONArray("changes");
         step(Progress.STAGE_UPLOAD, changes.length());
 
+        JSONObject[] answered = new JSONObject[changes.length()];
+        for (int index : pushOrder(changes, isDrafts(collection))) {
+            answered[index] = pushOne(collection, changes.getJSONObject(index));
+        }
         JSONArray results = new JSONArray();
-        for (int index = 0; index < changes.length(); index++) {
-            results.put(pushOne(collection, changes.getJSONObject(index)));
+        for (JSONObject result : answered) {
+            results.put(result);
         }
 
         JSONObject reply = new JSONObject();
         reply.put("results", results);
         return reply;
+    }
+
+    /**
+     * The order a mailbox's changes go out in: as staged, but for the drafts,
+     * whose creates go first. A draft saved again is a create and the removal
+     * of the version before, so a push cut short leaves the server both rather
+     * than neither.
+     */
+    private static List<Integer> pushOrder(JSONArray changes, boolean drafts)
+            throws JSONException {
+        List<Integer> creates = new ArrayList<>();
+        List<Integer> others = new ArrayList<>();
+        for (int index = 0; index < changes.length(); index++) {
+            boolean create = "add".equals(changes.getJSONObject(index).getString("op"));
+            (drafts && create ? creates : others).add(index);
+        }
+        creates.addAll(others);
+        return creates;
+    }
+
+    /** Whether a collection is the account's drafts mailbox. */
+    private boolean isDrafts(String collection) {
+        return "drafts".equals(mail().roles().get(collection));
     }
 
     private JSONObject pushOne(String collection, JSONObject change) throws JSONException {
@@ -1445,16 +1475,34 @@ public final class MailEngine extends PimdirEngine {
      * while Gmail files it there. On JMAP the message is deleted unless the
      * account holds that handle live in another mailbox. A Message-ID names
      * none: a sent copy and a list copy share one, as two messages.
+     *
+     * <p>A draft goes for good, whatever views of the account list it (JMAP's
+     * all mail, a flag's or a tag's mailbox): out of the drafts alone, the
+     * version a save replaced would stay in them as mail. One another client
+     * sent, or moved to a mailbox of its own meanwhile, is a draft no more.
      */
     private boolean erases(String collection, String handle, String linkId) {
         if (!accountWide()) {
             return true;
         }
-        if (MailPolicy.keepsAllMail(pimdir.context(), accountId)) {
-            return mail().policy().erased(collection, linkId);
+        Map<String, String> roles = mail().roles();
+        if (!"drafts".equals(roles.get(collection))) {
+            if (MailPolicy.keepsAllMail(pimdir.context(), accountId)) {
+                return mail().policy().erased(collection, linkId);
+            }
+            synchronized (locks.store) {
+                return !offline.liveElsewhere(collection, handle);
+            }
         }
         synchronized (locks.store) {
-            return !offline.liveElsewhere(collection, handle);
+            for (Map.Entry<String, String> role : roles.entrySet()) {
+                if (FILED.contains(role.getValue())
+                        && ownCollection(role.getKey())
+                        && !offline.bound(role.getKey(), List.of(handle)).isEmpty()) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 
@@ -1463,7 +1511,9 @@ public final class MailEngine extends PimdirEngine {
      *
      * <p>Arrives with the next listing. Kept pending: a move's target, a sent
      * copy before its submission went, and a provider-filed sent copy (no
-     * origin, account submitting over its session).
+     * origin, account submitting over its session). A draft saved in the
+     * composer is filed where the account can ({@link
+     * org.pimalaya.client.BackendInfo#filesDrafts}).
      */
     private JSONObject pushAdd(String collection, String mailbox, String handle, JSONObject change)
             throws JSONException {
@@ -1506,7 +1556,14 @@ public final class MailEngine extends PimdirEngine {
             return result(handle, true, null, null);
         }
 
-        if (session.account().info().submitsOverSession() || mail().outbox().submitting(linkId)) {
+        Flags flags = Flags.read(change.optJSONArray("flags"));
+        boolean draft =
+                flags.has(Flags.Marker.DRAFT)
+                        && isDrafts(collection)
+                        && session.account().info().filesDrafts();
+        if (!draft
+                && (session.account().info().submitsOverSession()
+                        || mail().outbox().submitting(linkId))) {
             return result(handle, false, null, null);
         }
 
@@ -1515,8 +1572,11 @@ public final class MailEngine extends PimdirEngine {
             return result(handle, false, null, null);
         }
         try {
-            clients.mail()
-                    .append(session, mailbox, source, Flags.read(change.optJSONArray("flags")));
+            if (draft) {
+                clients.mail().fileDraft(session, mailbox, source);
+            } else {
+                clients.mail().append(session, mailbox, source, flags);
+            }
         } catch (RuntimeException failure) {
             String reason = refusal(failure);
             if (reason == null) {

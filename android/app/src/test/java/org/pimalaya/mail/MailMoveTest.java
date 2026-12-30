@@ -163,6 +163,18 @@ public class MailMoveTest {
         }
 
         @Override
+        public void fileDraft(MailSession session, String mailbox, byte[] source) {
+            if (offline) {
+                throw new PimalayaException("No route to host");
+            }
+            String text = new String(source, StandardCharsets.UTF_8);
+            calls.add("draft " + mailbox + " " + text.replaceAll("(?s).*Subject: (.*?)\r.*", "$1"));
+        }
+
+        /** Whether filing a draft meets no network. */
+        boolean offline;
+
+        @Override
         public void setFlag(
                 MailSession session, MessageRef message, Flags.Marker flag, boolean add) {
             calls.add((add ? "add " : "remove ") + flag.wire() + " " + message.id());
@@ -1249,5 +1261,193 @@ public class MailMoveTest {
 
         JSONObject result = reply.getJSONArray("results").getJSONObject(0);
         assertFalse("refused rather than deleted", result.getBoolean("accepted"));
+    }
+
+    private String drafts;
+
+    /** Adds a Drafts mailbox, synced, holding {@code members}. */
+    private void drafts(JSONObject... members) throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Drafts", "drafts"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("all", "")));
+        drafts = store.collectionOf(EMAIL, "Drafts");
+        for (JSONObject member : members) {
+            file(drafts, member);
+        }
+        synced(drafts);
+    }
+
+    /** What the composer saves, over the draft {@code replaced}, null for none. */
+    private MessageCompose.Prefill saved(String subject, String replaced) throws Exception {
+        MessageCompose.Prefill message = new MessageCompose.Prefill();
+        message.from = EMAIL;
+        message.subject = subject;
+        message.body = "Hi";
+        message.rich = false;
+        if (replaced != null) {
+            message.draftCollection = drafts;
+            message.draftId = replaced;
+        }
+        save(message);
+        return message;
+    }
+
+    private void save(MessageCompose.Prefill message) throws Exception {
+        new MailDrafts(
+                        context,
+                        new MailParts(pimdir, Clients.real(), store, null, null, null))
+                .save(message);
+    }
+
+    private Server serverOf(String url) {
+        return new Server(MailWire.session(new Account(url, "", "t", null)));
+    }
+
+    /** The page listing what a server took: nothing gone but {@code vanished}. */
+    private JSONObject arrival(String handle, MessageCompose.Prefill message, String... vanished)
+            throws Exception {
+        MailStore.StoredMessage held = store.message(drafts, message.draftId);
+        String date = java.time.Instant.ofEpochMilli(held.stamp).toString();
+        JSONObject item =
+                new JSONObject()
+                        .put("handle", handle)
+                        .put("flags", new JSONArray().put(Flags.Marker.SEEN.wire()))
+                        .put("linkId", message.draftId)
+                        .put(
+                                "summary",
+                                PimdirSummary.mail(message.draftId, message.subject, null, EMAIL,
+                                        null, date, 0, false))
+                        .put("sortKey", PimdirSummary.mailSortKey(date));
+        return delta(new JSONArray().put(item), "h2", vanished);
+    }
+
+    private List<String> draftSubjects() {
+        List<String> subjects = new ArrayList<>();
+        for (MailStore.StoredMessage message : MailFixtures.merged(store, 10)) {
+            if (message.collection.equals(drafts)) {
+                subjects.add(message.subject);
+            }
+        }
+        return subjects;
+    }
+
+    @Test
+    public void aDraftIsFiledWhereTheAccountCan() throws Exception {
+        drafts();
+        saved("Lunch", null);
+        assertEquals("listed at once", List.of("Lunch"), draftSubjects());
+
+        Server graph = serverOf("msgraph://jane@outlook.com");
+        sync(graph, drafts);
+        assertEquals("it stays on the phone", List.of(), graph.calls);
+        assertEquals(List.of("Lunch"), draftSubjects());
+
+        Server jmap = serverOf("jmap://api.example.org");
+        sync(jmap, drafts);
+        assertEquals(List.of("draft Drafts Lunch"), jmap.calls);
+        assertEquals(List.of("Lunch"), draftSubjects());
+    }
+
+    /** The new version goes first: cut short, the server holds both. */
+    @Test
+    public void aDraftSavedAgainReplacesTheVersionBefore() throws Exception {
+        drafts(named("7", "Lunch"));
+        MessageCompose.Prefill dinner = saved("Dinner", "7");
+        assertEquals(List.of("Dinner"), draftSubjects());
+
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.offline = true;
+        try {
+            sync(server, drafts);
+        } catch (PimalayaException expected) {
+            assertEquals("No route to host", expected.getMessage());
+        }
+        assertEquals("nothing removed", List.of(), server.calls);
+        assertEquals(List.of("Dinner"), draftSubjects());
+
+        server.offline = false;
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts Dinner", "destroy Drafts 7"), server.calls);
+
+        server.pages.put("Drafts", arrival("8", dinner, "7"));
+        sync(server, drafts);
+        assertEquals("landed, filed once", 2, server.calls.size());
+        assertEquals(List.of("Dinner"), draftSubjects());
+    }
+
+    /** Saved twice between two listings: the first version goes too. */
+    @Test
+    public void aDraftSavedAgainBeforeItsArrivalLeavesOne() throws Exception {
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        sync(server, drafts);
+        JSONObject arrival = arrival("8", lunch);
+
+        saved("Dinner", lunch.draftId);
+        assertEquals(List.of("Dinner"), draftSubjects());
+        server.pages.put("Drafts", arrival);
+        sync(server, drafts);
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        sync(server, drafts);
+        assertEquals(
+                List.of("draft Drafts Lunch", "draft Drafts Dinner", "destroy Drafts 8"),
+                server.calls);
+        assertEquals(List.of("Dinner"), draftSubjects());
+    }
+
+    /** Changed in another client meanwhile, both versions stay. */
+    @Test
+    public void aDraftChangedElsewhereKeepsBothVersions() throws Exception {
+        drafts(named("7", "Lunch"));
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put(
+                "Drafts", delta(new JSONArray().put(named("9", "Brunch")), "h1", "7"));
+        server.gone.add("7");
+        saved("Dinner", "7");
+        sync(server, drafts);
+        assertEquals(Set.of("Dinner", "Brunch"), Set.copyOf(draftSubjects()));
+
+        saved("Supper", "7");
+        assertEquals("the version it was opened from is gone",
+                Set.of("Dinner", "Brunch", "Supper"), Set.copyOf(draftSubjects()));
+    }
+
+    /** A view of the whole account lists every draft: a replaced one goes from it too. */
+    @Test
+    public void aReplacedDraftGoesFromTheAccount() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts(named("7", "Lunch"));
+        String all = store.collectionOf(EMAIL, "all");
+        file(all, named("7", "Lunch"));
+        MailStore.StoredMessage viewed = store.message(all, "7");
+        assertEquals("opened as the draft it is", drafts, store.draftOf(viewed).collection);
+
+        saved("Dinner", "7");
+        assertNull("replaced, it is no draft", store.draftOf(viewed));
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts Dinner", "destroy Drafts 7"), server.calls);
+    }
+
+    /** Sent by another client meanwhile, the message is no draft to destroy. */
+    @Test
+    public void aDraftSentElsewhereIsNotDestroyed() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts(named("7", "Lunch"));
+        file(sent, named("7", "Lunch"));
+        saved("Dinner", "7");
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts Dinner", "detach Drafts 7"), server.calls);
     }
 }

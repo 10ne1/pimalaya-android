@@ -437,6 +437,17 @@ impl<H: Host> Jmap<'_, H> {
         Ok(())
     }
 
+    /// Files one unfinished message in the mailbox `drafts` (an id), as a
+    /// draft (RFC 8621 section 4.8).
+    ///
+    /// One the server holds already is an import whose answer was lost: a
+    /// draft takes a new `Message-ID` each time it is saved.
+    pub fn file_draft(&mut self, message: Vec<u8>, drafts: &str) -> Result<(), BridgeError> {
+        let mut calls = self.calls()?;
+        let blob = calls.upload_message(message)?;
+        draft_filed(calls.import_draft(&blob, drafts)?)
+    }
+
     /// Runs one message's `Email/set`.
     fn write_message(&mut self, id: &str, args: JmapEmailSetArgs) -> Result<(), BridgeError> {
         self.calls()?.run_email_set(args, id)
@@ -764,6 +775,16 @@ fn send_plan(
         drafts,
         sent,
     })
+}
+
+/// Whether an `Email/import` left the draft on the server.
+fn draft_filed(out: JmapEmailImportOutput) -> Result<(), BridgeError> {
+    match out.not_created.into_values().next() {
+        Some(JmapEmailImportItemError::AlreadyExists { .. }) => Ok(()),
+        Some(err) => Err(import_refusal(err)),
+        None if out.created.is_empty() => Err("The server answered the import with nothing".into()),
+        None => Ok(()),
+    }
 }
 
 /// An `Email/import` refusal of the message as an error: refused for good

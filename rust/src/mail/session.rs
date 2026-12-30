@@ -890,6 +890,33 @@ impl<H: Host> Mail<'_, '_, H> {
         }
     }
 
+    /// Files one unfinished message in the drafts mailbox: an append on
+    /// IMAP, an import on JMAP.
+    pub fn file_draft(&mut self, mailbox: &str, raw: Vec<u8>) -> Result<(), BridgeError> {
+        match self.session.kind {
+            MailKind::Imap(_) => self.append(MessageAppend {
+                mailbox,
+                raw,
+                flags: &["\\Draft".to_string(), "\\Seen".to_string()],
+            }),
+            MailKind::Jmap(_) => {
+                let drafts = self.mailbox_id(mailbox)?;
+                let url = self.session.jmap_url()?;
+                Jmap {
+                    client: self.client,
+                    session_url: url,
+                    auth: self.session.auth(),
+                }
+                .file_draft(raw, &drafts)?;
+                self.session.jmap_run().refiled();
+                Ok(())
+            }
+            MailKind::Graph(_) | MailKind::Gmail(_) => {
+                Err("Only an IMAP or a JMAP session files a draft".into())
+            }
+        }
+    }
+
     /// Appends one message; only an IMAP session files mail it was handed.
     pub fn append(&mut self, append: MessageAppend) -> Result<(), BridgeError> {
         match self.session.kind {

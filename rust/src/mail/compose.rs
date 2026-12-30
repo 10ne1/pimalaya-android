@@ -82,6 +82,10 @@ pub struct Draft {
     /// msg-ids (RFC 5322 section 3.6.4); empty outside a reply.
     #[serde(default)]
     pub references: String,
+    /// Whether it is kept to go on writing rather than sent: it may name no
+    /// recipient yet, and reads back as written ([`crate::mail::draft`]).
+    #[serde(default)]
+    pub unfinished: bool,
 }
 
 /// One message about to be handed over: its bytes and its envelope.
@@ -112,7 +116,7 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
     let to = addresses(&draft.to);
     let cc = addresses(&draft.cc);
     let bcc = addresses(&draft.bcc);
-    if to.is_empty() && cc.is_empty() && bcc.is_empty() {
+    if !draft.unfinished && to.is_empty() && cc.is_empty() && bcc.is_empty() {
         return Err("The message has no recipient".into());
     }
 
@@ -142,7 +146,7 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
     headers.push_str("MIME-Version: 1.0\r\n");
 
     let mut message = headers;
-    if draft.markdown && markdown::formatted(&draft.body) {
+    if draft.markdown && states_markdown(draft) {
         let _ = write!(
             message,
             "Content-Type: multipart/alternative; boundary=\"{BOUNDARY}\"\r\n\r\n"
@@ -160,6 +164,13 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
     }
 
     Ok(message.into_bytes())
+}
+
+/// Whether a rich draft goes with its HTML: it uses formatting, or, while
+/// unfinished, holds Markdown syntax the text alone would not tell from
+/// what was typed (an escaped `*`).
+fn states_markdown(draft: &Draft) -> bool {
+    markdown::formatted(&draft.body) || draft.unfinished && !markdown::literal(&draft.body)
 }
 
 /// One text part, its headers, the blank line and its body.
@@ -424,6 +435,7 @@ mod tests {
             message_id: "<abc@pimalaya>".into(),
             in_reply_to: String::new(),
             references: String::new(),
+            unfinished: false,
         }
     }
 

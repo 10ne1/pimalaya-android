@@ -28,11 +28,11 @@ import java.util.Objects;
  * The composer: who it is from, who it goes to, and what it says.
  *
  * <p>Rich (styled, with a formatting bar, sent with its Markdown) or plain.
- * What is typed is kept on the phone meanwhile ({@link KeptMessage}) and
- * offered again after a crash; no mailbox holds it, so leaving discards it,
- * and says so. Sending queues for the
- * next sync, offline too. The account is fixed once opened (a
- * server checks the sender), so with several the picker comes first.
+ * What is typed is kept on the phone meanwhile ({@link KeptMessage}), for a
+ * crash. It becomes a draft of the account's mailbox ({@link MailDrafts}) when
+ * its writer says so: by the bar's button, or asked as the composer is left.
+ * Sending queues for the next sync, offline too. The account is fixed once
+ * opened (a server checks the sender), so with several the picker comes first.
  */
 public final class MessageCompose {
     /** The three address fields. */
@@ -49,6 +49,8 @@ public final class MessageCompose {
 
     private final KeptMessage kept;
 
+    private final MailDrafts drafts;
+
     /** Keeps what is typed, again and again while a message is open. */
     private final Runnable keeping = this::keepOn;
 
@@ -60,6 +62,9 @@ public final class MessageCompose {
 
     /** Whether a failure to keep this message was told, once being enough. */
     private boolean keepFailed;
+
+    /** Whether the message is being saved, sent or deleted, off this thread. */
+    private boolean busy;
 
     /** The reader, which stages the parent's answered marker. */
     private final MessageView messageView;
@@ -106,8 +111,18 @@ public final class MessageCompose {
 
         String parentId = "";
 
+        /** Where the draft this is the next version of is held; else empty. */
+        String draftCollection = "";
+
+        String draftId = "";
+
         /** Whether it was being written before, so it has something to lose. */
         boolean resumed;
+
+        /** Whether it says nothing at all. */
+        boolean isBlank() {
+            return (to + cc + bcc + subject + body).trim().isEmpty();
+        }
     }
 
     /** The composer of {@code messageView}, reloading {@code mailList}. */
@@ -117,6 +132,7 @@ public final class MessageCompose {
         this.messageView = messageView;
         this.mailList = mailList;
         this.kept = new KeptMessage(host);
+        this.drafts = new MailDrafts(host, parts);
         messageView.compose = this;
 
         MarkdownField body = body();
@@ -159,31 +175,67 @@ public final class MessageCompose {
         open(new Prefill());
     }
 
-    /**
-     * Opens the composer filled, an unsent message being settled first: there
-     * is room for one, and it is never written over unasked.
-     */
+    /** Opens the composer filled, a message still open in it settled first. */
     void open(Prefill prefill) {
-        keep();
-        Prefill unsent = kept.read();
-        if (unsent == null) {
-            choose(prefill);
+        if (writing) {
+            settle(
+                    () -> {
+                        stop();
+                        kept.drop();
+                        choose(prefill);
+                    });
         } else {
-            ask(unsent, () -> choose(prefill));
+            choose(prefill);
         }
     }
 
     /**
-     * Offers the message a crash left unsent, if there is one.
-     *
-     * <p>{@code answered} runs once the user closed the offer, so one a
-     * rotation took away is made again.
+     * Opens a draft to go on writing it, or in the reader, saying so, when the
+     * composer cannot hold all of it.
      */
-    public void offerUnsent(Runnable answered) {
-        Prefill unsent = kept.read();
-        if (unsent != null) {
-            ask(unsent, () -> {}).setOnDismissListener(dialog -> answered.run());
-        }
+    public void openDraft(MailStore.StoredMessage draft) {
+        host.background(
+                host.interactive,
+                () -> drafts.read(draft, messageView.sourceOf(draft)),
+                message -> {
+                    if (host.screen != Panels.MAIL) {
+                        return;
+                    }
+                    if (message == null) {
+                        messageView.open(draft);
+                        host.toast(host.getString(R.string.compose_draft_read_only));
+                        return;
+                    }
+                    open(message);
+                },
+                error -> {
+                    Log.w("pimalaya", "draft not opened: " + draft.id, error);
+                    if (host.screen == Panels.MAIL) {
+                        messageView.open(draft);
+                    }
+                });
+    }
+
+    /**
+     * Moves the message a crash left to the drafts, saying so; opens it when it
+     * cannot be saved there, so it is never out of sight.
+     */
+    public void recoverUnsent() {
+        kept.recover(
+                drafts::save,
+                () ->
+                        host.postAlive(
+                                () -> {
+                                    host.toast(host.getString(R.string.compose_draft_recovered));
+                                    mailList.reload();
+                                }),
+                unsent ->
+                        host.postAlive(
+                                () -> {
+                                    if (!writing) {
+                                        resume(unsent);
+                                    }
+                                }));
     }
 
     /**
@@ -201,28 +253,6 @@ public final class MessageCompose {
         if (unsent != null) {
             resume(unsent);
         }
-    }
-
-    /** Asks what becomes of the unsent message; dismissed, it stays kept. */
-    private AlertDialog ask(Prefill unsent, Runnable discarded) {
-        String name = unsent.subject.trim();
-        if (name.isEmpty()) {
-            name = unsent.to.isEmpty() ? unsent.body.trim().split("\n")[0] : unsent.to;
-        }
-        return new AlertDialog.Builder(host)
-                .setTitle(R.string.compose_unsent)
-                .setMessage(name)
-                .setPositiveButton(
-                        R.string.compose_unsent_resume, (dialog, which) -> resume(unsent))
-                .setNeutralButton(
-                        R.string.compose_discard,
-                        (dialog, which) -> {
-                            stop();
-                            kept.drop();
-                            discarded.run();
-                        })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
     }
 
     private void resume(Prefill unsent) {
@@ -262,6 +292,8 @@ public final class MessageCompose {
                 return;
             }
         }
+        prefill.draftCollection = "";
+        prefill.draftId = "";
         if (accounts.size() == 1) {
             open(accounts.get(0), prefill);
             return;
@@ -299,6 +331,7 @@ public final class MessageCompose {
 
         keptContent = null;
         keepFailed = false;
+        busy(false);
         write();
     }
 
@@ -332,7 +365,7 @@ public final class MessageCompose {
 
     /** Keeps what the fields say, if it changed; nothing for one untouched. */
     private void keep() {
-        if (!writing) {
+        if (!writing || busy) {
             return;
         }
         String content = untouched() ? null : KeptMessage.content(typed());
@@ -370,6 +403,8 @@ public final class MessageCompose {
         typed.inReplyTo = opened.inReplyTo;
         typed.references = opened.references;
         typed.parent = opened.parent;
+        typed.draftCollection = opened.draftCollection;
+        typed.draftId = opened.draftId;
         return typed;
     }
 
@@ -398,26 +433,121 @@ public final class MessageCompose {
         host.findViewById(R.id.compose_copies).setVisibility(shown ? View.GONE : View.VISIBLE);
     }
 
-    /**
-     * Leaves the composer, asking first when there is anything to lose.
-     *
-     * <p>Asked rather than saved: what the phone keeps is for a crash, one
-     * message at a time, and a draft to come back to is stored in the
-     * mailbox the composer does not have yet.
-     */
+    /** Leaves the composer, asking whether to save when there is anything to. */
     public void close() {
+        settle(this::leave);
+    }
+
+    /**
+     * Goes on with {@code then} once the open message may go: at once when it
+     * is as it was opened or saved, else as its writer answers, saved to the
+     * drafts, let go, or, cancelled, not at all.
+     */
+    private void settle(Runnable then) {
+        if (busy) {
+            return;
+        }
         if (untouched()) {
+            then.run();
+            return;
+        }
+        AlertDialog.Builder ask =
+                new AlertDialog.Builder(host).setNegativeButton(android.R.string.cancel, null);
+        if (!drafts.keeps(account.email)) {
+            ask.setMessage(R.string.compose_discard_confirm)
+                    .setPositiveButton(R.string.compose_discard, (dialog, which) -> then.run())
+                    .show();
+            return;
+        }
+        if (!opened.draftId.isEmpty()) {
+            ask.setMessage(R.string.compose_draft_kept);
+        }
+        ask.setTitle(R.string.compose_draft_ask)
+                .setPositiveButton(R.string.compose_draft_yes, (dialog, which) -> save(then))
+                .setNeutralButton(R.string.compose_draft_no, (dialog, which) -> then.run())
+                .show();
+    }
+
+    /** Saves the message to the drafts and stays on it. */
+    public void saveDraft() {
+        if (account == null || busy) {
+            return;
+        }
+        if (untouched() && opened.isBlank()) {
+            host.toast(host.getString(R.string.compose_draft_empty));
+            return;
+        }
+        if (untouched() && !opened.draftId.isEmpty()) {
+            host.toast(host.getString(R.string.compose_draft_saved));
+            return;
+        }
+        save(this::keep);
+    }
+
+    /** Saves the message to the drafts, then goes on with {@code then}. */
+    private void save(Runnable then) {
+        Prefill message = typed();
+        boolean uploads = account.server(PimDomain.MAIL).info().filesDrafts();
+        keep();
+        busy(true);
+        host.background(
+                host.interactive,
+                () -> {
+                    drafts.save(message);
+                    kept.keep(KeptMessage.content(message), failure -> {});
+                    return null;
+                },
+                saved -> {
+                    busy(false);
+                    opened = message;
+                    loaded = message.body;
+                    keptContent = "";
+                    host.toast(
+                            host.getString(
+                                    uploads
+                                            ? R.string.compose_draft_saved
+                                            : R.string.compose_draft_saved_here));
+                    mailList.reload();
+                    then.run();
+                },
+                error -> {
+                    Log.w("pimalaya", "draft not saved", error);
+                    busy(false);
+                    host.showError(error, R.string.compose_draft_failed);
+                });
+    }
+
+    /** Throws the message away, its saved draft too, asking first. */
+    public void discard() {
+        if (account == null || busy) {
+            return;
+        }
+        boolean saved = !opened.draftId.isEmpty();
+        if (!saved && untouched()) {
             leave();
             return;
         }
-
         new AlertDialog.Builder(host)
-                .setMessage(R.string.compose_discard_confirm)
-                .setPositiveButton(
-                        R.string.compose_discard,
-                        (dialog, which) -> leave())
+                .setMessage(saved ? R.string.compose_draft_delete : R.string.compose_discard_confirm)
+                .setPositiveButton(R.string.compose_discard, (dialog, which) -> deleteDraft())
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /** Deletes the saved draft, as the list does, then leaves the composer. */
+    private void deleteDraft() {
+        MailStore.StoredMessage draft = drafts.held(opened);
+        if (draft == null) {
+            leave();
+        } else {
+            messageView.stageDelete(List.of(draft), this::leave);
+        }
+    }
+
+    /** Holds the bar's buttons while the message is worked on elsewhere. */
+    private void busy(boolean busy) {
+        this.busy = busy;
+        host.setSending(busy);
     }
 
     /** Leaves the composer, nothing of the message being kept. */
@@ -471,7 +601,7 @@ public final class MessageCompose {
     }
 
     private void send(boolean wait) {
-        if (account == null) {
+        if (account == null || busy) {
             return;
         }
         if (recipients(R.id.compose_to).isEmpty()
@@ -503,7 +633,8 @@ public final class MessageCompose {
                 opened == null || !server.info().keepsAnswered() ? null : opened.parent;
         keep();
         stop();
-        host.setSending(true);
+        Prefill sent = typed();
+        busy(true);
         host.io.execute(
                 () -> {
                     Exception failure = null;
@@ -515,6 +646,7 @@ public final class MessageCompose {
                                                 new MailStager(parts.pimdir(), parts.clients()))
                                         .queue(draft);
                         kept.drop();
+                        drafts.remove(sent);
                         if (wait && waiting != null) {
                             String to = draft.to() == null ? "" : draft.to();
                             waiting.sent(
@@ -530,7 +662,7 @@ public final class MessageCompose {
                     Exception outcome = failure;
                     host.postAlive(
                             () -> {
-                                host.setSending(false);
+                                busy(false);
                                 if (outcome != null) {
                                     keptContent = null;
                                     write();

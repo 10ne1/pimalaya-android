@@ -317,6 +317,26 @@ public class MailClient {
                                         message.listed())));
     }
 
+    /**
+     * Files one unfinished message in the drafts mailbox {@code mailbox}, once
+     * whatever became of an earlier answer; where {@link
+     * BackendInfo#filesDrafts}.
+     */
+    public void fileDraft(MailSession session, String mailbox, byte[] source) {
+        synchronized (session) {
+            Replies.object(
+                    Native.fileDraft(session.transport(), session.handle(), mailbox, source));
+        }
+    }
+
+    /**
+     * One stored draft as the composer's fields; null for one carrying what
+     * the composer cannot hold: an attachment, or HTML it did not write.
+     */
+    public ReopenedDraft reopen(byte[] source) {
+        return ReopenedDraft.from(Replies.object(Native.reopenDraft(source)));
+    }
+
     /** Appends one message to {@code mailbox}; IMAP only, run once. */
     public void append(MailSession session, String mailbox, byte[] source, Flags flags) {
         synchronized (session) {

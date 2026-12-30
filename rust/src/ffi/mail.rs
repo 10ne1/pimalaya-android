@@ -28,6 +28,7 @@ use crate::{
     mail::{
         self,
         compose::{self, Draft},
+        draft,
         listing::{Floor, MailRequest, Named},
         markdown, read,
         session::{
@@ -639,6 +640,54 @@ pub extern "system" fn Java_org_pimalaya_client_Native_appendMessage<'local>(
         let json = match appended {
             Ok(()) => String::from("{}"),
             Err(err) => error_json(err),
+        };
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
+/// `Native.fileDraft`: files one unfinished message in `mailbox`, the push
+/// of a draft saved in the composer; IMAP and JMAP. Returns `{}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_fileDraft<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    transport: JObject<'local>,
+    handle: i64,
+    mailbox: JString<'local>,
+    source: JByteArray<'local>,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let mailbox = read_string(env, &mailbox);
+        let raw = env.convert_byte_array(&source)?;
+
+        let mut client = Client::new(JniHost::new(env, &transport, None));
+        let filed = unsafe { bind(handle, &mut client) }
+            .and_then(|mut mail| mail.file_draft(&mailbox, raw));
+        let json = match filed {
+            Ok(()) => String::from("{}"),
+            Err(err) => error_json(err),
+        };
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
+/// `Native.reopenDraft`: one stored draft as the composer's fields
+/// ([`draft::reopen`]), or `{}` for one the composer would lose part of.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_reopenDraft<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    source: JByteArray<'local>,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let raw = env.convert_byte_array(&source)?;
+        let json = match draft::reopen(&raw) {
+            Some(fields) => to_string(&fields).unwrap_or_else(|err| error_json(err.to_string())),
+            None => String::from("{}"),
         };
 
         Ok(env.new_string(json)?.into())
