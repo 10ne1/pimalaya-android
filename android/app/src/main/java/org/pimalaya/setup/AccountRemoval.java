@@ -15,6 +15,7 @@ import org.pimalaya.contact.CardStore;
 import org.pimalaya.contact.PimdirContacts;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.ComposeFormat;
+import org.pimalaya.mail.KeptMessage;
 import org.pimalaya.mail.SenderName;
 import org.pimalaya.pimdir.DefaultCollection;
 import org.pimalaya.pimdir.PimdirCollections;
@@ -97,6 +98,7 @@ final class AccountRemoval {
         FirstSync.forget(context, email);
         SenderName.set(context, email, "");
         ComposeFormat.set(context, email, true);
+        KeptMessage.forget(context, email);
         BackgroundCheck.forget(context, email);
         SignInRefusals.forget(context, email);
         events.forget(email);

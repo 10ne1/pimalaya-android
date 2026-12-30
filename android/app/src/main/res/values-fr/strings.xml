@@ -780,6 +780,9 @@
     <string name="compose_no_recipient">Indiquez au moins un destinataire</string>
     <string name="compose_discard_confirm">Abandonner ce message ?</string>
     <string name="compose_discard">Abandonner</string>
+    <string name="compose_unsent">Message non envoyé</string>
+    <string name="compose_unsent_resume">Continuer</string>
+    <string name="compose_not_kept">Impossible de garder une copie de ce message sur le téléphone : il serait perdu si l\'application s\'arrêtait</string>
 
     <!-- Les deux verbes autour de l'édition d'une entrée. -->
     <string name="event_delete">Supprimer</string>
