@@ -41,15 +41,15 @@ public final class MailFolders {
         final String label;
         final String role;
 
-        /** How many drafts it lists; 0 for any other mailbox. */
-        final long drafts;
+        /** How many unread an inbox lists, or messages the drafts; else 0. */
+        final long count;
 
-        Folder(String email, String id, String label, String role, long drafts) {
+        Folder(String email, String id, String label, String role, long count) {
             this.email = email;
             this.id = id;
             this.label = label;
             this.role = role;
-            this.drafts = drafts;
+            this.count = count;
         }
 
         @Override
@@ -62,12 +62,12 @@ public final class MailFolders {
                     && id.equals(folder.id)
                     && label.equals(folder.label)
                     && Objects.equals(role, folder.role)
-                    && drafts == folder.drafts;
+                    && count == folder.count;
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(email, id, label, role, drafts);
+            return Objects.hash(email, id, label, role, count);
         }
     }
 
@@ -92,7 +92,7 @@ public final class MailFolders {
                             mailbox.id,
                             store.mailboxLabel(mailbox),
                             mailbox.role,
-                            "drafts".equals(mailbox.role) ? listed(store, mailbox.id, edges) : 0));
+                            countOf(store, mailbox, edges)));
         }
         folders.sort(
                 Comparator.comparingInt((Folder folder) -> rank(folder.role))
@@ -100,11 +100,23 @@ public final class MailFolders {
         return folders;
     }
 
-    /** How many messages one mailbox lists when opened, down to its floor. */
-    private static long listed(MailStore store, String id, List<MailStore.Edge> edges) {
+    /**
+     * The count a mailbox's row carries: an inbox's unread, every draft, 0
+     * for any other mailbox.
+     *
+     * <p>Of the messages it lists when opened, down to its floor.
+     */
+    private static long countOf(
+            MailStore store, PimdirCollections.Stored mailbox, List<MailStore.Edge> edges) {
+        boolean inbox = "inbox".equals(mailbox.role);
+        if (!inbox && !"drafts".equals(mailbox.role)) {
+            return 0;
+        }
+        String id = mailbox.id;
         MailStore.Query alone =
                 store.query((email, collection) -> id.equals(collection), false, false, "");
-        return store.count(alone.since(store.floorOf(alone, edges)));
+        MailStore.Query listed = alone.since(store.floorOf(alone, edges));
+        return store.count(inbox ? listed.unread() : listed);
     }
 
     private static int rank(String role) {
@@ -172,9 +184,9 @@ public final class MailFolders {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         labelParams.setMarginStart(host.dp(18));
         row.addView(label, labelParams);
-        if (folder.drafts > 0) {
+        if (folder.count > 0) {
             TextView count = new TextView(host);
-            count.setText(String.valueOf(folder.drafts));
+            count.setText(String.valueOf(folder.count));
             count.setTextColor(host.resolveColor(android.R.attr.textColorSecondary));
             count.setTextSize(14);
             count.setPaddingRelative(host.dp(8), 0, 0, 0);
