@@ -860,7 +860,7 @@ Each mail account SHALL keep a frontier, as app state beside the account: the `D
 - THEN Sent steps from 1 October, not from 1 August
 
 ### Requirement: The mail list ends on Load more
-While a shown account that is on has more to load, the mail list SHALL end on a footer: a button, *Load more*, over a line saying about how many messages a step brings each account, or each mailbox where one steps mailbox by mailbox (*About 50 more per account*, *About 50 more per mailbox*). A Gmail account shown by one of its labels alone has more to load while that label's frontier is not all mail; any other account has more in each shown mailbox whose frontier is not all mail. A tap SHALL take one step of each such Gmail account and of each such mailbox of any other account, one after another under the sync dock, then read the list again and download the bodies left. While a step or any other pass holds the sync (a tap's, the first sync's, a pull's, the drawer's, a background run's), the button SHALL be disabled and read *Loading more*, so a second tap queues nothing, and SHALL read *Load more* again once every account's step ended. Where mail may not sync the line SHALL add the network it waits for (*Waits for Wi-Fi*, or *Waits for a network* once mail is turned on for mobile data) and the button SHALL be disabled. Mailboxes kept whole SHALL take no part. The junk and the trash, which no step of their account brings, SHALL take part only when their account shows one of them alone: a tap SHALL then step it by its label on Gmail (`labelIds` `SPAM` or `TRASH` with `includeSpamTrash`), and elsewhere widen it by its next chunk of headers, its bodies left to opening, until it is listed down to its account's bound. The footer SHALL hide under a search, and SHALL stand in for an empty list's empty state.
+While a shown account that is on has more to load, the mail list SHALL end on a footer: a button, *Load more*, over a line saying about how many messages a step brings each account, or each mailbox where one steps mailbox by mailbox (*About 50 more per account*, *About 50 more per mailbox*). A Gmail account shown by one of its labels alone has more to load while that label's frontier is not all mail; any other account has more in each shown mailbox whose frontier is not all mail. A tap SHALL take one step of each such Gmail account and of each such mailbox of any other account, one after another under the sync dock, then read the list again and download the bodies left. While a step or any other pass holds the sync (a tap's, the first sync's, a pull's, the drawer's, a background run's), the button SHALL be disabled and read *Loading more*, so a second tap queues nothing, and SHALL read *Load more* again once every account's step ended. Where mail may not sync the line SHALL add the network it waits for (*Waits for Wi-Fi*, or *Waits for a network* once mail is turned on for mobile data) and the button SHALL be disabled, as soon as the network changes, for better or worse. Mailboxes kept whole SHALL take no part. The junk and the trash, which no step of their account brings, SHALL take part only when their account shows one of them alone: a tap SHALL then step it by its label on Gmail (`labelIds` `SPAM` or `TRASH` with `includeSpamTrash`), and elsewhere widen it by its next chunk of headers, its bodies left to opening, until it is listed down to its account's bound. The footer SHALL hide under a search, and SHALL stand in for an empty list's empty state.
 
 #### Scenario: Two accounts
 - GIVEN accounts A and B shown together, both with older mail
@@ -881,6 +881,11 @@ While a shown account that is on has more to load, the mail list SHALL end on a 
 - GIVEN a list on mobile data
 - WHEN its end is reached
 - THEN the footer says it waits for Wi-Fi, and its button does nothing
+
+#### Scenario: Wi-Fi lost with the footer in sight
+- GIVEN the list's end on Wi-Fi
+- WHEN the phone falls back to mobile data
+- THEN the footer says it waits for Wi-Fi, its button disabled
 
 #### Scenario: Two mailboxes of one Microsoft account
 - GIVEN a Microsoft account whose inbox and Sent are ticked, both with older mail

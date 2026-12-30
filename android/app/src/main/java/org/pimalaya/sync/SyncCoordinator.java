@@ -1358,7 +1358,7 @@ public final class SyncCoordinator implements MailSync {
      * Hears a network mail may sync on come back while the app is open.
      *
      * <p>Once per network, and once more as Wi-Fi takes over from mobile data.
-     * Never on the capability changes Wi-Fi reports every few seconds while
+     * One worse, or none, only has the screens say what mail waits for. Never on the capability changes Wi-Fi reports every few seconds while
      * up (signal, bandwidth), each of which would restart the body step and
      * fill.
      */
@@ -1368,23 +1368,30 @@ public final class SyncCoordinator implements MailSync {
                 public void onCapabilitiesChanged(
                         android.net.Network network,
                         android.net.NetworkCapabilities capabilities) {
-                    Heard was = heard;
-                    heard =
+                    hear(
                             capabilities.hasCapability(
                                             android.net.NetworkCapabilities
                                                     .NET_CAPABILITY_NOT_METERED)
                                     ? Heard.UNMETERED
-                                    : Heard.METERED;
-                    if (heard.compareTo(was) > 0) {
-                        host.postAlive(SyncCoordinator.this::networkBack);
-                    }
+                                    : Heard.METERED);
                 }
 
                 @Override
                 public void onLost(android.net.Network network) {
-                    heard = Heard.NONE;
+                    hear(Heard.NONE);
                 }
             };
+
+    /** Takes what the network is now, where it changed (any thread). */
+    private void hear(Heard now) {
+        Heard was = heard;
+        heard = now;
+        if (now.compareTo(was) > 0) {
+            host.postAlive(this::networkBack);
+        } else if (now != was) {
+            host.postAlive(screens::networkChanged);
+        }
+    }
 
     /**
      * Mail turned on or off on mobile data (main thread).
@@ -1392,7 +1399,6 @@ public final class SyncCoordinator implements MailSync {
      * <p>What waits runs if it now may, else says what it waits for.
      */
     public void networkRuleChanged() {
-        screens.networkChanged();
         if (owedOnNetwork != null && !mailAllowed()) {
             waitForNetwork(owedOnNetwork);
         }
@@ -1404,10 +1410,13 @@ public final class SyncCoordinator implements MailSync {
      * thread).
      */
     private void networkBack() {
-        if (!foreground || !mailAllowed()) {
+        if (!foreground) {
             return;
         }
         screens.networkChanged();
+        if (!mailAllowed()) {
+            return;
+        }
         Runnable owed = owedOnNetwork;
         owedOnNetwork = null;
         if (owed != null) {
