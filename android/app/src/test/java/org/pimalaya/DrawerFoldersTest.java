@@ -13,6 +13,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.RadioButton;
 import android.widget.TextView;
 
 import org.junit.Before;
@@ -202,25 +203,63 @@ public class DrawerFoldersTest {
         settled(host);
         clickSetting(host, host.getString(R.string.mail_counts_title));
         AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-        ListView boxes = dialog.getListView();
-        assertEquals("Inbox", boxes.getItemAtPosition(0));
-        assertEquals("Drafts (all messages)", boxes.getItemAtPosition(1));
-        assertEquals("Clients", boxes.getItemAtPosition(2));
-        assertEquals(3, boxes.getCount());
-        for (int index = 0; index < 3; index++) {
-            // NOTE: the dialog ticks a box as its row is drawn.
-            boxes.getAdapter().getView(index, null, boxes);
-            assertEquals(index < 2, boxes.isItemChecked(index));
-            boxes.performItemClick(null, index, index);
-        }
+        View root = dialog.getWindow().getDecorView();
+        assertEquals(
+                List.of(
+                        "Inbox, Unread",
+                        "Drafts, All",
+                        "Clients, None"),
+                picked(root));
+        choice(root, "Inbox, None").performClick();
+        choice(root, "Drafts, None").performClick();
+        choice(root, "Clients, Unread").performClick();
         dialog.dismiss();
         settled(host);
         assertEquals(List.of("Inbox", "Drafts", "Clients 1", "Inbox 1"), texts(rows(host)));
 
+        choice(root, "Clients, All").performClick();
+        choice(root, "Inbox, All").performClick();
+        assertEquals(List.of("Inbox, All", "Drafts, None", "Clients, All"), picked(root));
+        settled(host);
+        assertEquals(List.of("Inbox 1", "Drafts", "Clients 2", "Inbox 1"), texts(rows(host)));
+
         MailCounts.forget(context, List.of(store().collectionOf(JANE, "Clients")));
         host.mailList.reload();
         settled(host);
-        assertEquals(List.of("Inbox", "Drafts", "Clients", "Inbox 1"), texts(rows(host)));
+        assertEquals(List.of("Inbox 1", "Drafts", "Clients", "Inbox 1"), texts(rows(host)));
+    }
+
+    /** The choices of the counts' dialog ticked, by mailbox and kind. */
+    private static List<String> picked(View root) {
+        List<String> picked = new ArrayList<>();
+        for (RadioButton choice : choices(root)) {
+            if (choice.isChecked()) {
+                picked.add(choice.getContentDescription().toString());
+            }
+        }
+        return picked;
+    }
+
+    private static RadioButton choice(View root, String described) {
+        for (RadioButton choice : choices(root)) {
+            if (described.contentEquals(choice.getContentDescription())) {
+                return choice;
+            }
+        }
+        throw new AssertionError(described);
+    }
+
+    private static List<RadioButton> choices(View view) {
+        List<RadioButton> choices = new ArrayList<>();
+        if (view instanceof RadioButton) {
+            choices.add((RadioButton) view);
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int index = 0; index < group.getChildCount(); index++) {
+                choices.addAll(choices(group.getChildAt(index)));
+            }
+        }
+        return choices;
     }
 
     /** Clicks the account settings' row titled {@code text}, on screen or not. */

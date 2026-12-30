@@ -64,7 +64,7 @@ The mail list SHALL list every stored message of every mailbox the filter lets t
 - THEN nothing syncs, and the list shows what the phone holds in it
 
 ### Requirement: The drawer opens a mailbox
-Under each account's card, the drawer SHALL list the mailboxes the account's settings sync and no other, the outbox left out: the inbox, the drafts, the sent mail, the archive, every other by name, the junk and the trash last, each under the name it is shown by everywhere. A mailbox SHALL carry how many unread messages the list shows of it, the drafts how many messages, nothing at zero. The account's settings SHALL choose which mailboxes carry one, a box per mailbox synced, each change applied as made; until chosen, the inbox and the drafts alone SHALL. A tap SHALL close the drawer and show the mail list on that mailbox alone, whatever list was on screen, the search and every other filter cleared. It is the filter panel's own choice of mailboxes: its pill takes it off again, and it is kept across restarts. The mailbox shown alone SHALL stand on the grey of what is picked. A mailbox chosen there that no longer syncs SHALL narrow nothing.
+Under each account's card, the drawer SHALL list the mailboxes the account's settings sync and no other, the outbox left out: the inbox, the drafts, the sent mail, the archive, every other by name, the junk and the trash last, each under the name it is shown by everywhere. The account's settings SHALL choose, per mailbox synced, whether it carries no count, that of its unread messages or that of all of them, each change applied as made, nothing shown at zero; until chosen, the inbox SHALL carry its unread, the drafts all of theirs, any other mailbox none. The unread SHALL be those the list shows of it, and stand out from a total. A total SHALL be the phone's own where it lists the mailbox whole, else the one the server's roster last told (JMAP), never under what the phone holds; where a roster tells none (IMAP, Gmail, Graph), what the phone holds. A pass that sends the server a change SHALL read the totals again after it. A tap SHALL close the drawer and show the mail list on that mailbox alone, whatever list was on screen, the search and every other filter cleared. It is the filter panel's own choice of mailboxes: its pill takes it off again, and it is kept across restarts. The mailbox shown alone SHALL stand on the grey of what is picked. A mailbox chosen there that no longer syncs SHALL narrow nothing.
 
 #### Scenario: Drafts from the contacts
 - GIVEN an account syncing its inbox and its drafts, which hold three messages, and the contacts on screen
@@ -78,8 +78,13 @@ Under each account's card, the drawer SHALL list the mailboxes the account's set
 
 #### Scenario: A count for another mailbox
 - GIVEN an account syncing its inbox and a Clients mailbox, one unread message in each
-- WHEN Clients is ticked and the inbox unticked under *Unread counts in the menu*
+- WHEN Clients is set to *Unread* and the inbox to *None* under *Counts in the menu*
 - THEN the drawer's Clients is followed by a 1, the inbox by nothing
+
+#### Scenario: A total past what the phone holds
+- GIVEN a JMAP mailbox of 8700 messages, the phone listing the last month's 200
+- WHEN it is set to *All* under *Counts in the menu*
+- THEN the drawer's row is followed by 8700
 
 #### Scenario: A mailbox that does not sync
 - GIVEN an account whose trash is unticked in its settings

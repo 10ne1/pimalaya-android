@@ -95,17 +95,24 @@ impl<H: Host> Jmap<'_, H> {
         let session = self.session()?;
         let api_url = session.api_url.clone();
 
-        Ok(self
-            .list_mailboxes(&session, &auth, &api_url)?
+        let mailboxes = self.get_mailboxes(&session, &auth, &api_url)?;
+        let totals: BTreeMap<String, u64> = mailboxes
+            .iter()
+            .filter_map(|mailbox| Some((mailbox.id.clone()?, mailbox.total_emails.into())))
+            .collect();
+
+        Ok(roster(mailboxes)
             .into_iter()
             .map(|(id, path, role)| {
                 let label = path_label(&path);
+                let total = totals.get(&id).copied();
                 (
                     id,
                     Mailbox {
                         name: path,
                         label,
                         role,
+                        total,
                     },
                 )
             })
@@ -370,11 +377,21 @@ impl<H: Host> Jmap<'_, H> {
         auth: &SecretString,
         api_url: &Url,
     ) -> Result<Vec<(String, String, String)>, BridgeError> {
+        Ok(roster(self.get_mailboxes(session, auth, api_url)?))
+    }
+
+    /// The account's mailboxes, as `Mailbox/get` answers them.
+    fn get_mailboxes(
+        &mut self,
+        session: &JmapSession,
+        auth: &SecretString,
+        api_url: &Url,
+    ) -> Result<Vec<JmapMailbox>, BridgeError> {
         let opts = JmapMailboxGetOptions::default();
         let coroutine = jmap_mailbox_get(IO, session, auth, opts);
         let out = self.run(api_url, coroutine)?;
         parsed(&out.unparsed, "Mailbox/get")?;
-        Ok(roster(out.mailboxes))
+        Ok(out.mailboxes)
     }
 
     /// Some messages read whole into files of `dir` ([`JmapCalls::sources`]).

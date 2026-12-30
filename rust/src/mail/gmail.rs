@@ -716,6 +716,7 @@ impl<H: Host> Gmail<'_, H> {
                     label: label.name.clone(),
                     name: label.name,
                     role: role.into(),
+                    total: None,
                 };
                 (label.id, mailbox)
             })

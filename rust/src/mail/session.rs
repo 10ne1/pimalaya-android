@@ -1247,6 +1247,7 @@ mod tests {
                         label: name.to_string(),
                         name: name.to_string(),
                         role: String::new(),
+                        total: None,
                     },
                 )
             })
