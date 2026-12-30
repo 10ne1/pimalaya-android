@@ -213,6 +213,12 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <!-- The upload of a draft saved or a message sent (MailUpload). -->
+        <service
+            android:name=".UploadJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- The files the app opens, read by the app showing them through
              a granted URI (OpenedFiles). -->
         <provider

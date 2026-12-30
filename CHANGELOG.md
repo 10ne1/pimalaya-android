@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added drafts: saved from the composer into the account's drafts mailbox, opened from it to go on writing.
 
   Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail.
+- Added sending messages and saved drafts out by themselves, as soon as they are written, on mobile data too.
 - Added keeping the message being written on the phone, moved to the drafts after a crash.
 - Added two-way sync with the phone's own contacts and calendars.
 - Added a guard holding back a mass deletion made on the phone.

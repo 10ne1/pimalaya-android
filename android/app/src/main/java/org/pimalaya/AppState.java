@@ -16,6 +16,12 @@ final class AppState {
     /** Called on the run's thread when it ends; the app's, while it lives. */
     volatile Runnable onBackgroundEnd;
 
+    /** Whether what was just written is being uploaded ({@link UploadJob}). */
+    volatile boolean uploading;
+
+    /** Called on the upload's thread when it ends; the app's, while it lives. */
+    volatile Runnable onUploadEnd;
+
     /** When a pass last brought a Contacts-app edit in, for a reload. */
     volatile long contactsIngested;
 

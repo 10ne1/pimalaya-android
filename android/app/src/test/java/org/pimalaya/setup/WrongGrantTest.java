@@ -212,6 +212,11 @@ public class WrongGrantTest {
         }
 
         @Override
+        public boolean uploading() {
+            return false;
+        }
+
+        @Override
         public void bodiesChanged() {}
 
         @Override

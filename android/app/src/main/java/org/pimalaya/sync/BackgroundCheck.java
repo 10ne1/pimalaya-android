@@ -299,7 +299,7 @@ public final class BackgroundCheck {
      *
      * <p>The first sync of a domain is the app's, never a background run's.
      */
-    private static SyncScope scope(Context context, PimDomain domain, Set<String> due) {
+    static SyncScope scope(Context context, PimDomain domain, Set<String> due) {
         List<String> owing = FirstSync.owing(context, domain);
         // NOTE: a mailbox the mail filter unticks neither shows nor syncs.
         MergedFilter mail = domain == PimDomain.MAIL ? MergedFilter.of(context, domain) : null;

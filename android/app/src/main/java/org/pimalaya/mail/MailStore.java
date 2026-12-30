@@ -224,7 +224,7 @@ public final class MailStore {
     }
 
     /** An account's sent collection (RFC 6154 {@code \Sent}), or null. */
-    String sentOf(String accountEmail) {
+    public String sentOf(String accountEmail) {
         return holding(accountEmail, "sent");
     }
 

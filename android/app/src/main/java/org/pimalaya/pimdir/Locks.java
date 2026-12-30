@@ -2,6 +2,7 @@ package org.pimalaya.pimdir;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /** The locks of one store ({@link PimdirDb#locks()}), the registry. */
@@ -54,6 +55,16 @@ public final class Locks {
     /** Takes the sync lock if nobody holds it. */
     public boolean takeSync() {
         return sync.tryAcquire();
+    }
+
+    /** Takes the sync lock once it is free, waiting {@code millis} at most. */
+    public boolean takeSync(long millis) {
+        try {
+            return sync.tryAcquire(millis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /** Gives the sync lock back, then tells {@link #onRelease}'s listener. */

@@ -752,7 +752,7 @@ The Rust bridge SHALL log to logcat under the app's tag, warnings and above only
 - THEN logcat names the status, the reason and the wait
 
 ### Requirement: Mail syncs on Wi-Fi, and on mobile data once turned on
-A mail pass SHALL list nothing, and no step, fill step or body download SHALL run, on a metered network, unless "Sync mail on mobile data" is turned on in the app's Settings page, off by default; the outbox SHALL go out there either way. Turned on, passes, steps and the bodies behind them SHALL run on any network, background runs and their notifications included, while the older mail's fill SHALL still list on an unmetered one only. While mail may not sync, the sync dock SHALL say what it waits for (*Waiting for Wi-Fi*, or *Waiting for a network* once turned on), and what was asked SHALL run once such a network is back, or the setting is turned on, while the app is open. A background run on a metered network SHALL send the outbox and, the setting off, list nothing. Opening one message SHALL fetch it on any network.
+A mail pass SHALL list nothing, and no step, fill step or body download SHALL run, on a metered network, unless "Sync mail on mobile data" is turned on in the app's Settings page, off by default; the outbox, and the drafts and sent copies staged in the mailboxes the pass takes, SHALL go out there either way, those mailboxes alone being synced for it. Turned on, passes, steps and the bodies behind them SHALL run on any network, background runs and their notifications included, while the older mail's fill SHALL still list on an unmetered one only. While mail may not sync, the sync dock SHALL say what it waits for (*Waiting for Wi-Fi*, or *Waiting for a network* once turned on), and what was asked SHALL run once such a network is back, or the setting is turned on, while the app is open. A background run on a metered network SHALL send them too and, the setting off, list nothing else. Opening one message SHALL fetch it on any network.
 
 #### Scenario: A first sync on mobile data
 - GIVEN an account just connected, on mobile data
@@ -1234,7 +1234,7 @@ The composer's bar SHALL offer to save the message to the drafts, staying on it,
 
 A saved draft SHALL be a message of the account's drafts mailbox, composed as a sent one is but for naming no recipient when there is none yet, marked `\Seen` and `\Draft`: listed at once, with no network too. Saving again SHALL stage a new message, under a `Message-ID` of its own, then the removal of the version it was opened from; a version gone since is removed nowhere, so one changed in another client stays beside it. Sending SHALL remove the draft once the message is queued.
 
-The next sync SHALL file a draft on its server, by `APPEND` on IMAP and `Email/import` with `$draft` and `$seen` on JMAP, and SHALL file the drafts before it removes any, so a push cut short leaves both versions rather than none. A replaced version SHALL be deleted for good, not taken out of the drafts mailbox alone, whatever views of the account list it (JMAP's all mail, a tag's mailbox), unless it was sent or filed elsewhere meanwhile. An import answered `alreadyExists` SHALL count as filed. On Graph and Gmail a draft stays on the phone, and saving says so.
+The next sync, or the upload before it (What was written goes out by itself), SHALL file a draft on its server, by `APPEND` on IMAP and `Email/import` with `$draft` and `$seen` on JMAP, and SHALL file the drafts before it removes any, so a push cut short leaves both versions rather than none. A replaced version SHALL be deleted for good, not taken out of the drafts mailbox alone, whatever views of the account list it (JMAP's all mail, a tag's mailbox), unless it was sent or filed elsewhere meanwhile. An import answered `alreadyExists` SHALL count as filed. On Graph and Gmail a draft stays on the phone, and saving says so.
 
 #### Scenario: Leaving a message half written
 - GIVEN a message with a recipient and a subject
@@ -1245,6 +1245,26 @@ The next sync SHALL file a draft on its server, by `APPEND` on IMAP and `Email/i
 - GIVEN a draft opened on the phone, then saved by another client
 - WHEN it is saved on the phone and synced
 - THEN Drafts holds both versions
+
+### Requirement: What was written goes out by itself
+A message sent, and a draft saved or deleted in the composer, SHALL go out at once, asking no sync of the reader: the message once it is queued, or queued to be sent again, the draft once the composer or the app is left and not at each save, every version being one more message its server takes, then removes. This SHALL run on any network, "Sync mail on mobile data" on or not, SHALL wait for one where there is none, a restart of the phone included, and SHALL run with the app on screen or gone. Coming back to the app SHALL ask for it again, Android dropping it when the app is stopped by force and trying a failed one again minutes late.
+
+An upload SHALL drain the outbox and sync only the mailboxes holding something staged that their server takes: the drafts where they are filed (IMAP and JMAP), and the sent mail where the copy is the app's to file. It SHALL take them ticked in the filter or not, an outbox unticked still waiting, and SHALL leave alone an account that is off or owes its first sync. It SHALL show no dock and no dialog, the list alone being read again; a pull asked meanwhile SHALL run once it ends. It SHALL NOT run beside another sync but after it, and one that failed SHALL be tried again, the app open or not, each wait longer than the last, unless the server refused the sign-in.
+
+#### Scenario: A draft continued on the computer
+- GIVEN a phone on mobile data, mail not turned on there, the drafts unticked in the filter
+- WHEN a message is saved to the drafts and the composer left
+- THEN the server lists the draft seconds later, and no other mailbox was asked for
+
+#### Scenario: Written with no network
+- GIVEN a draft saved and a message sent with no network, the app then left
+- WHEN the network is back
+- THEN both reach the server without the app being opened
+
+#### Scenario: Saved while still writing
+- GIVEN a message saved twice with the composer open
+- WHEN the composer is left
+- THEN the server is handed the last version alone
 
 ### Requirement: A draft opens in the composer
 A tap on a draft SHALL open it in the composer, whichever client wrote it and whichever mailbox lists it, a message it answers marked answered once it is sent. The composer holds text, or Markdown whose HTML part is the one it writes; a draft carrying anything else (an attachment, other HTML, another sender) SHALL open in the reader, saying it can only be read, so saving it again never drops a part unsaid. Display names of recipients are not kept.

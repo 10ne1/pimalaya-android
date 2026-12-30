@@ -22,6 +22,7 @@ import org.pimalaya.phone.PhoneQueue;
 import org.pimalaya.pimdir.PimdirBlobs;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.sync.BackgroundCheck;
+import org.pimalaya.sync.MailUpload;
 
 /**
  * The process: the one holder of what every screen, service and job shares.
@@ -29,7 +30,11 @@ import org.pimalaya.sync.BackgroundCheck;
  * <p>Nothing runs at creation; each part opens when first asked for.
  */
 public final class App extends Application
-        implements PhoneQueue.Owner, BackgroundCheck.Owner, MergedFilter.Owner, MailState.Owner {
+        implements PhoneQueue.Owner,
+                BackgroundCheck.Owner,
+                MailUpload.Owner,
+                MergedFilter.Owner,
+                MailState.Owner {
     /** The stamps the activity, the background check and the adapters share. */
     final AppState state = new AppState();
 
@@ -148,6 +153,11 @@ public final class App extends Application
     @Override
     public Class<? extends JobService> backgroundJob() {
         return BackgroundJob.class;
+    }
+
+    @Override
+    public Class<? extends JobService> uploadJob() {
+        return UploadJob.class;
     }
 
     @Override
