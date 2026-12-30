@@ -71,6 +71,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 - Fixed a rotation closing the composer when nothing was typed in it yet.
 - Fixed *Load more* staying enabled, and doing nothing, after Wi-Fi or the network was lost.
+- Fixed an SMTP server typed during setup staying on the page, and with the account, after Mail was switched to JMAP.
 - Fixed the browser sign-in at Fastmail over IMAP, CalDAV and CardDAV, refused with `invalid_target`: a grant now names every server it signs in to, and calendars and contacts connect to the host Fastmail publishes.
 - Fixed a message moved or deleted into a mailbox the server renamed or deleted meanwhile being lost: the phone keeps that mailbox until the message has left it.
 - Fixed a contact edited or deleted on the phone taking with it an edit made elsewhere during the same sync.

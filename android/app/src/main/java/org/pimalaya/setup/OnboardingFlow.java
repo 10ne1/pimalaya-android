@@ -1886,14 +1886,14 @@ public final class OnboardingFlow {
 
     /**
      * Mail's option changed: sending starts again from what that option
-     * offers, unless its card was set by hand.
+     * offers, unless its card was set by hand and has a server to name.
      */
     private void replanSending() {
         DomainSetup mail = setups.get(PimDomain.MAIL);
         mail.submitSelected = SetupPlan.firstOffered(mail.selected, mail.submitOptions);
         for (int index = 0; index < cards.size(); index++) {
             Card card = cards.get(index);
-            if (card.sending && !(card.form && card.edited)) {
+            if (card.sending && (sendsOverSession(mail) || !(card.form && card.edited))) {
                 cards.set(index, sendingCard(mail));
             }
         }
