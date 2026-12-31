@@ -571,14 +571,18 @@ public final class MessageCompose {
         MailStore.StoredMessage draft = drafts.held(opened);
         if (draft == null) {
             leave();
-        } else {
-            messageView.stageDelete(
-                    List.of(draft),
-                    () -> {
+            return;
+        }
+        busy(true);
+        messageView.stageDelete(
+                List.of(draft),
+                deleted -> {
+                    busy(false);
+                    if (deleted) {
                         owing = true;
                         leave();
-                    });
-        }
+                    }
+                });
     }
 
     /** Holds the bar's buttons while the message is worked on elsewhere. */

@@ -35,12 +35,14 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.shadows.ShadowToast;
 
 import java.io.File;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 /** A message being written outlives the app, and is saved, sent or discarded. */
@@ -550,5 +552,132 @@ public class UnsentMessageTest {
         assertFalse(file.exists());
         assertEquals(1, listed("Drafts").size());
         assertEquals("Lunch", listed("Drafts").get(0).subject);
+    }
+
+    /** Discarding holds Save, Send and Close while the delete waits on io. */
+    @Test
+    public void discardingADraftHoldsSaveSendAndCloseUntilTheDeleteEnds() throws Exception {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        host.io.execute(
+                () -> {
+                    entered.countDown();
+                    try {
+                        release.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                });
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+
+        try {
+            host.findViewById(R.id.bar_discard).performClick();
+            press(DialogInterface.BUTTON_POSITIVE);
+
+            assertFalse("Save disabled while deleting", host.findViewById(R.id.bar_draft).isEnabled());
+            assertFalse("Send disabled while deleting", host.findViewById(R.id.bar_send).isEnabled());
+            assertFalse(
+                    "Discard disabled while deleting",
+                    host.findViewById(R.id.bar_discard).isEnabled());
+
+            subject(host, "Dinner");
+            host.compose.saveDraft();
+            host.compose.send();
+            host.compose.close();
+            host.interactive.submit(() -> {}).get(5, TimeUnit.SECONDS);
+            shadowOf(Looper.getMainLooper()).idle();
+
+            assertEquals("still on composer while deleting", Panels.COMPOSE, host.screen);
+            assertTrue("still writing while deleting", host.compose.isWriting());
+        } finally {
+            release.countDown();
+        }
+        settled(host);
+
+        assertEquals("left composer once delete ended", Panels.MAIL, host.screen);
+        assertEquals("draft gone from Drafts", List.of(), listed("Drafts"));
+        assertEquals("draft moved to Trash once", 1, listed("Trash").size());
+        assertEquals("Lunch", listed("Trash").get(0).subject);
+        assertEquals("nothing queued", 0, store().outbox().outgoing(JANE).size());
+    }
+
+    /** A failing delete reports the error and leaves the composer answering. */
+    @Test
+    public void aFailingDraftDeleteShowsTheErrorAndLeavesTheComposerUsable() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+
+        String trash = store().collectionOf(JANE, "Trash");
+        App.of(context)
+                .pimdir()
+                .getWritableDatabase()
+                .execSQL("DELETE FROM collections WHERE id = ?", new Object[] {trash});
+
+        ShadowDialog.reset();
+        host.findViewById(R.id.bar_discard).performClick();
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+
+        AlertDialog error = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull("error dialog shown", error);
+        assertTrue("error dialog showing", error.isShowing());
+        error.dismiss();
+
+        assertEquals("still on composer", Panels.COMPOSE, host.screen);
+        assertTrue("still writing", host.compose.isWriting());
+        assertTrue("Save re-enabled", host.findViewById(R.id.bar_draft).isEnabled());
+        assertTrue("Send re-enabled", host.findViewById(R.id.bar_send).isEnabled());
+
+        subject(host, "After failure");
+        host.compose.saveDraft();
+        settled(host);
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("After failure", listed("Drafts").get(0).subject);
+    }
+
+    /** Refusing a delete for lack of a trash leaves the composer answering. */
+    @Test
+    public void aDraftDeleteWithNoTrashShowsTheNoticeAndLeavesTheComposerUsable() {
+        new SecureStore(context)
+                .connect(
+                        JANE,
+                        PimDomain.MAIL,
+                        "jmap://127.0.0.1:1",
+                        "smtps://smtp.example.org:465",
+                        AccountCredential.password(JANE, "secret"));
+        mailboxes(
+                new Mailbox("INBOX", "inbox"),
+                new Mailbox("Drafts", "drafts"),
+                new Mailbox("Sent", "sent"));
+
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+
+        host.findViewById(R.id.bar_discard).performClick();
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+
+        assertEquals(
+                host.getString(R.string.message_delete_no_trash),
+                ShadowToast.getTextOfLatestToast());
+        assertEquals("still on composer", Panels.COMPOSE, host.screen);
+        assertTrue("still writing", host.compose.isWriting());
+        assertTrue("Save re-enabled", host.findViewById(R.id.bar_draft).isEnabled());
+        assertTrue("Send re-enabled", host.findViewById(R.id.bar_send).isEnabled());
+
+        subject(host, "Saved without trash");
+        host.compose.saveDraft();
+        settled(host);
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("Saved without trash", listed("Drafts").get(0).subject);
     }
 }
