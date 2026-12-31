@@ -167,9 +167,17 @@ public class MailMoveTest {
             if (offline) {
                 throw new PimalayaException("No route to host");
             }
+            if (filing != null) {
+                Runnable once = filing;
+                filing = null;
+                once.run();
+            }
             String text = new String(source, StandardCharsets.UTF_8);
             calls.add("draft " + mailbox + " " + text.replaceAll("(?s).*Subject: (.*?)\r.*", "$1"));
         }
+
+        /** Run once while a draft is being filed, null for nothing. */
+        Runnable filing;
 
         /** Whether filing a draft meets no network. */
         boolean offline;
@@ -1304,6 +1312,13 @@ public class MailMoveTest {
                 .save(message);
     }
 
+    private void removeDraft(MessageCompose.Prefill message) {
+        new MailDrafts(
+                        context,
+                        new MailParts(pimdir, Clients.real(), store, null, null, null))
+                .remove(message);
+    }
+
     private Server serverOf(String url) {
         return new Server(MailWire.session(new Account(url, "", "t", null)));
     }
@@ -1690,5 +1705,221 @@ public class MailMoveTest {
         stager().stageDelete(store.message(inbox, "42"));
         sync(server, inbox);
         assertEquals(List.of("relocate INBOX 42 Trash"), server.calls);
+    }
+
+    @Test
+    public void aDraftSavedAgainDuringItsUploadIsDestroyedOnTheNextSync() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        JSONObject arrival = arrival("8", lunch);
+        server.filing =
+                () -> {
+                    try {
+                        saved("Dinner", lunch.draftId);
+                    } catch (Exception error) {
+                        throw new AssertionError(error);
+                    }
+                };
+        sync(server, drafts);
+        assertEquals(List.of("Dinner"), draftSubjects());
+        assertTrue(new PimdirStorage(pimdir).pending(drafts));
+
+        server.pages.put("Drafts", arrival);
+        sync(server, drafts);
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        sync(server, drafts);
+        assertEquals(
+                List.of("draft Drafts Lunch", "draft Drafts Dinner", "destroy Drafts 8"),
+                server.calls);
+        assertEquals(List.of("Dinner"), draftSubjects());
+    }
+
+    @Test
+    public void anImapDraftSavedAgainDuringItsUploadIsDestroyedOnTheNextSync() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, false);
+        drafts();
+        Server server = serverOf("imaps://imap.example.org:993");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        JSONObject arrival = arrival("8", lunch);
+        server.filing =
+                () -> {
+                    try {
+                        saved("Dinner", lunch.draftId);
+                    } catch (Exception error) {
+                        throw new AssertionError(error);
+                    }
+                };
+        sync(server, drafts);
+        assertEquals(List.of("Dinner"), draftSubjects());
+        assertTrue(new PimdirStorage(pimdir).pending(drafts));
+
+        server.pages.put("Drafts", arrival);
+        sync(server, drafts);
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        sync(server, drafts);
+        assertEquals(
+                List.of("draft Drafts Lunch", "draft Drafts Dinner", "destroy Drafts 8"),
+                server.calls);
+        assertEquals(List.of("Dinner"), draftSubjects());
+    }
+
+    @Test
+    public void aDraftSentDuringItsUploadIsDestroyedOnTheNextSync() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        JSONObject arrival = arrival("8", lunch);
+        server.filing = () -> removeDraft(lunch);
+        sync(server, drafts);
+        assertEquals(List.of(), draftSubjects());
+        assertTrue(new PimdirStorage(pimdir).pending(drafts));
+
+        server.pages.put("Drafts", arrival);
+        sync(server, drafts);
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts Lunch", "destroy Drafts 8"), server.calls);
+        assertEquals(List.of(), draftSubjects());
+    }
+
+    @Test
+    public void aDraftDiscardedDuringItsUploadMovesToTrashOnTheNextSync() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        JSONObject arrival = arrival("8", lunch);
+        server.filing =
+                () -> {
+                    try {
+                        stager().stageDelete(store.message(drafts, lunch.draftId));
+                    } catch (Exception error) {
+                        throw new AssertionError(error);
+                    }
+                };
+        sync(server, drafts);
+        assertEquals(List.of(), draftSubjects());
+        assertNotNull(store.message(trash, lunch.draftId));
+        assertTrue(new PimdirStorage(pimdir).pending(drafts));
+
+        server.pages.put("Drafts", arrival);
+        sync(server, drafts);
+        server.pages.put("Drafts", delta(new JSONArray(), "h3", "8"));
+        JSONObject trashed = new JSONObject(arrival.toString());
+        trashed.getJSONArray("items")
+                .getJSONObject(0)
+                .put(
+                        "flags",
+                        new JSONArray()
+                                .put(Flags.Marker.SEEN.wire())
+                                .put(Flags.Marker.DRAFT.wire()));
+        server.pages.put("Trash", trashed);
+        sync(server, drafts);
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts Lunch", "relocate Drafts 8 Trash"), server.calls);
+        assertEquals(List.of(), draftSubjects());
+        assertEquals("Lunch", store.message(trash, lunch.draftId).subject);
+    }
+
+    @Test
+    public void aDraftSavedAfterItsUploadReturnsBeforeTheOutcomeWritesIsDestroyed()
+            throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        MessageCompose.Prefill brunch = saved("Brunch", null);
+        Map<String, MessageCompose.Prefill> bySubject = Map.of("Lunch", lunch, "Brunch", brunch);
+        Map<String, JSONObject> arrivals =
+                Map.of("Lunch", arrival("8", lunch), "Brunch", arrival("9", brunch));
+        Map<String, String> handles = Map.of("Lunch", "8", "Brunch", "9");
+        String[] replaced = new String[1];
+        Runnable onSecond =
+                () -> {
+                    String first = server.calls.get(0).substring("draft Drafts ".length());
+                    replaced[0] = first;
+                    try {
+                        saved("Dinner", bySubject.get(first).draftId);
+                    } catch (Exception error) {
+                        throw new AssertionError(error);
+                    }
+                };
+        server.filing = () -> server.filing = onSecond;
+        sync(server, drafts);
+        assertNotNull(replaced[0]);
+        String kept = "Lunch".equals(replaced[0]) ? "Brunch" : "Lunch";
+        assertEquals(Set.of("Dinner", kept), Set.copyOf(draftSubjects()));
+
+        server.pages.put("Drafts", arrivals.get(replaced[0]));
+        sync(server, drafts);
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        sync(server, drafts);
+        assertTrue(server.calls.contains("destroy Drafts " + handles.get(replaced[0])));
+        assertEquals(Set.of("Dinner", kept), Set.copyOf(draftSubjects()));
+    }
+
+    @Test
+    public void aDraftWhoseUploadFailsOnceIsFiledOnTheNextTry() throws Exception {
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        saved("Lunch", null);
+        server.offline = true;
+        try {
+            sync(server, drafts);
+            throw new AssertionError("expected failure");
+        } catch (PimalayaException expected) {
+            assertEquals("No route to host", expected.getMessage());
+        }
+        assertEquals(List.of(), server.calls);
+
+        server.offline = false;
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts Lunch"), server.calls);
+        assertEquals(List.of("Lunch"), draftSubjects());
+    }
+
+    @Test
+    public void aDraftLandedDuringItsUploadStaysLive() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        Server other = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        JSONObject arrival = arrival("8", lunch);
+        arrival.getJSONArray("items")
+                .getJSONObject(0)
+                .put(
+                        "flags",
+                        new JSONArray()
+                                .put(Flags.Marker.SEEN.wire())
+                                .put(Flags.Marker.DRAFT.wire()));
+        other.pages.put("Drafts", arrival);
+        server.filing =
+                () -> {
+                    try {
+                        sync(other, drafts);
+                    } catch (Exception error) {
+                        throw new AssertionError(error);
+                    }
+                };
+        sync(server, drafts);
+        assertEquals(List.of("Lunch"), draftSubjects());
+
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts Lunch"), server.calls);
+        assertEquals(List.of(), other.calls);
+        assertEquals(List.of("Lunch"), draftSubjects());
     }
 }
