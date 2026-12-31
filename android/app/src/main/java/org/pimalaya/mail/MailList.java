@@ -587,7 +587,7 @@ public final class MailList implements SelectionBar.Owner {
      *
      * <p>Each account takes one step while it has more ({@link MailWindow#more}),
      * over the one mailbox the view shows when it shows one of several; junk
-     * or trash only when shown alone ({@link #moreAlone}). Whole mailboxes
+     * or trash only when shown alone ({@link MailStore#moreAlone}). Whole mailboxes
      * take no part.
      */
     private Footer footerOf(
@@ -633,7 +633,9 @@ public final class MailList implements SelectionBar.Owner {
         for (Map.Entry<String, List<MailStore.Edge>> account : quiet.entrySet()) {
             String email = account.getKey();
             MailStore.Edge alone = account.getValue().get(0);
-            if (!showing.contains(email) && account.getValue().size() == 1 && moreAlone(alone)) {
+            if (!showing.contains(email)
+                    && account.getValue().size() == 1
+                    && store.moreAlone(alone)) {
                 steps.add(new Step(email, alone.collection));
             }
         }
@@ -654,20 +656,6 @@ public final class MailList implements SelectionBar.Owner {
             return null;
         }
         return new Footer(steps, false);
-    }
-
-    /**
-     * Whether junk or trash shown alone has more to load.
-     *
-     * <p>On Gmail while its own frontier is not all mail; elsewhere until it is
-     * listed down to its account's bound.
-     */
-    private boolean moreAlone(MailStore.Edge edge) {
-        String accountId = store.accountIdOf(edge.accountEmail);
-        if (MailPolicy.keepsAllMail(host, accountId)) {
-            return MailWindow.moreAlone(host, accountId, edge.collection);
-        }
-        return !edge.listed || edge.limit != null;
     }
 
     /**
