@@ -23,6 +23,8 @@ import org.pimalaya.ui.PillField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 /**
@@ -44,6 +46,38 @@ public final class MessageCompose {
 
     /** How often what is typed is kept, when it changed. */
     private static final long KEEP_MILLIS = 3_000;
+
+    /** Saves drafts one at a time across screens so rotation never cuts one. */
+    private static final ExecutorService SAVES =
+            Executors.newSingleThreadExecutor(
+                    task -> {
+                        Thread thread = new Thread(task, "pimalaya-draft-save");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+
+    /** Guards {@link #saving} across the save thread and rotating screens. */
+    private static final Object SAVE_LOCK = new Object();
+
+    /** The draft save currently in flight, or null. */
+    private static InFlight saving;
+
+    /** One draft save shared with a screen replacing the one that began it. */
+    private static final class InFlight {
+        final Prefill message;
+        final boolean uploads;
+        MessageCompose screen;
+        Runnable then;
+        boolean done;
+        Exception failure;
+
+        InFlight(MessageCompose screen, Prefill message, boolean uploads, Runnable then) {
+            this.screen = screen;
+            this.message = message;
+            this.uploads = uploads;
+            this.then = then;
+        }
+    }
 
     private final Host host;
 
@@ -265,10 +299,61 @@ public final class MessageCompose {
             choose(untyped);
             return;
         }
+        InFlight active;
+        synchronized (SAVE_LOCK) {
+            active = saving;
+        }
         Prefill unsent = kept.read();
         if (unsent != null) {
             resume(unsent);
+            attachSave(active);
         }
+    }
+
+    /** Follows a draft save started on the previous screen until it ends. */
+    private void attachSave(InFlight active) {
+        if (active == null) {
+            return;
+        }
+        boolean done;
+        synchronized (SAVE_LOCK) {
+            done = active.done;
+            if (!done) {
+                active.screen = this;
+                active.then = this::keep;
+            }
+        }
+        if (done) {
+            finishSave(active, this::keep);
+        } else {
+            busy(true);
+        }
+    }
+
+    /** Applies the outcome of {@code save} on this screen and runs {@code then}. */
+    private void finishSave(InFlight save, Runnable then) {
+        if (!writing || opened == null) {
+            return;
+        }
+        busy(false);
+        if (save.failure != null) {
+            Log.w("pimalaya", "draft not saved", save.failure);
+            host.showError(save.failure, R.string.compose_draft_failed);
+            keptContent = null;
+            keep();
+            return;
+        }
+        opened = save.message;
+        loaded = save.message.body;
+        keptContent = "";
+        owing = true;
+        host.toast(
+                host.getString(
+                        save.uploads
+                                ? R.string.compose_draft_saved
+                                : R.string.compose_draft_saved_here));
+        mailList.reload();
+        then.run();
     }
 
     private void resume(Prefill unsent) {
@@ -518,31 +603,31 @@ public final class MessageCompose {
         boolean uploads = account.server(PimDomain.MAIL).info().filesDrafts();
         keep();
         busy(true);
-        host.background(
-                host.interactive,
+        InFlight current = new InFlight(this, message, uploads, then);
+        synchronized (SAVE_LOCK) {
+            saving = current;
+        }
+        SAVES.execute(
                 () -> {
-                    drafts.save(message);
-                    kept.keep(KeptMessage.content(message), failure -> {});
-                    return null;
-                },
-                saved -> {
-                    busy(false);
-                    opened = message;
-                    loaded = message.body;
-                    keptContent = "";
-                    owing = true;
-                    host.toast(
-                            host.getString(
-                                    uploads
-                                            ? R.string.compose_draft_saved
-                                            : R.string.compose_draft_saved_here));
-                    mailList.reload();
-                    then.run();
-                },
-                error -> {
-                    Log.w("pimalaya", "draft not saved", error);
-                    busy(false);
-                    host.showError(error, R.string.compose_draft_failed);
+                    Exception failure = null;
+                    try {
+                        drafts.save(message);
+                        kept.keep(KeptMessage.content(message), error -> {});
+                    } catch (Exception error) {
+                        failure = error;
+                    }
+                    MessageCompose target;
+                    Runnable next;
+                    synchronized (SAVE_LOCK) {
+                        if (saving == current) {
+                            saving = null;
+                        }
+                        current.done = true;
+                        current.failure = failure;
+                        target = current.screen;
+                        next = current.then;
+                    }
+                    target.host.postAlive(() -> target.finishSave(current, next));
                 });
     }
 
