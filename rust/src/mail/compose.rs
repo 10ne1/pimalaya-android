@@ -204,7 +204,7 @@ pub fn envelope(raw: &[u8]) -> Result<Composed, BridgeError> {
         root.header::<CC>(),
         root.header::<BCC>(),
     ] {
-        recipients.extend(envelope_addresses(header));
+        recipients.extend(envelope_addresses(header)?);
     }
     if recipients.is_empty() {
         return Err("The message has no recipient".into());
@@ -233,17 +233,32 @@ pub fn subject(raw: &[u8]) -> Option<String> {
     header_block(raw).root.header::<SUBJECT>()
 }
 
-/// The bare addresses of one address header, for the envelope.
-fn envelope_addresses(header: Option<MimeAddressList>) -> Vec<String> {
+/// The bare addresses of one address header, for the envelope; refuses any
+/// mailbox whose address could not be parsed so no recipient is dropped in
+/// silence.
+fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, BridgeError> {
     let Some(header) = header else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
 
-    header
-        .mailboxes()
-        .filter_map(|mailbox| mailbox.address.clone())
-        .filter(|address| !address.is_empty())
-        .collect()
+    let mut out = Vec::new();
+    for mailbox in header.mailboxes() {
+        match mailbox
+            .address
+            .as_deref()
+            .filter(|address| !address.is_empty())
+        {
+            Some(address) => out.push(address.to_string()),
+            None => {
+                let bad = mailbox.name.as_deref().unwrap_or_default().trim();
+                return Err(match bad.is_empty() {
+                    true => BridgeError::from("A recipient is not an email address"),
+                    false => BridgeError::from(format!("`{bad}` is not an email address")),
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The message with its `Bcc` header and that header's folded
@@ -737,5 +752,55 @@ mod tests {
         for line in message.lines() {
             assert!(line.len() <= MAX_LINE, "line too long: {line}");
         }
+    }
+
+    #[test]
+    fn an_unparsed_recipient_refuses_the_envelope_and_names_it() {
+        let mut to_bad = draft();
+        to_bad.to = "ann@example.com, jösé@example.com".into();
+        let err = envelope(text(&to_bad).as_bytes()).err().unwrap();
+        assert!(err.message.contains("jösé@example.com"), "{}", err.message);
+        assert!(
+            err.message.contains("is not an email address"),
+            "{}",
+            err.message
+        );
+
+        let mut cc_bad = draft();
+        cc_bad.cc = "jösé@example.com".into();
+        let err = envelope(text(&cc_bad).as_bytes()).err().unwrap();
+        assert!(err.message.contains("jösé@example.com"), "{}", err.message);
+
+        let mut bcc_bad = draft();
+        bcc_bad.bcc = "\"Doe".into();
+        let err = envelope(text(&bcc_bad).as_bytes()).err().unwrap();
+        assert!(err.message.contains("Doe"), "{}", err.message);
+
+        let mut alone = draft();
+        alone.to = "jösé@example.com".into();
+        let err = envelope(text(&alone).as_bytes()).err().unwrap();
+        assert!(err.message.contains("jösé@example.com"), "{}", err.message);
+
+        to_bad.unfinished = true;
+        assert!(compose(&to_bad).is_ok(), "a draft may still be saved");
+    }
+
+    #[test]
+    fn envelope_keeps_groups_display_names_and_empty_error() {
+        let group =
+            b"From: Ada <ada@example.org>\r\nTo: team: a@example.com, b@example.com;\r\n\r\nHi\r\n";
+        let composed = envelope(group).unwrap();
+        assert_eq!(composed.recipients, vec!["a@example.com", "b@example.com"]);
+
+        let named = b"From: Ada <ada@example.org>\r\nTo: Bob <bob@example.com>, \"Doe, Jane\" <jane@example.com>\r\n\r\nHi\r\n";
+        let composed = envelope(named).unwrap();
+        assert_eq!(
+            composed.recipients,
+            vec!["bob@example.com", "jane@example.com"]
+        );
+
+        let empty = b"From: ada@example.org\r\n\r\nHi\r\n";
+        let err = envelope(empty).err().unwrap();
+        assert_eq!(err.message, "The message has no recipient");
     }
 }
