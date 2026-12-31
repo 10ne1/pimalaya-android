@@ -6,10 +6,16 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.TimeUnit;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -21,14 +27,29 @@ import org.pimalaya.account.PimDomain;
 import org.pimalaya.account.SecureStore;
 import org.pimalaya.account.SyncScope;
 import org.pimalaya.calendar.EventStore;
+import org.pimalaya.client.Account;
+import org.pimalaya.client.AccountClient;
+import org.pimalaya.client.CalendarClient;
 import org.pimalaya.client.Clients;
+import org.pimalaya.client.ContactClient;
+import org.pimalaya.client.Flags;
+import org.pimalaya.client.MailClient;
+import org.pimalaya.client.MailPage;
+import org.pimalaya.client.MailRequest;
+import org.pimalaya.client.MailSession;
+import org.pimalaya.client.MailWire;
 import org.pimalaya.client.Mailbox;
+import org.pimalaya.client.MessageRef;
+import org.pimalaya.client.OfflineClient;
+import org.pimalaya.client.PimalayaException;
+import org.pimalaya.client.PimdirSql;
 import org.pimalaya.contact.CardStore;
 import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailList;
 import org.pimalaya.mail.MailStager;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.pimdir.PimdirDb;
+import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.setup.WrongGrantTest;
 import org.pimalaya.ui.Host;
 import org.robolectric.Robolectric;
@@ -243,6 +264,227 @@ public class MailUploadTest {
         assertEquals(1, io.tasks);
         sync.uploadEnded();
         assertEquals("once", 1, io.tasks);
+    }
+
+    @Test
+    public void aJmapDraftDiscardedBeforeUploadGoesOutByUploadAndSettles() throws Exception {
+        FakeJmap fake = new FakeJmap();
+        Clients fakeClients =
+                new Clients(
+                        new AccountClient(),
+                        new ContactClient(),
+                        new CalendarClient(),
+                        fake,
+                        new OfflineClient());
+        SyncPasses.Parts fakeParts =
+                new SyncPasses.Parts(
+                        pimdir,
+                        new CardStore(context, pimdir),
+                        store,
+                        mail,
+                        new EventStore(context, pimdir),
+                        fakeClients);
+        SyncPasses fakePasses = new SyncPasses(context, fakeParts, SyncPasses.HEADLESS);
+
+        AccountEntry jane = connect("jmap://api.example.org");
+        mail.replaceMailboxes(
+                JANE,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Drafts", "drafts"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Trash", "trash")));
+        String drafts = mail.draftsOf(JANE);
+        String trash = mail.trashCollectionOf(JANE);
+        cover(drafts);
+        cover(trash);
+
+        MailFixtures.draft(context, pimdir, JANE, "Lunch");
+        MailStore.StoredMessage draft = MailFixtures.merged(mail, 10).get(0);
+        new MailStager(pimdir, fakeClients).stageDelete(draft);
+
+        assertEquals(List.of(trash, drafts), fakePasses.owing(jane, SyncScope.all(context)));
+        assertTrue(MailUpload.owed(context, fakePasses));
+
+        fake.failRelocateOnce = true;
+        assertTrue("cut after import asks for retry", MailUpload.run(context, fakePasses));
+        assertEquals(
+                List.of("draft Drafts Lunch", "relocate Drafts 8 Trash"),
+                fake.calls);
+        assertEquals(List.of(drafts), fakePasses.owing(jane, SyncScope.all(context)));
+
+        assertFalse("retry finishes move without re-importing", MailUpload.run(context, fakePasses));
+        assertEquals(
+                List.of("draft Drafts Lunch", "relocate Drafts 8 Trash", "relocate Drafts 8 Trash"),
+                fake.calls);
+        assertEquals(List.of(), fakePasses.owing(jane, SyncScope.all(context)));
+        assertFalse(MailUpload.owed(context, fakePasses));
+        assertNotNull(mail.message(trash, draft.id));
+        assertEquals(List.of(), mail.all(new MailStore.Query(List.of(drafts), null, null, null, List.of())));
+    }
+
+    @Test
+    public void aRefusedJmapDiscardedDraftDoesNotKeepUploadTrying() throws Exception {
+        FakeJmap fake = new FakeJmap();
+        fake.refuseImport = true;
+        Clients fakeClients =
+                new Clients(
+                        new AccountClient(),
+                        new ContactClient(),
+                        new CalendarClient(),
+                        fake,
+                        new OfflineClient());
+        SyncPasses.Parts fakeParts =
+                new SyncPasses.Parts(
+                        pimdir,
+                        new CardStore(context, pimdir),
+                        store,
+                        mail,
+                        new EventStore(context, pimdir),
+                        fakeClients);
+        SyncPasses fakePasses = new SyncPasses(context, fakeParts, SyncPasses.HEADLESS);
+
+        AccountEntry jane = connect("jmap://api.example.org");
+        mail.replaceMailboxes(
+                JANE,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Drafts", "drafts"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Trash", "trash")));
+        String drafts = mail.draftsOf(JANE);
+        String trash = mail.trashCollectionOf(JANE);
+        cover(drafts);
+        cover(trash);
+
+        MailFixtures.draft(context, pimdir, JANE, "Lunch");
+        MailStore.StoredMessage draft = MailFixtures.merged(mail, 10).get(0);
+        new MailStager(pimdir, fakeClients).stageDelete(draft);
+
+        assertFalse(MailUpload.run(context, fakePasses));
+        assertEquals(List.of(), fakePasses.owing(jane, SyncScope.all(context)));
+        assertFalse(MailUpload.owed(context, fakePasses));
+    }
+
+    @Test
+    public void aGraphDiscardedDraftIsNotOwed() throws Exception {
+        AccountEntry jane = connect("msgraph://" + JANE);
+        mail.replaceMailboxes(
+                JANE,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Drafts", "drafts"),
+                        new Mailbox("Trash", "trash")));
+        MailFixtures.draft(context, pimdir, JANE, "Lunch");
+        MailStore.StoredMessage draft = MailFixtures.merged(mail, 10).get(0);
+        new MailStager(pimdir, Clients.real()).stageDelete(draft);
+        assertEquals(List.of(), owing(jane));
+        assertFalse(MailUpload.owed(context, passes));
+    }
+
+    private void cover(String collection) throws JSONException {
+        JSONObject scope = new JSONObject().put("since", "2026-01-01T00:00:00Z");
+        JSONArray writes =
+                new JSONArray()
+                        .put(
+                                new JSONObject()
+                                        .put("op", "setCheckpoint")
+                                        .put("collection", collection)
+                                        .put("checkpoint", "cp-0"))
+                        .put(
+                                new JSONObject()
+                                        .put("op", "openRound")
+                                        .put("collection", collection)
+                                        .put("scope", scope))
+                        .put(
+                                new JSONObject()
+                                        .put("op", "closeRound")
+                                        .put("collection", collection)
+                                        .put("coverage", scope));
+        assertEquals(
+                "{}",
+                new MailStager(pimdir, Clients.real())
+                        .serve(new JSONObject().put("op", "write").put("writes", writes).toString()));
+    }
+
+    private static final class FakeJmap extends MailClient {
+        final List<String> calls = new ArrayList<>();
+        final Map<String, JSONObject> inDrafts = new HashMap<>();
+        final Map<String, JSONObject> inTrash = new HashMap<>();
+        boolean failRelocateOnce;
+        boolean refuseImport;
+        int checkpoint;
+
+        @Override
+        public MailSession open(Account account) {
+            return MailWire.session(account);
+        }
+
+        @Override
+        public void fileDraft(MailSession session, String mailbox, byte[] source) {
+            if (refuseImport) {
+                throw new PimalayaException("The server refused the message: forbidden", null, true);
+            }
+            String text = new String(source, StandardCharsets.UTF_8);
+            String subject = text.replaceAll("(?s).*Subject: (.*?)\r.*", "$1");
+            String messageId = text.replaceAll("(?s).*Message-ID: <(.*?)>\r.*", "$1");
+            calls.add("draft " + mailbox + " " + subject);
+            try {
+                org.pimalaya.client.Derived derived =
+                        PimdirSql.derive(PimdirSummary.MAIL, source);
+                JSONObject item =
+                        new JSONObject()
+                                .put("handle", "8")
+                                .put("linkId", messageId)
+                                .put(
+                                        "flags",
+                                        new JSONArray()
+                                                .put(Flags.Marker.SEEN.wire())
+                                                .put(Flags.Marker.DRAFT.wire()))
+                                .put("summary", derived.summary())
+                                .put("sortKey", derived.sortKey());
+                inDrafts.put("8", item);
+            } catch (JSONException failure) {
+                throw new AssertionError(failure);
+            }
+        }
+
+        @Override
+        public String relocate(MailSession session, MessageRef message, String target) {
+            calls.add("relocate " + message.mailbox() + " " + message.id() + " " + target);
+            if (failRelocateOnce) {
+                failRelocateOnce = false;
+                throw new PimalayaException("No route to host");
+            }
+            JSONObject moved = inDrafts.remove(message.id());
+            if (moved != null && "Trash".equals(target)) {
+                inTrash.put(message.id(), moved);
+            }
+            return null;
+        }
+
+        @Override
+        public MailPage enumerateMailbox(MailSession session, String mailbox, MailRequest request) {
+            Map<String, JSONObject> held =
+                    "Drafts".equals(mailbox)
+                            ? inDrafts
+                            : "Trash".equals(mailbox) ? inTrash : Map.of();
+            JSONArray items = new JSONArray();
+            for (JSONObject item : held.values()) {
+                items.put(item);
+            }
+            try {
+                return MailWire.page(
+                        new JSONObject()
+                                .put("items", items)
+                                .put("vanished", new JSONArray())
+                                .put("complete", false)
+                                .put("last", true)
+                                .put("checkpoint", "cp-" + (++checkpoint)));
+            } catch (JSONException failure) {
+                throw new AssertionError(failure);
+            }
+        }
     }
 
     /** The coordinator's host, an upload running while told so. */

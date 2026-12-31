@@ -8,6 +8,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.client.Account;
+import org.pimalaya.client.BackendInfo;
 import org.pimalaya.client.Clients;
 import org.pimalaya.client.Derived;
 import org.pimalaya.client.Description;
@@ -185,6 +186,25 @@ public final class MailEngine extends PimdirEngine {
         synchronized (locks.store) {
             return offline.deliveredCreates(
                     collection, MailScope.clamp(coverage.since, bound(collection)));
+        }
+    }
+
+    /** Whether {@code trash} holds an unpushed, unrefused draft create with no move source. */
+    public boolean hasTrashedDraft(String trash) {
+        synchronized (locks.store) {
+            Set<String> refused = offline.refusedHandles(trash);
+            for (PimdirStorage.PendingCreate create : offline.pendingCreatesByMessageId(trash).values()) {
+                if (create.delivered
+                        || refused.contains(PimdirStorage.provisionalOf(create.linkId))
+                        || offline.moveSourceOf(trash, create.linkId) != null) {
+                    continue;
+                }
+                Flags flags = mail().knownFlagsOf(trash, create.linkId);
+                if (flags != null && flags.has(Flags.Marker.DRAFT)) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -1437,6 +1457,16 @@ public final class MailEngine extends PimdirEngine {
         return "drafts".equals(mail().roles().get(collection));
     }
 
+    /** The account's drafts collection, or null. */
+    private String draftsCollection() {
+        for (Map.Entry<String, String> mailbox : mail().roles().entrySet()) {
+            if ("drafts".equals(mailbox.getValue()) && ownCollection(mailbox.getKey())) {
+                return mailbox.getKey();
+            }
+        }
+        return null;
+    }
+
     private JSONObject pushOne(String collection, JSONObject change) throws JSONException {
         String mailbox = mailboxOf(collection);
         String handle = change.getString("handle");
@@ -1675,13 +1705,17 @@ public final class MailEngine extends PimdirEngine {
         }
 
         Flags flags = Flags.read(change.optJSONArray("flags"));
+        BackendInfo info = session.account().info();
         boolean draft =
-                flags.has(Flags.Marker.DRAFT)
-                        && isDrafts(collection)
-                        && session.account().info().filesDrafts();
-        if (!draft
-                && (session.account().info().submitsOverSession()
-                        || mail().outbox().submitting(linkId))) {
+                flags.has(Flags.Marker.DRAFT) && isDrafts(collection) && info.filesDrafts();
+        String trashedDraft =
+                !draft && flags.has(Flags.Marker.DRAFT)
+                                && "trash".equals(mail().roles().get(collection))
+                                && info.filesDrafts() && !info.appendsMail()
+                        ? draftsCollection()
+                        : null;
+        if (!draft && trashedDraft == null
+                && (info.submitsOverSession() || mail().outbox().submitting(linkId))) {
             return result(handle, false, null, null);
         }
 
@@ -1690,8 +1724,9 @@ public final class MailEngine extends PimdirEngine {
             return result(handle, false, null, null);
         }
         try {
-            if (draft) {
-                clients.mail().fileDraft(session, mailbox, source);
+            if (draft || trashedDraft != null) {
+                clients.mail().fileDraft(
+                        session, trashedDraft == null ? mailbox : mailboxOf(trashedDraft), source);
             } else {
                 clients.mail().append(session, mailbox, source, flags);
             }
@@ -1703,8 +1738,16 @@ public final class MailEngine extends PimdirEngine {
             Log.w("pimalaya", "append refused: " + mailbox + ": " + reason);
             return refusedResult(handle, reason);
         }
+        if (trashedDraft != null) {
+            String landed = settleDraft(
+                    trashedDraft, collection, linkId, handle, source, change.optJSONArray("flags"));
+            if (landed != null) {
+                new MailStager(pimdir, clients).mutateRemove(trashedDraft, landed);
+            }
+            return result(handle, false, null, null);
+        }
         if (draft) {
-            settleDraft(collection, linkId, handle, source, change.optJSONArray("flags"));
+            settleDraft(collection, null, linkId, handle, source, change.optJSONArray("flags"));
         }
         return result(handle, true, null, null);
     }
@@ -1713,22 +1756,24 @@ public final class MailEngine extends PimdirEngine {
      * Records a draft the server just took under {@link #locks}'s store lock.
      *
      * <p>Still live, or tombstoned while moving to the trash: marked delivered
-     * at once so a save, send or discard arriving before the engine writes the
-     * push outcome sees a delivered create. Already landed by another listing:
-     * left alone. Withdrawn outright meanwhile: put back in one write as a
-     * delivered tombstone so the next listing lands it by its {@code
-     * Message-ID} and removes it from the server.
+     * at once. Already landed by another listing: left alone unless still
+     * staged in {@code trash}, whose handle is returned to tombstone. Withdrawn
+     * meanwhile, or filed from {@code trash}: written as a delivered tombstone
+     * so the next listing lands it by {@code Message-ID} and moves or destroys
+     * it on the server.
      */
-    private void settleDraft(
-            String collection, String linkId, String handle, byte[] source, JSONArray flags)
+    private String settleDraft(
+            String collection, String trash, String linkId, String handle,
+            byte[] source, JSONArray flags)
             throws JSONException {
         synchronized (locks.store) {
             if (offline.isPendingCreate(collection, linkId) || removing(collection, linkId)) {
                 offline.deliver(collection, handle);
-                return;
+                return null;
             }
-            if (!handle.equals(offline.handleFor(collection, linkId))) {
-                return;
+            String existing = offline.handleFor(collection, linkId);
+            if (!handle.equals(existing)) {
+                return trash != null && offline.isPendingCreate(trash, linkId) ? existing : null;
             }
             Derived derived = PimdirSql.derive(PimdirSummary.MAIL, source);
             String hash = PimdirHash.of(source);
@@ -1753,6 +1798,7 @@ public final class MailEngine extends PimdirEngine {
                     new JSONArray()
                             .put(object)
                             .put(new JSONObject().put("op", "upsert").put("placement", placement)));
+            return null;
         }
     }
 

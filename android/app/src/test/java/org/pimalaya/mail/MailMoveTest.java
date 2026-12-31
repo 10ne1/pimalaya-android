@@ -2010,9 +2010,6 @@ public class MailMoveTest {
         server.pages.put("Trash", delta(new JSONArray(), "h1"));
         MessageCompose.Prefill lunch = saved("Lunch", null);
         stager().stageDelete(store.message(drafts, lunch.draftId));
-        sync(server, drafts);
-        sync(server, trash);
-        assertEquals(List.of(), server.calls);
 
         MailStore.StoredMessage trashed = store.message(trash, lunch.draftId);
         assertNotNull(trashed);
@@ -2353,5 +2350,183 @@ public class MailMoveTest {
         }
         assertFalse(one.isAlive());
         assertFalse(two.isAlive());
+    }
+
+    @Test
+    public void aJmapDraftDiscardedBeforeUploadFilesInDraftsAndMovesToTrash() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        JSONObject arrival = arrival("8", lunch);
+        stager().stageDelete(store.message(drafts, lunch.draftId));
+
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts Lunch"), server.calls);
+        assertEquals("not shown in Drafts while moving", List.of(), draftSubjects());
+        assertNotNull("shown once in Trash", store.message(trash, lunch.draftId));
+        assertEquals("shown once in Trash", 1, store.trashed(10).size());
+        assertTrue(new PimdirStorage(pimdir).pending(drafts));
+
+        sync(server, trash);
+        assertEquals("cut before move does not import again", List.of("draft Drafts Lunch"), server.calls);
+
+        server.pages.put("Drafts", arrival);
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts Lunch", "relocate Drafts 8 Trash"), server.calls);
+        assertEquals(List.of(), draftSubjects());
+        assertEquals(1, store.trashed(10).size());
+
+        server.pages.put("Drafts", delta(new JSONArray(), "h3", "8"));
+        JSONObject trashed = new JSONObject(arrival.toString());
+        trashed.getJSONArray("items")
+                .getJSONObject(0)
+                .put(
+                        "flags",
+                        new JSONArray()
+                                .put(Flags.Marker.SEEN.wire())
+                                .put(Flags.Marker.DRAFT.wire()));
+        server.pages.put("Trash", trashed);
+        sync(server, drafts);
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts Lunch", "relocate Drafts 8 Trash"), server.calls);
+        assertEquals(List.of(), draftSubjects());
+        assertEquals("live", state(trash, lunch.draftId));
+        assertEquals("gone", state(drafts, lunch.draftId));
+        assertFalse(new PimdirStorage(pimdir).pending(drafts));
+        assertFalse(new PimdirStorage(pimdir).pending(trash));
+    }
+
+    @Test
+    public void aJmapDraftDiscardedBeforeUploadAndErasedBeforeOrDuringImportLeavesNothing()
+            throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+
+        MessageCompose.Prefill before = saved("Before", null);
+        stager().stageDelete(store.message(drafts, before.draftId));
+        stager().stageDelete(store.message(trash, before.draftId));
+        sync(server, trash);
+        sync(server, drafts);
+        assertEquals("erased before upload sends nothing", List.of(), server.calls);
+        assertEquals("gone", state(drafts, before.draftId));
+        assertEquals("gone", state(trash, before.draftId));
+
+        MessageCompose.Prefill during = saved("During", null);
+        JSONObject duringArrival = arrival("8", during);
+        stager().stageDelete(store.message(drafts, during.draftId));
+        server.filing =
+                () -> {
+                    try {
+                        stager().stageDelete(store.message(trash, during.draftId));
+                    } catch (Exception error) {
+                        throw new AssertionError(error);
+                    }
+                };
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts During"), server.calls);
+        assertEquals("gone", state(trash, during.draftId));
+        server.pages.put("Drafts", duringArrival);
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts During", "destroy Drafts 8"), server.calls);
+        assertEquals("gone", state(drafts, during.draftId));
+        assertEquals("gone", state(trash, during.draftId));
+
+        server.calls.clear();
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        MessageCompose.Prefill after = saved("After", null);
+        JSONObject afterArrival = arrival("9", after);
+        stager().stageDelete(store.message(drafts, after.draftId));
+        sync(server, trash);
+        stager().stageDelete(store.message(trash, after.draftId));
+        server.pages.put("Drafts", afterArrival);
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts After", "destroy Drafts 9"), server.calls);
+        assertEquals("gone", state(drafts, after.draftId));
+        assertEquals("gone", state(trash, after.draftId));
+    }
+
+    @Test
+    public void aJmapDraftDiscardedBeforeUploadAndRestoredDuringOrAfterImportEndsInDrafts()
+            throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+
+        MessageCompose.Prefill during = saved("During", null);
+        JSONObject duringArrival = arrival("8", during);
+        stager().stageDelete(store.message(drafts, during.draftId));
+        server.filing =
+                () -> {
+                    try {
+                        MailStore.StoredMessage trashed = store.message(trash, during.draftId);
+                        stager().stageMove(trashed, store.restoresTo(trashed));
+                    } catch (Exception error) {
+                        throw new AssertionError(error);
+                    }
+                };
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts During"), server.calls);
+        assertNull(store.message(trash, during.draftId));
+        assertEquals(List.of("During"), draftSubjects());
+        server.pages.put("Drafts", duringArrival);
+        sync(server, drafts);
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts During"), server.calls);
+        assertEquals("live", state(drafts, during.draftId));
+        assertEquals("gone", state(trash, during.draftId));
+
+        server.calls.clear();
+        server.pages.put("Drafts", delta(new JSONArray(), "h3"));
+        MessageCompose.Prefill after = saved("After", null);
+        JSONObject afterArrival = arrival("9", after);
+        stager().stageDelete(store.message(drafts, after.draftId));
+        sync(server, trash);
+        MailStore.StoredMessage trashed = store.message(trash, after.draftId);
+        assertEquals(drafts, store.restoresTo(trashed));
+        stager().stageMove(trashed, drafts);
+        assertEquals("gone", state(trash, after.draftId));
+        assertEquals(Set.of("During", "After"), Set.copyOf(draftSubjects()));
+        server.pages.put("Drafts", afterArrival);
+        sync(server, drafts);
+        assertEquals(List.of("draft Drafts After"), server.calls);
+        assertEquals("live", state(drafts, after.draftId));
+        assertEquals("gone", state(trash, after.draftId));
+    }
+
+    @Test
+    public void anImapDraftDiscardedBeforeUploadStillAppendsToTrash() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, false);
+        drafts();
+        Server server = serverOf("imaps://imap.example.org:993");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        stager().stageDelete(store.message(drafts, lunch.draftId));
+        sync(server, trash);
+        assertEquals(List.of("append Trash"), server.calls);
+    }
+
+    @Test
+    public void aGmailDraftDiscardedBeforeUploadStaysOnThePhone() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        MailPolicy.markAllMail(context, accountId, true);
+        drafts();
+        Server server = serverOf("google://" + EMAIL);
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        stager().stageDelete(store.message(drafts, lunch.draftId));
+        sync(server, trash);
+        sync(server, drafts);
+        assertEquals(List.of(), server.calls);
+        assertNotNull(store.message(trash, lunch.draftId));
     }
 }

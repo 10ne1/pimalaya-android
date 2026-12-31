@@ -595,7 +595,18 @@ public final class SyncPasses {
     List<String> owing(AccountEntry account, SyncScope scope) {
         BackendInfo info = account.server(PimDomain.MAIL).info();
         PimdirStorage storage = new PimdirStorage(pimdir);
+        MailEngine engine =
+                new MailEngine(pimdir, clients, null, accountIdOf(account.email));
         List<String> owing = new ArrayList<>();
+        String trash =
+                info.filesDrafts() && !info.appendsMail() && mail.draftsOf(account.email) != null
+                        ? mail.trashCollectionOf(account.email)
+                        : null;
+        if (trash != null
+                && scope.mailbox(account.email, trash, "trash")
+                && engine.hasTrashedDraft(trash)) {
+            owing.add(trash);
+        }
         for (String mailbox :
                 new String[] {
                     info.filesDrafts() ? mail.draftsOf(account.email) : null,
@@ -607,8 +618,6 @@ public final class SyncPasses {
                 owing.add(mailbox);
             }
         }
-        MailEngine engine =
-                new MailEngine(pimdir, clients, null, accountIdOf(account.email));
         for (PimdirCollections.Stored mailbox : mailboxesOf(account.email)) {
             if (!owing.contains(mailbox.id)
                     && scope.mailbox(account.email, mailbox.id, mailbox.role)
@@ -617,6 +626,16 @@ public final class SyncPasses {
             }
         }
         return owing;
+    }
+
+    /** Whether {@code mailbox} holds an unrefused staged removal. */
+    private static boolean hasRemoval(PimdirStorage storage, String mailbox) {
+        for (PimdirStorage.Removal removal : removals(storage, mailbox)) {
+            if (!removal.refused) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** An account's mailboxes as stored, but the app's own outbox. */
@@ -708,6 +727,16 @@ public final class SyncPasses {
         Exception failure = uploaded(account, session, first);
         if (failure != null) {
             return failure;
+        }
+
+        String drafts = mail.draftsOf(account.email);
+        if (drafts != null
+                && scope.collection(account.email, drafts)
+                && hasRemoval(storage, drafts)) {
+            failure = uploaded(account, session, Set.of(drafts));
+            if (failure != null) {
+                return failure;
+            }
         }
 
         targets.removeIf(mailbox -> mail.coverage(mailbox).at == null);
