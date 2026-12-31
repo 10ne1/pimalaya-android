@@ -11,8 +11,9 @@ import org.pimalaya.R;
  * contacts, calendar entries, tasks and files.
  *
  * <p>The disc in the palette's tones under its letter or a glyph, an ink disc
- * and its check in its place while the row is picked, on the grey its card then
- * takes, at its size.
+ * and its check in its place while the row is picked, on the grey its row then
+ * takes, at its size. What a row has to mark sits on it, as no row keeps a
+ * column for a mark.
  */
 public final class AvatarSlot {
     /** How much of an avatar is left on a row stepping back. */
@@ -50,7 +51,6 @@ public final class AvatarSlot {
             String seed,
             String declared,
             boolean picked) {
-        // NOTE: the row and not its card, whose drawable state is the row's.
         row.setActivated(picked);
         TextView disc = row.findViewById(R.id.avatar_disc);
         disc.setText(glyph == 0 ? letter : "");
@@ -72,12 +72,19 @@ public final class AvatarSlot {
         }
     }
 
+    /** Marks a row's avatar unread, over its disc or its check. */
+    public static void unread(View row, boolean unread) {
+        row.findViewById(R.id.avatar_unread).setVisibility(unread ? View.VISIBLE : View.GONE);
+    }
+
     /**
-     * Steps a bound row's avatar back, as its texts take the secondary tone: a
-     * message not downloaded, an entry that is over. A picked row's check
-     * stays whole.
+     * Steps a row's avatar back, as its texts take the secondary tone: a
+     * message not downloaded, an entry that is over. A picked row's check and
+     * an unread one's badge stay whole.
      */
-    public static void back(View row, boolean back, boolean picked) {
-        row.findViewById(R.id.avatar_slot).setAlpha(back && !picked ? BACK_ALPHA : 1f);
+    public static void back(View row, boolean back) {
+        float alpha = back ? BACK_ALPHA : 1f;
+        row.findViewById(R.id.avatar_disc).setAlpha(alpha);
+        row.findViewById(R.id.avatar_glyph).setAlpha(alpha);
     }
 }

@@ -90,7 +90,8 @@ public final class AccountSettings {
     private ListView list;
     private ListHeader header;
     private View deleteFooter;
-    private final CardSections<Integer> cards = new CardSections<>();
+    private final CardSections<Integer> cards =
+            new CardSections<>(R.layout.item_section_card);
     private final Adapter adapter = new Adapter();
 
     /**

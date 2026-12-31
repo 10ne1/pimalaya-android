@@ -1383,9 +1383,8 @@ public final class CalendarList implements SelectionBar.Owner {
             if (view == null) {
                 view = LayoutInflater.from(host).inflate(R.layout.item_event, parent, false);
             }
-            sections.shape(view, position);
             view.findViewById(R.id.event_divider)
-                    .setVisibility(sections.opensCard(position) ? View.GONE : View.VISIBLE);
+                    .setVisibility(sections.opensSection(position) ? View.GONE : View.VISIBLE);
 
             Row row = sections.row(position);
             Occurrence occurrence = row.occurrence;
@@ -1393,7 +1392,7 @@ public final class CalendarList implements SelectionBar.Owner {
             // NOTE: a row that is over steps back.
             ((TextView) view.findViewById(R.id.event_summary))
                     .setTextColor(Faces.ink(host, past.contains(row)));
-            AvatarSlot.back(view, past.contains(row), picked);
+            AvatarSlot.back(view, past.contains(row));
 
             ((TextView) view.findViewById(R.id.event_summary))
                     .setText(

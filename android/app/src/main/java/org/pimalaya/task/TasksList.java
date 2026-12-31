@@ -1168,9 +1168,8 @@ public final class TasksList implements SelectionBar.Owner {
             if (view == null) {
                 view = LayoutInflater.from(host).inflate(R.layout.item_task, parent, false);
             }
-            sections.shape(view, position);
             view.findViewById(R.id.task_divider)
-                    .setVisibility(sections.opensCard(position) ? View.GONE : View.VISIBLE);
+                    .setVisibility(sections.opensSection(position) ? View.GONE : View.VISIBLE);
 
             Row row = sections.row(position);
             Task task = row.stored.task;

@@ -1,159 +1,135 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mail row, one of the day's card (CardSections sets row_card's
-     background by its place in the card): the sender's disc, then three
+<!-- Mail row, edge to edge on the page: the sender's disc, then three
      lines under a hairline parting it from the row above.
 
      The sender leads, behind the replied mark and ended by the time; the
      subject follows, ended by its marks, read from the edge inwards: the
      paperclip of a message carrying an attachment, the star of an
      important one; then the mailbox and account a merged list has to say.
-     An unread message's dot sits in the gutter before the disc, so it
-     shifts nothing: read and unread rows keep their discs and times in
-     one column. A long press selects the row, the
+     An unread message's badge sits on the disc (avatar_slot), as no row
+     keeps a column for a mark: read and unread rows, in this list and the
+     four others, start on one line. A long press selects the row, the
      disc turning into a check. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
+    android:background="@drawable/list_row"
     android:descendantFocusability="blocksDescendants"
-    android:paddingStart="@dimen/card_gutter"
-    android:paddingEnd="@dimen/card_gutter">
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/row_start">
+
+    <include layout="@layout/avatar_slot" />
 
     <LinearLayout
-        android:id="@+id/row_card"
-        android:duplicateParentState="true"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:clipToPadding="false"
-        android:paddingStart="@dimen/row_gutter">
+        android:layout_weight="1"
+        android:orientation="vertical">
 
-        <!-- An unread message's dot, in the gutter: 6dp from the card's edge,
-             its margins adding up to nothing, so it shifts no row. -->
         <View
-            android:id="@+id/message_unread"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:layout_marginStart="-12dp"
-            android:layout_marginTop="29dp"
-            android:layout_marginEnd="4dp"
-            android:background="@drawable/unread_badge"
-            android:contentDescription="@string/unread"
-            android:visibility="gone" />
-
-        <include layout="@layout/avatar_slot" />
+            android:id="@+id/message_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1px"
+            android:background="@color/divider_light" />
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <View
-                android:id="@+id/message_divider"
-                android:layout_width="match_parent"
-                android:layout_height="1px"
-                android:background="@color/divider_light" />
+            android:orientation="vertical"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="12dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="12dp">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <ImageView
+                    android:id="@+id/message_answered"
+                    android:layout_width="@dimen/message_flag"
+                    android:layout_height="@dimen/message_flag"
+                    android:layout_marginEnd="4dp"
+                    android:contentDescription="@string/message_answered"
+                    android:src="@drawable/ic_reply"
+                    android:tint="?android:attr/textColorSecondary" />
+
+                <TextView
+                    android:id="@+id/message_from"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:lineHeight="22dp"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="16sp" />
 
-                    <ImageView
-                        android:id="@+id/message_answered"
-                        android:layout_width="@dimen/message_flag"
-                        android:layout_height="@dimen/message_flag"
-                        android:layout_marginEnd="4dp"
-                        android:contentDescription="@string/message_answered"
-                        android:src="@drawable/ic_reply"
-                        android:tint="?android:attr/textColorSecondary" />
-
-                    <TextView
-                        android:id="@+id/message_from"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:lineHeight="22dp"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="16sp" />
-
-                    <TextView
-                        android:id="@+id/message_date"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="13sp" />
-
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="20dp"
-                    android:layout_marginTop="1dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/message_subject"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="15sp" />
-
-                    <ImageView
-                        android:id="@+id/message_star"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@string/message_flagged"
-                        android:src="@drawable/ic_star_marked" />
-
-                    <ImageView
-                        android:id="@+id/message_attachment"
-                        android:layout_width="16dp"
-                        android:layout_height="16dp"
-                        android:layout_marginStart="6dp"
-                        android:contentDescription="@string/message_attachment_chip"
-                        android:src="@drawable/ic_attach_file"
-                        android:tint="?android:attr/textColorSecondary" />
-
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/message_date"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="13sp" />
 
-                    <TextView
-                        android:id="@+id/message_origin"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:lineHeight="20dp"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="14sp" />
+            </LinearLayout>
 
-                </LinearLayout>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="20dp"
+                android:layout_marginTop="1dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/message_subject"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="15sp" />
+
+                <ImageView
+                    android:id="@+id/message_star"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/message_flagged"
+                    android:src="@drawable/ic_star_marked" />
+
+                <ImageView
+                    android:id="@+id/message_attachment"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="6dp"
+                    android:contentDescription="@string/message_attachment_chip"
+                    android:src="@drawable/ic_attach_file"
+                    android:tint="?android:attr/textColorSecondary" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/message_origin"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:lineHeight="20dp"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="14sp" />
 
             </LinearLayout>
 
@@ -161,4 +137,5 @@
 
     </LinearLayout>
 
-</FrameLayout>
+</LinearLayout>
+

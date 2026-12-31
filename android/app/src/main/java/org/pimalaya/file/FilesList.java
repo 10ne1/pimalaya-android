@@ -40,7 +40,7 @@ import org.pimalaya.ui.SelectionBar;
 /**
  * The Files screen: device folders, then each mail account's attachments.
  *
- * <p>One card per collection the filter shows, read off the store on the io
+ * <p>One section per collection the filter shows, read off the store on the io
  * executor: an account's attachments in one statement with their messages,
  * newest first, a folder's files A to Z.
  */
@@ -823,9 +823,8 @@ public final class FilesList implements SelectionBar.Owner {
             if (view == null) {
                 view = LayoutInflater.from(host).inflate(R.layout.item_event, parent, false);
             }
-            sections.shape(view, position);
             view.findViewById(R.id.event_divider)
-                    .setVisibility(sections.opensCard(position) ? View.GONE : View.VISIBLE);
+                    .setVisibility(sections.opensSection(position) ? View.GONE : View.VISIBLE);
             view.findViewById(R.id.event_conflicted).setVisibility(View.GONE);
 
             Row row = sections.row(position);

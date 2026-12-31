@@ -478,7 +478,7 @@ public final class ContactsList implements SelectionBar.Owner {
                 .setVisibility(sortedContacts.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
-    /** The card a contact goes in: its letter, or the conflicts' own. */
+    /** The section a contact goes in: its letter, or the conflicts' own. */
     private String sectionOf(Group group) {
         return group.conflicted()
                 ? host.getString(R.string.contacts_conflicts)
@@ -497,9 +497,8 @@ public final class ContactsList implements SelectionBar.Owner {
                     convertView != null
                             ? convertView
                             : host.getLayoutInflater().inflate(R.layout.item_contact, parent, false);
-            sections.shape(row, position);
             row.findViewById(R.id.contact_divider)
-                    .setVisibility(sections.opensCard(position) ? View.GONE : View.VISIBLE);
+                    .setVisibility(sections.opensSection(position) ? View.GONE : View.VISIBLE);
 
             Group group = sections.row(position);
             Entry entry = group.primary();
@@ -556,7 +555,7 @@ public final class ContactsList implements SelectionBar.Owner {
             // addressbook) shows muted.
             boolean back = attachedToNoBook(group);
             ((TextView) row.findViewById(R.id.contact_name)).setTextColor(Faces.ink(host, back));
-            AvatarSlot.back(row, back, picked);
+            AvatarSlot.back(row, back);
 
             return row;
         }

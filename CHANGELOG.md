@@ -63,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Changed an autoconfig or PACC document fetched from another server to be marked unauthenticated.
 - Changed the debug logs to leave request bodies out.
 - Changed the minimum Rust version to 1.92.
+- Changed the lists to run edge to edge, an unread message marked by a badge on its avatar.
 
 ### Fixed
 

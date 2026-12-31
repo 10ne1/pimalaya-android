@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A list's row, edge to edge on the page's own tone: nothing but its
+     ripple, over the grey of what is picked while activated. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?android:attr/colorControlHighlight">
+    <item
+        android:id="@android:id/mask"
+        android:drawable="@android:color/white" />
+    <item>
+        <selector>
+            <item
+                android:drawable="@color/selection"
+                android:state_activated="true" />
+        </selector>
+    </item>
+</ripple>

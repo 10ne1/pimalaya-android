@@ -11,11 +11,10 @@ import java.util.function.Function;
 import org.pimalaya.R;
 
 /**
- * A grouped list's layout: rows split into titled sections, each one card.
+ * A grouped list's layout: rows split into sections under their labels.
  *
- * <p>It flattens rows into adapter positions, a header opening each section,
- * and says which corners each row rounds (a ListView has no container to
- * round). Sections open where the label changes, so the caller sorts.
+ * <p>It flattens rows into adapter positions, a header opening each section.
+ * Sections open where the label changes, so the caller sorts.
  */
 public final class CardSections<T> {
     /** A header's label at its position, null at a row's. */
@@ -24,11 +23,21 @@ public final class CardSections<T> {
     /** A row at its position, null at a header's. */
     private final List<T> rows = new ArrayList<>();
 
-    /** The background each position draws with. */
-    private final List<Integer> shapes = new ArrayList<>();
-
     /** The title of the group a header opens, null where it opens none. */
     private final List<CharSequence> groups = new ArrayList<>();
+
+    /** The layout of a header opening no group. */
+    private final int label;
+
+    /** The layout of a list, its rows edge to edge under close labels. */
+    public CardSections() {
+        this(R.layout.item_section);
+    }
+
+    /** The same, its headers drawn as {@code label}. */
+    public CardSections(int label) {
+        this.label = label;
+    }
 
     /** Lays the rows out under their sections. */
     public void fill(List<T> items, Function<T, String> sectionOf) {
@@ -49,46 +58,26 @@ public final class CardSections<T> {
             Function<String, CharSequence> titleOf) {
         headers.clear();
         rows.clear();
-        shapes.clear();
         groups.clear();
 
         String current = null;
         String group = null;
-        int opened = 0;
-        for (int index = 0; index < items.size(); index++) {
-            T item = items.get(index);
+        for (T item : items) {
             String section = sectionOf.apply(item);
-            boolean first = index == 0 || !section.equals(current);
-            if (first) {
+            if (!section.equals(current)) {
                 current = section;
                 String key = groupOf.apply(item);
                 boolean opens = key != null && !key.equals(group);
                 group = key;
                 headers.add(section);
                 rows.add(null);
-                shapes.add(0);
                 groups.add(opens ? titleOf.apply(key) : null);
-                opened = rows.size();
             }
 
-            boolean last =
-                    index == items.size() - 1
-                            || !sectionOf.apply(items.get(index + 1)).equals(section);
             headers.add(null);
             rows.add(item);
-            shapes.add(shapeOf(rows.size() - 1 == opened, last));
             groups.add(null);
         }
-    }
-
-    private static int shapeOf(boolean first, boolean last) {
-        if (first && last) {
-            return R.drawable.row_card_single;
-        }
-        if (first) {
-            return R.drawable.row_card_top;
-        }
-        return last ? R.drawable.row_card_bottom : R.drawable.row_card_middle;
     }
 
     /** The number of positions, headers included. */
@@ -132,9 +121,7 @@ public final class CardSections<T> {
             view =
                     LayoutInflater.from(parent.getContext())
                             .inflate(
-                                    group != null
-                                            ? R.layout.item_section_group
-                                            : R.layout.item_section,
+                                    group != null ? R.layout.item_section_group : label,
                                     parent,
                                     false);
         }
@@ -145,14 +132,8 @@ public final class CardSections<T> {
         return view;
     }
 
-    /** Whether a row is the first of its card, which no hairline tops. */
-    public boolean opensCard(int position) {
-        int shape = shapes.get(position);
-        return shape == R.drawable.row_card_top || shape == R.drawable.row_card_single;
-    }
-
-    /** Rounds a row's card for its place in the section. */
-    public void shape(View row, int position) {
-        row.findViewById(R.id.row_card).setBackgroundResource(shapes.get(position));
+    /** Whether a row is the first of its section, which no hairline tops. */
+    public boolean opensSection(int position) {
+        return position > 0 && isHeader(position - 1);
     }
 }

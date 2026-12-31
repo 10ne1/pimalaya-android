@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Agenda row, one of the day's card, on the mail row's shape
-     (item_message.xml): the calendar's disc, then three lines under a
-     hairline parting it from the row above.
+<!-- Agenda row, on the mail row's shape (item_message.xml): the
+     calendar's disc, then three lines under a hairline parting it from
+     the row above.
 
      The entry leads, ended by when it starts, since the day header
      above already says which day; then what kind of entry it is and how
@@ -9,117 +9,108 @@
      the calendar, initial and its colour's hue in the palette's tones,
      the way a mail row's stands for its sender. A long press selects the
      row, the disc turning into a check. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingStart="@dimen/card_gutter"
-    android:paddingEnd="@dimen/card_gutter">
+    android:background="@drawable/list_row"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/row_start">
+
+    <include layout="@layout/avatar_slot" />
 
     <LinearLayout
-        android:id="@+id/row_card"
-        android:duplicateParentState="true"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/row_gutter">
+        android:layout_weight="1"
+        android:orientation="vertical">
 
-        <include layout="@layout/avatar_slot" />
+        <View
+            android:id="@+id/event_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1px"
+            android:background="@color/divider_light" />
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <View
-                android:id="@+id/event_divider"
-                android:layout_width="match_parent"
-                android:layout_height="1px"
-                android:background="@color/divider_light" />
+            android:orientation="vertical"
+            android:paddingTop="12dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="12dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:paddingTop="12dp"
-                android:paddingEnd="16dp"
-                android:paddingBottom="12dp">
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/event_summary"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:lineHeight="22dp"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="16sp" />
 
-                    <TextView
-                        android:id="@+id/event_summary"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:lineHeight="22dp"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="16sp" />
-
-                    <ImageView
-                        android:id="@+id/event_conflicted"
-                        android:layout_width="20dp"
-                        android:layout_height="20dp"
-                        android:layout_marginStart="8dp"
-                        android:contentDescription="@string/contact_diverged"
-                        android:src="@drawable/ic_diverged"
-                        android:visibility="gone" />
-
-                    <TextView
-                        android:id="@+id/event_start"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="13sp" />
-
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <ImageView
+                    android:id="@+id/event_conflicted"
+                    android:layout_width="20dp"
                     android:layout_height="20dp"
-                    android:layout_marginTop="1dp"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginStart="8dp"
+                    android:contentDescription="@string/contact_diverged"
+                    android:src="@drawable/ic_diverged"
+                    android:visibility="gone" />
 
-                    <TextView
-                        android:id="@+id/event_kind"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:includeFontPadding="false"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorPrimary"
-                        android:textSize="15sp" />
-
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/event_start"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:layout_marginStart="8dp"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="13sp" />
 
-                    <TextView
-                        android:id="@+id/event_origin"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:lineHeight="20dp"
-                        android:maxLines="1"
-                        android:textColor="?android:attr/textColorSecondary"
-                        android:textSize="14sp" />
+            </LinearLayout>
 
-                </LinearLayout>
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="20dp"
+                android:layout_marginTop="1dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/event_kind"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="15sp" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/event_origin"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:lineHeight="20dp"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="14sp" />
 
             </LinearLayout>
 
@@ -127,4 +118,5 @@
 
     </LinearLayout>
 
-</FrameLayout>
+</LinearLayout>
+

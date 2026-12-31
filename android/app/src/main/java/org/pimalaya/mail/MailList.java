@@ -801,7 +801,7 @@ public final class MailList implements SelectionBar.Owner {
         /**
          * Lays the counts out: the outbox, then days by label.
          *
-         * <p>Consecutive days sharing a label (two weeks ago) share a card.
+         * <p>Consecutive days sharing a label (two weeks ago) share a section.
          */
         static Layout of(
                 Host host,
@@ -891,19 +891,9 @@ public final class MailList implements SelectionBar.Owner {
             return firstRow.get(section) + (position - headerAt[section] - 1);
         }
 
-        /** The background a row draws with, by its place in its card. */
-        int shapeAt(int position) {
-            int section = sectionAt(position);
-            long offset = position - headerAt[section] - 1;
-            boolean first = offset == 0;
-            boolean last = offset == rowCount.get(section) - 1;
-            if (first && last) {
-                return R.drawable.row_card_single;
-            }
-            if (first) {
-                return R.drawable.row_card_top;
-            }
-            return last ? R.drawable.row_card_bottom : R.drawable.row_card_middle;
+        /** Whether a row is the first of its day, which no hairline tops. */
+        boolean opensSection(int position) {
+            return headerAt[sectionAt(position)] == position - 1;
         }
 
         /** A day of the store's count, labelled the way a row's day is. */
@@ -1077,13 +1067,8 @@ public final class MailList implements SelectionBar.Owner {
             if (view == null) {
                 view = LayoutInflater.from(host).inflate(R.layout.item_message, parent, false);
             }
-            int shape = layout.shapeAt(position);
-            view.findViewById(R.id.row_card).setBackgroundResource(shape);
             view.findViewById(R.id.message_divider)
-                    .setVisibility(
-                            shape == R.drawable.row_card_top || shape == R.drawable.row_card_single
-                                    ? View.GONE
-                                    : View.VISIBLE);
+                    .setVisibility(layout.opensSection(position) ? View.GONE : View.VISIBLE);
 
             MailStore.StoredMessage message = messageAt(position);
             if (message == null) {
@@ -1095,26 +1080,26 @@ public final class MailList implements SelectionBar.Owner {
         }
     }
 
-    /** A row whose page is on its way: its card, empty. */
+    /** A row whose page is on its way: empty. */
     private void placeholder(View view) {
         ((TextView) view.findViewById(R.id.message_subject)).setText("");
         ((TextView) view.findViewById(R.id.message_from)).setText("");
         ((TextView) view.findViewById(R.id.message_date)).setText("");
         ((TextView) view.findViewById(R.id.message_origin)).setText("");
         AvatarSlot.bind(host, view, "", "", null, false);
-        view.findViewById(R.id.message_unread).setVisibility(View.GONE);
+        AvatarSlot.unread(view, false);
         view.findViewById(R.id.message_star).setVisibility(View.GONE);
         view.findViewById(R.id.message_attachment).setVisibility(View.GONE);
         view.findViewById(R.id.message_answered).setVisibility(View.GONE);
-        back(view, false, false);
+        back(view, false);
     }
 
     /** Steps a row back, its body not on the phone, or brings it forward. */
-    private void back(View view, boolean back, boolean picked) {
+    private void back(View view, boolean back) {
         int ink = Faces.ink(host, back);
         ((TextView) view.findViewById(R.id.message_from)).setTextColor(ink);
         ((TextView) view.findViewById(R.id.message_subject)).setTextColor(ink);
-        AvatarSlot.back(view, back, picked);
+        AvatarSlot.back(view, back);
     }
 
     /**
@@ -1168,8 +1153,7 @@ public final class MailList implements SelectionBar.Owner {
                                 + " · "
                                 + message.accountEmail
                                 + (missing == 0 ? "" : " · " + host.getString(missing)));
-        boolean picked = isSelected(message);
-        back(view, !message.bodied, picked);
+        back(view, !message.bodied);
 
         // NOTE: keyed by address alone, so a sender respelling their name
         // keeps the colour the eye learned.
@@ -1180,8 +1164,8 @@ public final class MailList implements SelectionBar.Owner {
                 Avatar.letter(message.fromAddress),
                 message.fromAddress,
                 null,
-                picked);
-        view.findViewById(R.id.message_unread).setVisibility(unread ? View.VISIBLE : View.GONE);
+                isSelected(message));
+        AvatarSlot.unread(view, unread);
         from.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
         subject.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
 

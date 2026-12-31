@@ -1,6 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- An unread message's dot, in the gutter before its avatar. -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="oval">
-    <solid android:color="@color/accent_mark" />
-</shape>
+<!-- An unread message's badge on its avatar: a mark inside a 2dp ring of its
+     row's own tone, the page's, under the grey of what is picked while
+     activated. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="oval">
+            <solid android:color="@color/page" />
+        </shape>
+    </item>
+    <item>
+        <selector>
+            <item android:state_activated="true">
+                <shape android:shape="oval">
+                    <solid android:color="@color/selection" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+    <item
+        android:bottom="2dp"
+        android:end="2dp"
+        android:start="2dp"
+        android:top="2dp">
+        <shape android:shape="oval">
+            <solid android:color="@color/accent_mark" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A grouped list's section header: the day, the letter, or what the
-     card under it holds, lined up with the text inside the cards. -->
+<!-- A list's section label, close over its rows and on their avatars'
+     margin: the day, the letter, or what the rows under it hold. -->
 <TextView xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/section_label"
-    style="@style/SectionHeader"
+    style="@style/SectionHeader.List"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:paddingStart="20dp" />
+    android:layout_height="wrap_content" />

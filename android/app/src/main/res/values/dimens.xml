@@ -58,10 +58,12 @@
     <dimen name="tag_radius">8dp</dimen>
     <dimen name="hairline">1dp</dimen>
 
-    <!-- The grouped lists: rows sit in rounded cards inset from the
-         screen edge, under a section header, below a large title. A row
-         starts 18dp in, its gutter holding the unread dot. -->
-    <dimen name="row_gutter">18dp</dimen>
+    <!-- The lists: rows run edge to edge on the page, under a section label,
+         below a large title. A row starts 14dp in, so its avatar's disc,
+         drawn inset (item_avatar_inset), sits on the 16dp margin the title,
+         the search and the labels share. A page's cards (settings, forms)
+         sit card_gutter in from the screen's edge. -->
+    <dimen name="row_start">14dp</dimen>
     <dimen name="card_gutter">12dp</dimen>
     <dimen name="card_avatar">42dp</dimen>
     <dimen name="large_title">30sp</dimen>
