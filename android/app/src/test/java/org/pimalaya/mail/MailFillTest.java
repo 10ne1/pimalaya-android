@@ -3,6 +3,7 @@ package org.pimalaya.mail;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 
@@ -14,6 +15,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
+import org.pimalaya.client.Account;
 import org.pimalaya.client.AccountClient;
 import org.pimalaya.client.CalendarClient;
 import org.pimalaya.client.Clients;
@@ -34,9 +36,15 @@ import org.robolectric.RuntimeEnvironment;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /**
  * The background fill's listing queue.
@@ -49,6 +57,8 @@ import java.util.Map;
 @RunWith(RobolectricTestRunner.class)
 public class MailFillTest {
     private static final String EMAIL = "jane@example.com";
+    private static final Account IMAP = new Account("imaps://imap.example.com:993", EMAIL, "");
+    private static final Account GRAPH = new Account("msgraph://" + EMAIL, EMAIL, "");
     private static final Instant TOP = Instant.parse("2026-10-01T00:00:00Z");
 
     private Context context;
@@ -70,27 +80,37 @@ public class MailFillTest {
      * A server of dated mailboxes, newest on top: each of {@code size}
      * messages, UIDs 1 to {@code size}, each {@code spacing} hours older than
      * the one above it; a mailbox named failing fails every request.
+     *
+     * <p>Graph's hands no checkpoint with a listing: the delta's first pass
+     * does, asked for by a round over what the store covers.
      */
     private final class Server extends MailClient {
         final Map<String, Integer> sizes = new HashMap<>();
         final Map<String, Integer> spacings = new HashMap<>();
+        final Account account;
         String failing;
 
+        /** What each mailbox was asked for, in order. */
+        final List<String> asked = Collections.synchronizedList(new ArrayList<>());
+
+        /** What a delta's first pass runs before it answers. */
+        Runnable walking = () -> {};
+
         /** The account's driver, on this server. */
-        final MailEngine engine =
-                new MailEngine(
-                        pimdir,
-                        new Clients(
-                                new AccountClient(), new ContactClient(),
-                                new CalendarClient(), this, new OfflineClient()),
-                        null,
-                        new PimdirAccount(context).idOf(EMAIL));
+        final MailEngine engine;
 
         /**
          * Files the mailboxes in the store, each ticked in the filter (a first
          * roster ticks the inbox alone) and listed a first time.
          */
         Server(Object... mailboxes) {
+            this(IMAP, mailboxes);
+        }
+
+        /** The same, on {@code account}'s backend. */
+        Server(Account account, Object... mailboxes) {
+            this.account = account;
+            this.engine = driver();
             List<Mailbox> boxes = new ArrayList<>();
             for (int at = 0; at < mailboxes.length; at += 4) {
                 String name = (String) mailboxes[at];
@@ -107,6 +127,30 @@ public class MailFillTest {
                 }
                 engine.sync(collection);
             }
+        }
+
+        /** A driver of the account, one per job. */
+        MailEngine driver() {
+            return new MailEngine(
+                    pimdir,
+                    new Clients(
+                            new AccountClient(), new ContactClient(),
+                            new CalendarClient(), this, new OfflineClient()),
+                    null,
+                    new PimdirAccount(context).idOf(EMAIL));
+        }
+
+        /** The account's fill queue. */
+        MailFill.Queue queue() {
+            return new MailFill.Queue(context, store, EMAIL, account);
+        }
+
+        /** Whether a request walks the delta from its start. */
+        private boolean walks(MailRequest request) {
+            return account == GRAPH
+                    && request.listing().round()
+                    && !request.listing().band()
+                    && request.covered();
         }
 
         String dateOf(String mailbox, int uid) {
@@ -136,9 +180,15 @@ public class MailFillTest {
 
         @Override
         public MailPage enumerateMailbox(MailSession session, String mailbox, MailRequest request) {
+            MailRequest.Listing listing = request.listing();
+            boolean walk = walks(request);
+            asked.add(
+                    mailbox + (walk ? " walk" : listing.round() ? " list" : " changes"));
+            if (walk) {
+                walking.run();
+            }
             refuse(mailbox);
             try {
-                MailRequest.Listing listing = request.listing();
                 String since = request.scope().since();
                 String until = request.scope().until();
                 JSONObject page =
@@ -156,7 +206,7 @@ public class MailFillTest {
                     }
                 }
                 page.put("items", items).put("complete", true);
-                if (!listing.band()) {
+                if (walk || (account == IMAP && !listing.band())) {
                     page.put("checkpoint", "cp");
                 }
                 return MailWire.page(page);
@@ -182,7 +232,7 @@ public class MailFillTest {
     /** One fill job's chunk, as the listing pool runs it: whether it landed. */
     private static boolean widen(Server server, MailStore.Edge edge, List<String> widened) {
         try {
-            server.engine.widen(edge.collection, MailEngine.FILL_CHUNK);
+            server.engine.fill(edge.collection);
         } catch (RuntimeException failure) {
             return false;
         }
@@ -236,7 +286,7 @@ public class MailFillTest {
     public void aMailboxUnderWayIsNotTakenTwice() {
         Server server = new Server("INBOX", "inbox", 1000, 1, "Projets", "", 1000, 2);
         List<String> widened = new ArrayList<>();
-        MailFill.Queue queue = new MailFill.Queue(context, store, EMAIL);
+        MailFill.Queue queue = server.queue();
 
         MailStore.Edge slow = queue.take(true);
         MailStore.Edge other = queue.take(true);
@@ -257,7 +307,7 @@ public class MailFillTest {
                         "INBOX", "inbox", 1000, 1, "Projets", "", 1000, 1, "Sent", "sent", 300, 2);
         List<String> widened = new ArrayList<>();
 
-        MailFill.Queue queue = new MailFill.Queue(context, store, EMAIL);
+        MailFill.Queue queue = server.queue();
         MailStore.Edge first = queue.take(true);
         queue.done(first.collection, widen(server, first, widened));
         assertEquals(List.of("INBOX"), widened);
@@ -269,7 +319,7 @@ public class MailFillTest {
 
         assertEquals(
                 MailFill.Step.DONE,
-                drain(server, new MailFill.Queue(context, store, EMAIL), widened));
+                drain(server, server.queue(), widened));
         assertEquals(
                 "resumed where it stopped, the inbox and the sent mail whole first, each "
                         + "by its most recent floor",
@@ -286,7 +336,7 @@ public class MailFillTest {
 
         assertEquals(
                 MailFill.Step.DONE,
-                drain(server, new MailFill.Queue(context, store, EMAIL), widened));
+                drain(server, server.queue(), widened));
         assertEquals(List.of("INBOX"), widened);
     }
 
@@ -296,7 +346,7 @@ public class MailFillTest {
         List<String> widened = new ArrayList<>();
         server.failing = "INBOX";
 
-        MailFill.Queue queue = new MailFill.Queue(context, store, EMAIL);
+        MailFill.Queue queue = server.queue();
         assertEquals(MailFill.Step.FAILED, drain(server, queue, widened));
         assertEquals("nothing taken after the failure", List.of(), widened);
 
@@ -304,6 +354,116 @@ public class MailFillTest {
         assertEquals(
                 "and the next start picks it up",
                 MailFill.Step.DONE,
-                drain(server, new MailFill.Queue(context, store, EMAIL), widened));
+                drain(server, server.queue(), widened));
+    }
+
+    @Test
+    public void thePassAfterAGraphFillAsksForTheChangesAlone() {
+        Server server =
+                new Server(
+                        GRAPH, "Projets", "", 700, 1, "INBOX", "inbox", 60, 1, "Sent", "sent", 20,
+                        1);
+        List<String> filled = new ArrayList<>();
+
+        assertEquals(MailFill.Step.DONE, drain(server, server.queue(), filled));
+        assertEquals(
+                "each link once the older mail of every mailbox is listed",
+                List.of("INBOX", "Projets", "Projets", "INBOX", "Sent", "Projets"),
+                filled);
+
+        server.asked.clear();
+        for (String mailbox : List.of("INBOX", "Sent", "Projets")) {
+            server.engine.sync(store.collectionOf(EMAIL, mailbox));
+        }
+        assertEquals(List.of("INBOX changes", "Sent changes", "Projets changes"), server.asked);
+        assertNull("nothing left to a later fill", server.queue().take(true));
+    }
+
+    @Test
+    public void aPassBeforeTheFillMakesTheLinkItself() {
+        Server server = new Server(GRAPH, "INBOX", "inbox", 60, 1);
+        String inbox = store.collectionOf(EMAIL, "INBOX");
+        server.asked.clear();
+
+        server.engine.sync(inbox);
+        assertEquals(List.of("INBOX walk"), server.asked);
+
+        List<String> filled = new ArrayList<>();
+        assertEquals(MailFill.Step.DONE, drain(server, server.queue(), filled));
+        assertEquals("its older mail alone, the link kept", List.of("INBOX"), filled);
+        assertEquals(List.of("INBOX walk", "INBOX list"), server.asked);
+    }
+
+    @Test
+    public void noLinkIsMadeForAnotherBackend() {
+        Server server = new Server("INBOX", "inbox", 20, 1);
+        server.asked.clear();
+
+        assertNull(server.queue().take(true));
+        assertEquals(MailFill.Step.DONE, server.queue().outcome(true));
+        assertEquals(List.of(), server.asked);
+    }
+
+    @Test
+    public void aLinkWaitsForWifiAndAFailedOneStopsTheFill() {
+        Server server = new Server(GRAPH, "INBOX", "inbox", 20, 1, "Sent", "sent", 20, 1);
+        server.asked.clear();
+
+        MailFill.Queue paused = server.queue();
+        assertNull(paused.take(false));
+        assertEquals(MailFill.Step.PAUSED, paused.outcome(false));
+        assertEquals("links are owed yet", MailFill.Step.PAUSED, paused.outcome(true));
+
+        server.failing = "INBOX";
+        List<String> filled = new ArrayList<>();
+        assertEquals(MailFill.Step.FAILED, drain(server, server.queue(), filled));
+        assertEquals("asked once, never again in a loop", List.of("INBOX walk"), server.asked);
+
+        server.failing = null;
+        assertEquals(MailFill.Step.DONE, drain(server, server.queue(), filled));
+        assertEquals(List.of("INBOX", "Sent"), filled);
+    }
+
+    @Test
+    public void aPassMeetingTheLinksRoundWaitsForItThenAsksForTheChanges() throws Exception {
+        Server server = new Server(GRAPH, "INBOX", "inbox", 20, 1);
+        String inbox = store.collectionOf(EMAIL, "INBOX");
+        server.asked.clear();
+
+        CountDownLatch walking = new CountDownLatch(1);
+        CountDownLatch answered = new CountDownLatch(1);
+        server.walking =
+                () -> {
+                    walking.countDown();
+                    try {
+                        answered.await();
+                    } catch (InterruptedException interrupted) {
+                        throw new AssertionError(interrupted);
+                    }
+                };
+        ExecutorService jobs = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> fill = jobs.submit(() -> server.driver().fill(inbox));
+            assertTrue("the fill walks the delta", walking.await(10, TimeUnit.SECONDS));
+
+            Thread[] passing = new Thread[1];
+            Future<?> pass =
+                    jobs.submit(
+                            () -> {
+                                passing[0] = Thread.currentThread();
+                                server.driver().sync(inbox);
+                            });
+            // NOTE: parked on the mailbox's lock, or in a walk of its own.
+            while (passing[0] == null || passing[0].getState() != Thread.State.WAITING) {
+                Thread.sleep(5);
+            }
+            answered.countDown();
+            fill.get(10, TimeUnit.SECONDS);
+            pass.get(10, TimeUnit.SECONDS);
+        } finally {
+            answered.countDown();
+            jobs.shutdownNow();
+        }
+        assertEquals(List.of("INBOX walk", "INBOX changes"), server.asked);
     }
 }

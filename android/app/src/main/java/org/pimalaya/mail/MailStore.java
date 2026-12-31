@@ -1322,6 +1322,18 @@ public final class MailStore {
         return new Coverage(null, null, false, null);
     }
 
+    /** Whether a mailbox holds a checkpoint, its next pass then a delta. */
+    boolean checkpointed(String collection) {
+        PimdirSql.Bound bound =
+                PimdirSql.bind(
+                        "LOAD_CHECKPOINT",
+                        PimdirSql.values(
+                                "collection", collection, "source", PimdirStorage.SERVER));
+        try (Cursor cursor = PimdirDb.query(items.readable(), bound)) {
+            return cursor.moveToFirst() && !cursor.isNull(0);
+        }
+    }
+
     /**
      * How far down the merged list may show a query's collections, or null.
      *

@@ -1049,7 +1049,9 @@ public final class SyncCoordinator implements MailSync {
         List<MailFill.Queue> queues = new ArrayList<>();
         List<String> emails = new ArrayList<>();
         for (AccountEntry account : passes.accountsFor(PimDomain.MAIL)) {
-            MailFill.Queue queue = new MailFill.Queue(host, mail, account.email);
+            MailFill.Queue queue =
+                    new MailFill.Queue(
+                            host, mail, account.email, account.server(PimDomain.MAIL));
             WorkerPool<MailSession> pool = listingPool(account);
             String accountId = passes.accountIdOf(account.email);
             queues.add(queue);
@@ -1085,7 +1087,7 @@ public final class SyncCoordinator implements MailSync {
                                         MailEngine engine =
                                                 new MailEngine(pimdir, clients, session, accountId);
                                         try {
-                                            engine.widen(collection, MailEngine.FILL_CHUNK);
+                                            engine.fill(collection);
                                         } finally {
                                             remote.addAndGet(engine.remoteSoFar());
                                         }

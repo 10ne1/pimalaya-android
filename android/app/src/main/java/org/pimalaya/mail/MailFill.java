@@ -5,9 +5,12 @@ import android.content.Context;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.pimalaya.account.AccountActivation;
 import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
+import org.pimalaya.client.Account;
+import org.pimalaya.client.Protocol;
 
 /**
  * Which mailbox the background fill lists next, a chunk at a time.
@@ -16,7 +19,9 @@ import org.pimalaya.account.PimDomain;
  * before any fill chunk; then the list reaches the most recent floor, so that
  * mailbox fills first, as a k-way merge draws. A chunk is {@link
  * MailEngine#FILL_CHUNK} messages, never a time span; account-wide steps
- * (Gmail, JMAP) are not filled.
+ * (Gmail, JMAP) are not filled. Once all are whole, a Graph account's still
+ * holding no delta link have it made ({@link MailEngine#fill}), so no pass the
+ * user waits on walks them.
  */
 public final class MailFill {
     private MailFill() {}
@@ -29,16 +34,26 @@ public final class MailFill {
      * most recent floor.
      */
     static MailStore.Edge next(List<MailStore.Edge> edges) {
+        MailStore.Edge never = first(edges, edge -> !edge.listed);
+        if (never != null) {
+            return never;
+        }
+        MailStore.Edge first = deepest(edges, true);
+        return first != null ? first : deepest(edges, false);
+    }
+
+    /** The first mailbox {@code wanted}, the inbox then the sent mail ahead. */
+    private static MailStore.Edge first(
+            List<MailStore.Edge> edges, Predicate<MailStore.Edge> wanted) {
         for (String role : new String[] {"inbox", "sent", null}) {
             for (MailStore.Edge edge : edges) {
                 boolean kind = role == null ? !isLeading(edge.role) : role.equals(edge.role);
-                if (kind && !edge.listed) {
+                if (kind && wanted.test(edge)) {
                     return edge;
                 }
             }
         }
-        MailStore.Edge first = deepest(edges, true);
-        return first != null ? first : deepest(edges, false);
+        return null;
     }
 
     /** The listed mailbox holding the most recent floor, of a kind. */
@@ -83,7 +98,7 @@ public final class MailFill {
     public enum Step {
         /** Not allowed now (background, metered, another sync): resumed later. */
         PAUSED,
-        /** Every mailbox is whole within its bound. */
+        /** Every mailbox is whole within its bound, its link made. */
         DONE,
         /** A chunk failed: stopped, resumed later. */
         FAILED,
@@ -103,16 +118,20 @@ public final class MailFill {
         private final MailStore mail;
         private final String accountEmail;
 
+        /** Whether a listing hands no checkpoint, so the fill makes it. */
+        private final boolean links;
+
         /** The mailboxes a job holds, by collection. */
         private final Set<String> busy = new HashSet<>();
 
         private boolean failed;
 
-        /** The queue of one account's mailboxes in {@code mail}. */
-        public Queue(Context context, MailStore mail, String accountEmail) {
+        /** The queue of one account's mailboxes, on {@code server}. */
+        public Queue(Context context, MailStore mail, String accountEmail, Account server) {
             this.context = context;
             this.mail = mail;
             this.accountEmail = accountEmail;
+            this.links = server.info().protocol() == Protocol.GRAPH;
         }
 
         /**
@@ -128,7 +147,7 @@ public final class MailFill {
             }
             List<MailStore.Edge> edges = edges(context, mail, accountEmail);
             edges.removeIf(edge -> busy.contains(edge.collection));
-            MailStore.Edge edge = next(edges);
+            MailStore.Edge edge = due(edges);
             if (edge != null) {
                 busy.add(edge.collection);
             }
@@ -155,7 +174,16 @@ public final class MailFill {
             if (!allowed) {
                 return Step.PAUSED;
             }
-            return next(edges(context, mail, accountEmail)) == null ? Step.DONE : Step.PAUSED;
+            return due(edges(context, mail, accountEmail)) == null ? Step.DONE : Step.PAUSED;
+        }
+
+        /** The mailbox to list next, else to make the link of. */
+        private MailStore.Edge due(List<MailStore.Edge> edges) {
+            MailStore.Edge edge = next(edges);
+            if (edge != null || !links) {
+                return edge;
+            }
+            return first(edges, whole -> !mail.checkpointed(whole.collection));
         }
     }
 }

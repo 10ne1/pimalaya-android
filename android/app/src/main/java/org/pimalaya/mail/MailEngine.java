@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -125,10 +126,20 @@ public final class MailEngine extends PimdirEngine {
      * <p>Within the bound on {@code Date}; no checkpoint is bound to a scope,
      * so a widened bound lists only the band it lacks. No hydrate or upgrade
      * after: a summary is a message's ordinary state, and listings name all.
+     *
+     * <p>Under the mailbox's lock, the fill's rounds being a pass's too
+     * ({@link #fill}): of two walks of one round, the first to close it would
+     * take for gone what the other had yet to list.
      */
     public void sync(String collection) {
         step(Progress.STAGE_SERVER, 0);
-        list(collection, scopeOf(collection));
+        ReentrantLock lock = locks.collection(PimdirSummary.MAIL, collection);
+        lock.lock();
+        try {
+            list(collection, scopeOf(collection));
+        } finally {
+            lock.unlock();
+        }
     }
 
     /**
@@ -158,6 +169,18 @@ public final class MailEngine extends PimdirEngine {
                         + " ms");
         list(collection, MailScope.clamp(floor, bound));
         return true;
+    }
+
+    /**
+     * One step of the background fill on a mailbox ({@link MailFill}).
+     *
+     * <p>Its next chunk, else, whole within its bound, the pass that makes
+     * its Graph delta link.
+     */
+    public void fill(String collection) {
+        if (!widen(collection, FILL_CHUNK)) {
+            sync(collection);
+        }
     }
 
     /**
@@ -577,7 +600,8 @@ public final class MailEngine extends PimdirEngine {
      *
      * <p>A round then lists changes, a first chunk its band. Graph lands a
      * first chunk by {@code /messages} with no delta link; a later round over
-     * the covered scope makes that link.
+     * the covered scope makes that link, the fill's ({@link #fill}) or a
+     * pass's.
      */
     boolean covered(String collection, MailRequest.Scope scope) {
         MailStore.Coverage coverage = mail().coverage(collection);

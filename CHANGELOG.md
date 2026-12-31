@@ -74,3 +74,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Fixed an event removing its own every occurrence (`RRULE:FREQ=MINUTELY` beside `EXRULE:FREQ=MINUTELY`), which an invitation is enough to add, holding the sync and the agenda for ever.
 - Fixed a connection a stopped request left waiting for its reply being reused, its late reply read as the next request's.
 - Fixed an IMAP session failing its next command after an internal error cut one off.
+- Fixed the first refresh after adding a Microsoft account walking every folder: the background download now readies it.
