@@ -2044,4 +2044,136 @@ public class MailMoveTest {
         assertEquals("gone", state(trash, lunch.draftId));
         assertEquals("gone", state(sent, lunch.draftId));
     }
+
+    @Test
+    public void aJmapDeleteTwiceBeforeASyncInTwoMailboxesDestroysIt() throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Work", ""),
+                        new Mailbox("all", "all")));
+        Server server = jmap();
+        String work = store.collectionOf(EMAIL, "Work");
+        String all = store.collectionOf(EMAIL, "all");
+        synced(work);
+        synced(all);
+        server.pages.put("Work", delta(new JSONArray(), "h1"));
+        server.pages.put("all", delta(new JSONArray(), "h1"));
+        file(work, named("42", "Hello"));
+        file(all, named("42", "Hello"));
+
+        stager().stageDelete(store.message(inbox, "42"));
+        assertEquals(
+                MailStager.Deletion.ERASED, stager().stageDelete(store.message(trash, "42")));
+        assertEquals("gone", state(trash, "42"));
+        assertEquals("deleted", state(inbox, "42"));
+        assertEquals("deleted", state(work, "42"));
+        assertEquals("deleted", state(all, "42"));
+
+        sync(server, inbox);
+        assertEquals(List.of("relocate INBOX 42 Trash", "destroy Trash 42"), server.calls);
+        server.gone.add("42");
+        sync(server, work);
+        sync(server, all);
+        sync(server, trash);
+        assertEquals("gone", state(inbox, "42"));
+        assertEquals("gone", state(work, "42"));
+        assertEquals("gone", state(all, "42"));
+        assertEquals("gone", state(trash, "42"));
+    }
+
+    @Test
+    public void aGmailDeleteTwiceBeforeASyncWithAStarDestroysIt() throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("STARRED", "flagged"),
+                        new Mailbox("Work", "")));
+        MailPolicy.markAccountWide(context, accountId, true);
+        MailPolicy.markAllMail(context, accountId, true);
+        String starred = store.collectionOf(EMAIL, "STARRED");
+        String work = store.collectionOf(EMAIL, "Work");
+        synced(inbox);
+        synced(trash);
+        synced(starred);
+        synced(work);
+        file(starred, named("42", "Hello"));
+        file(work, named("42", "Hello"));
+        Server server = serverOf("google://jane@gmail.com");
+        for (String mailbox : new String[] {"INBOX", "Trash", "STARRED", "Work"}) {
+            server.pages.put(mailbox, delta(new JSONArray(), "h1"));
+        }
+
+        stager().stageDelete(store.message(inbox, "42"));
+        assertEquals(
+                MailStager.Deletion.ERASED, stager().stageDelete(store.message(trash, "42")));
+        assertEquals("gone", state(trash, "42"));
+        assertEquals("deleted", state(inbox, "42"));
+        assertEquals("deleted", state(starred, "42"));
+        assertEquals("deleted", state(work, "42"));
+
+        sync(server, inbox);
+        assertEquals(List.of("destroy INBOX 42"), server.calls);
+        server.gone.add("42");
+        sync(server, starred);
+        sync(server, work);
+        sync(server, trash);
+        assertEquals("gone", state(inbox, "42"));
+        assertEquals("gone", state(starred, "42"));
+        assertEquals("gone", state(work, "42"));
+        assertEquals("gone", state(trash, "42"));
+    }
+
+    @Test
+    public void anImapDeleteTwiceBeforeASyncLeavesACopyElsewhereAlone() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, false);
+        String archive = store.collectionOf(EMAIL, "Archive");
+        synced(inbox);
+        synced(archive);
+        file(archive, named("42", "Hello"));
+        Server server = serverOf("imaps://imap.example.org:993");
+        for (String mailbox : new String[] {"INBOX", "Trash", "Archive"}) {
+            server.pages.put(mailbox, delta(new JSONArray(), "h1"));
+        }
+
+        stager().stageDelete(store.message(inbox, "42"));
+        assertEquals(
+                MailStager.Deletion.ERASED, stager().stageDelete(store.message(trash, "42")));
+        assertEquals("live", state(archive, "42"));
+
+        sync(server, inbox);
+        sync(server, archive);
+        sync(server, trash);
+        assertEquals(List.of("destroy INBOX 42"), server.calls);
+        assertEquals("gone", state(inbox, "42"));
+        assertEquals("live", state(archive, "42"));
+    }
+
+    @Test
+    public void aJmapMoveWhoseTargetLandedFirstStillDetaches() throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Work", "")));
+        Server server = jmap();
+        String work = store.collectionOf(EMAIL, "Work");
+        synced(work);
+        stager().stageMove(store.message(inbox, "42"), work);
+        server.pages.put("Work", delta(new JSONArray().put(named("42", "Hello")), "h2"));
+        sync(server, work);
+        sync(server, inbox);
+
+        assertEquals(List.of("detach INBOX 42"), server.calls);
+        assertEquals("live", state(work, "42"));
+        assertEquals("gone", state(inbox, "42"));
+    }
 }
