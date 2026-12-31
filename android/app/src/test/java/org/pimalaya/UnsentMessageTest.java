@@ -680,4 +680,34 @@ public class UnsentMessageTest {
         assertEquals(1, listed("Drafts").size());
         assertEquals("Saved without trash", listed("Drafts").get(0).subject);
     }
+
+    /** Sending with an unparsed recipient refuses before queuing and stays open. */
+    @Test
+    public void sendingToAnUnparsedRecipientRefusesBeforeQueuingAndLeavesComposerOpen() {
+        MainActivity host = start().get();
+        type(host);
+        ((ChipField) host.findViewById(R.id.compose_to))
+                .set("ann@example.com, jösé@example.com");
+
+        ShadowDialog.reset();
+        host.compose.send();
+        settled(host);
+
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull("error dialog shown", dialog);
+        assertTrue("error dialog showing", dialog.isShowing());
+        CharSequence message =
+                ((android.widget.TextView) dialog.findViewById(android.R.id.message)).getText();
+        assertTrue("error names recipient: " + message, message.toString().contains("jösé@example.com"));
+        dialog.dismiss();
+
+        assertEquals("nothing queued", 0, store().outbox().outgoing(JANE).size());
+        assertEquals("no sent copy staged", List.of(), listed("Sent"));
+        assertEquals("still on composer", Panels.COMPOSE, host.screen);
+        assertTrue("still writing", host.compose.isWriting());
+
+        host.compose.saveDraft();
+        settled(host);
+        assertEquals("draft still saves", 1, listed("Drafts").size());
+    }
 }
