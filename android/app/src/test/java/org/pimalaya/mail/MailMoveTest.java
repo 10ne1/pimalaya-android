@@ -246,6 +246,10 @@ public class MailMoveTest {
 
     /** Files one listed member as the sync would: bound, agreed, clean. */
     private void file(String collection, JSONObject member) throws JSONException {
+        JSONArray flags = member.optJSONArray("flags");
+        if (flags == null) {
+            flags = new JSONArray();
+        }
         JSONObject placement =
                 new JSONObject()
                         .put("collection", collection)
@@ -255,8 +259,8 @@ public class MailMoveTest {
                         .put("status", "clean")
                         .put("summary", member.getJSONObject("summary"))
                         .put("sortKey", member.getString("sortKey"))
-                        .put("flags", new JSONArray())
-                        .put("base", new JSONObject().put("flags", new JSONArray()));
+                        .put("flags", flags)
+                        .put("base", new JSONObject().put("flags", flags));
         write(new JSONObject().put("op", "upsert").put("placement", placement));
     }
 
@@ -1862,5 +1866,123 @@ public class MailMoveTest {
         assertEquals(List.of("draft Drafts Lunch"), server.calls);
         assertEquals(List.of(), other.calls);
         assertEquals(List.of("Lunch"), draftSubjects());
+    }
+
+    @Test
+    public void aDiscardedUploadedDraftRestoresToDraftsOnJmap() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        JSONObject own = named("9", "Mine");
+        own.put(
+                "flags",
+                new JSONArray()
+                        .put(Flags.Marker.SEEN.wire())
+                        .put(Flags.Marker.DRAFT.wire()));
+        own.put(
+                "summary",
+                PimdirSummary.mail(
+                        "9@example.org", "Mine", "", EMAIL, null, "2026-10-07T08:00:00Z", 0,
+                        false));
+        file(trash, own);
+
+        MailStore.StoredMessage trashed = store.message(trash, "9");
+        assertEquals(drafts, store.restoresTo(trashed));
+        stager().stageMove(trashed, store.restoresTo(trashed));
+        assertEquals("live", state(drafts, "9"));
+        assertEquals("deleted", state(trash, "9"));
+
+        sync(server, trash);
+        assertEquals(List.of("relocate Trash 9 Drafts"), server.calls);
+        server.pages.put("Drafts", delta(new JSONArray().put(own), "h2"));
+        sync(server, drafts);
+        assertEquals(List.of("Mine"), draftSubjects());
+        assertEquals("gone", state(sent, "9"));
+        assertEquals("gone", state(trash, "9"));
+    }
+
+    @Test
+    public void aDiscardedUploadedDraftRestoresToDraftsOnImap() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, false);
+        drafts();
+        Server server = serverOf("imaps://imap.example.org:993");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        JSONObject own = named("9", "Mine");
+        own.put(
+                "flags",
+                new JSONArray()
+                        .put(Flags.Marker.SEEN.wire())
+                        .put(Flags.Marker.DRAFT.wire()));
+        own.put(
+                "summary",
+                PimdirSummary.mail(
+                        "9@example.org", "Mine", "", EMAIL, null, "2026-10-07T08:00:00Z", 0,
+                        false));
+        file(trash, own);
+
+        MailStore.StoredMessage trashed = store.message(trash, "9");
+        assertEquals(drafts, store.restoresTo(trashed));
+        stager().stageMove(trashed, store.restoresTo(trashed));
+        sync(server, trash);
+        assertEquals(List.of("relocate Trash 9 Drafts"), server.calls);
+        server.pages.put("Drafts", delta(new JSONArray().put(own), "h2"));
+        sync(server, drafts);
+        assertEquals(List.of("Mine"), draftSubjects());
+        assertEquals("gone", state(sent, "9"));
+        assertEquals("gone", state(trash, "9"));
+    }
+
+    @Test
+    public void aDiscardedUnuploadedDraftRestoresToDraftsAndIsFiledOnJmap() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        stager().stageDelete(store.message(drafts, lunch.draftId));
+        sync(server, drafts);
+        sync(server, trash);
+        assertEquals(List.of(), server.calls);
+
+        MailStore.StoredMessage trashed = store.message(trash, lunch.draftId);
+        assertNotNull(trashed);
+        assertEquals(drafts, store.restoresTo(trashed));
+        stager().stageMove(trashed, store.restoresTo(trashed));
+        assertEquals(List.of("Lunch"), draftSubjects());
+
+        sync(server, drafts);
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts Lunch"), server.calls);
+        assertEquals(List.of("Lunch"), draftSubjects());
+        assertEquals("gone", state(trash, lunch.draftId));
+        assertEquals("gone", state(sent, lunch.draftId));
+    }
+
+    @Test
+    public void aDiscardedUnuploadedDraftRestoresToDraftsAndIsFiledOnImap() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, false);
+        drafts();
+        Server server = serverOf("imaps://imap.example.org:993");
+        server.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        MessageCompose.Prefill lunch = saved("Lunch", null);
+        stager().stageDelete(store.message(drafts, lunch.draftId));
+
+        MailStore.StoredMessage trashed = store.message(trash, lunch.draftId);
+        assertNotNull(trashed);
+        assertEquals(drafts, store.restoresTo(trashed));
+        stager().stageMove(trashed, store.restoresTo(trashed));
+        assertEquals(List.of("Lunch"), draftSubjects());
+
+        sync(server, drafts);
+        sync(server, trash);
+        assertEquals(List.of("draft Drafts Lunch"), server.calls);
+        assertEquals(List.of("Lunch"), draftSubjects());
+        assertEquals("gone", state(trash, lunch.draftId));
+        assertEquals("gone", state(sent, lunch.draftId));
     }
 }

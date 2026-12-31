@@ -245,7 +245,7 @@ Deleting SHALL ask first, from the reader and from a selection alike. Where the 
 - THEN it shows in the trash at once, and the next sync of the inbox moves it into the trash on the server, the trash still not listed by that mailbox's sync (MailMoveTest `aDeleteIntoATrashNeverListedIsStagedAndPushed`)
 
 ### Requirement: A message is restored from Deleted items
-Restoring a message SHALL stage a move out of the trash, asking for no mailbox: back to where it was deleted from when the server has not been told of the delete yet, else into the sent mail for a message the account's own address sent, else into the inbox. It SHALL leave Deleted items at once and show there. A move not pushed yet that is staged again, a restore of a delete or a delete of a restore, SHALL take the first one back rather than stage a second, the message's marks kept.
+Restoring a message SHALL stage a move out of the trash, asking for no mailbox: back to where it was deleted from when the server has not been told of the delete yet, else into the drafts mailbox for a message marked `\Draft` where the account has one (carried from `$draft` on JMAP), else into the sent mail for a message the account's own address sent, else into the inbox. It SHALL leave Deleted items at once and show there. A move not pushed yet that is staged again, a restore of a delete or a delete of a restore, SHALL take the first one back rather than stage a second, the message's marks kept.
 
 A JMAP server may file the message elsewhere than asked, by what else it is marked. A row staged by a move the server took, dated within what its mailbox lists, that the mailbox's next listing does not name SHALL be withdrawn, the message showing where the listings name it; a mailbox still filling, or never listed, SHALL withdraw nothing.
 
@@ -253,6 +253,11 @@ A JMAP server may file the message elsewhere than asked, by what else it is mark
 - GIVEN a message sent from the account, in the trash of a JMAP server
 - WHEN it is restored
 - THEN it is in the sent mail once, and in the inbox not at all
+
+#### Scenario: A discarded draft restored
+- GIVEN a draft in the trash of a JMAP or IMAP server, marked `\Draft`
+- WHEN it is restored
+- THEN it moves back to the drafts mailbox, and is in the sent mail not at all
 
 #### Scenario: Restored elsewhere
 - GIVEN a message the server files under a mailbox of its own once out of the trash
