@@ -133,6 +133,11 @@ public final class MailEngine extends PimdirEngine {
                 : offline.lookupMessages(links, accountId, collection);
     }
 
+    /** The mailbox's process-wide sync lock, keyed by its collection id. */
+    private ReentrantLock lock(String collection) {
+        return locks.collection(PimdirSummary.MAIL, collection);
+    }
+
     /**
      * Reconciles one mailbox with its server: list, then push what is staged.
      *
@@ -148,10 +153,10 @@ public final class MailEngine extends PimdirEngine {
      * take for gone what the other had yet to list.
      */
     public void sync(String collection) {
-        step(Progress.STAGE_SERVER, 0);
-        ReentrantLock lock = locks.collection(PimdirSummary.MAIL, collection);
+        ReentrantLock lock = lock(collection);
         lock.lock();
         try {
+            step(Progress.STAGE_SERVER, 0);
             List<String> awaited = awaited(collection);
             list(collection, scopeOf(collection));
             synchronized (locks.store) {
@@ -216,25 +221,31 @@ public final class MailEngine extends PimdirEngine {
      * chunk; a round under way resumes. Only the band lists, every backend.
      */
     public boolean widen(String collection, int count) {
-        String bound = bound(collection);
-        MailStore.Coverage coverage = mail().coverage(collection);
-        if (coverage.filling || coverage.at == null) {
-            sync(collection);
+        ReentrantLock lock = lock(collection);
+        lock.lock();
+        try {
+            String bound = bound(collection);
+            MailStore.Coverage coverage = mail().coverage(collection);
+            if (coverage.filling || coverage.at == null) {
+                sync(collection);
+                return true;
+            }
+            if (!MailScope.limits(coverage.since, bound)) {
+                return false;
+            }
+            step(Progress.STAGE_SERVER, 0);
+            long started = System.nanoTime();
+            String floor = timedFloor(collection, coverage.since, count);
+            Log.d(
+                    "pimalaya",
+                    "mail widen " + collection + " by " + count + " below " + coverage.since
+                            + ": floor " + floor + " in " + (System.nanoTime() - started) / 1_000_000
+                            + " ms");
+            list(collection, MailScope.clamp(floor, bound));
             return true;
+        } finally {
+            lock.unlock();
         }
-        if (!MailScope.limits(coverage.since, bound)) {
-            return false;
-        }
-        step(Progress.STAGE_SERVER, 0);
-        long started = System.nanoTime();
-        String floor = timedFloor(collection, coverage.since, count);
-        Log.d(
-                "pimalaya",
-                "mail widen " + collection + " by " + count + " below " + coverage.since
-                        + ": floor " + floor + " in " + (System.nanoTime() - started) / 1_000_000
-                        + " ms");
-        list(collection, MailScope.clamp(floor, bound));
-        return true;
     }
 
     /**
@@ -256,13 +267,19 @@ public final class MailEngine extends PimdirEngine {
      * under way syncs as {@link #sync} does.
      */
     void syncSince(String collection, String since) {
-        MailStore.Coverage coverage = mail().coverage(collection);
-        if (coverage.filling || coverage.at != null) {
-            sync(collection);
-            return;
+        ReentrantLock lock = lock(collection);
+        lock.lock();
+        try {
+            MailStore.Coverage coverage = mail().coverage(collection);
+            if (coverage.filling || coverage.at != null) {
+                sync(collection);
+                return;
+            }
+            step(Progress.STAGE_SERVER, 0);
+            list(collection, MailScope.clamp(since, bound(collection)));
+        } finally {
+            lock.unlock();
         }
-        step(Progress.STAGE_SERVER, 0);
-        list(collection, MailScope.clamp(since, bound(collection)));
     }
 
     /**
@@ -272,14 +289,20 @@ public final class MailEngine extends PimdirEngine {
      * whole of a mailbox never listed.
      */
     boolean reach(String collection, String since) {
-        String floor = MailScope.clamp(since, bound(collection));
-        MailStore.Coverage coverage = mail().coverage(collection);
-        if (coverage.at != null && !coverage.filling && !MailScope.limits(coverage.since, floor)) {
-            return false;
+        ReentrantLock lock = lock(collection);
+        lock.lock();
+        try {
+            String floor = MailScope.clamp(since, bound(collection));
+            MailStore.Coverage coverage = mail().coverage(collection);
+            if (coverage.at != null && !coverage.filling && !MailScope.limits(coverage.since, floor)) {
+                return false;
+            }
+            step(Progress.STAGE_SERVER, 0);
+            list(collection, floor);
+            return true;
+        } finally {
+            lock.unlock();
         }
-        step(Progress.STAGE_SERVER, 0);
-        list(collection, floor);
-        return true;
     }
 
     /**
@@ -513,24 +536,30 @@ public final class MailEngine extends PimdirEngine {
      * bodies download under.
      */
     List<Named> land(String collection, List<Named> items, String checkpoint) {
-        boolean empty;
-        synchronized (locks.store) {
-            empty = !offline.bindsAny(collection);
-        }
-        landing = new Landing(items, checkpoint, empty);
+        ReentrantLock lock = lock(collection);
+        lock.lock();
         try {
-            String bound = bound(collection);
-            MailStore.Coverage coverage = mail().coverage(collection);
-            String since = coverage.at != null ? MailScope.clamp(coverage.since, bound) : bound;
-            Log.d(
-                    "pimalaya",
-                    "mail step " + collection + " (" + items.size() + "): "
-                            + clients.offline().syncImmutable(this, collection, since, false));
-            MailState.of(pimdir.context()).relisted(collection);
+            boolean empty;
+            synchronized (locks.store) {
+                empty = !offline.bindsAny(collection);
+            }
+            landing = new Landing(items, checkpoint, empty);
+            try {
+                String bound = bound(collection);
+                MailStore.Coverage coverage = mail().coverage(collection);
+                String since = coverage.at != null ? MailScope.clamp(coverage.since, bound) : bound;
+                Log.d(
+                        "pimalaya",
+                        "mail step " + collection + " (" + items.size() + "): "
+                                + clients.offline().syncImmutable(this, collection, since, false));
+                MailState.of(pimdir.context()).relisted(collection);
+            } finally {
+                landing = null;
+            }
+            return stored(collection, items);
         } finally {
-            landing = null;
+            lock.unlock();
         }
-        return stored(collection, items);
     }
 
     /** The members the store binds, each under the key it filed it by. */

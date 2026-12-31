@@ -48,11 +48,18 @@ import org.robolectric.RuntimeEnvironment;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Every mail action is a pimdir mutation shown at once, synced as staged.
@@ -2175,5 +2182,176 @@ public class MailMoveTest {
         assertEquals(List.of("detach INBOX 42"), server.calls);
         assertEquals("live", state(work, "42"));
         assertEquals("gone", state(inbox, "42"));
+    }
+
+    @Test
+    public void twoEnginesOnOneMailboxDoNotOverlapAndPushACreateOnce() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        drafts();
+        Server setup = serverOf("jmap://api.example.org");
+        setup.pages.put("Drafts", round(new JSONArray(), "h0"));
+        sync(setup, drafts);
+        saved("Lunch", null);
+        AtomicInteger active = new AtomicInteger();
+        AtomicBoolean overlapped = new AtomicBoolean();
+        CountDownLatch firstListing = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        List<String> pushed = Collections.synchronizedList(new ArrayList<>());
+
+        Server first =
+                new Server(MailWire.session(new Account("jmap://api.example.org", "", "t", null))) {
+                    @Override
+                    public MailPage enumerateMailbox(
+                            MailSession session, String mailbox, MailRequest request) {
+                        if (active.incrementAndGet() > 1) {
+                            overlapped.set(true);
+                        }
+                        firstListing.countDown();
+                        try {
+                            assertTrue(releaseFirst.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException interrupted) {
+                            throw new AssertionError(interrupted);
+                        } finally {
+                            active.decrementAndGet();
+                        }
+                        return super.enumerateMailbox(session, mailbox, request);
+                    }
+
+                    @Override
+                    public void fileDraft(MailSession session, String mailbox, byte[] source) {
+                        super.fileDraft(session, mailbox, source);
+                        pushed.add(calls.get(calls.size() - 1));
+                    }
+                };
+        Server second =
+                new Server(MailWire.session(new Account("jmap://api.example.org", "", "t", null))) {
+                    @Override
+                    public MailPage enumerateMailbox(
+                            MailSession session, String mailbox, MailRequest request) {
+                        if (active.incrementAndGet() > 1) {
+                            overlapped.set(true);
+                        }
+                        releaseFirst.countDown();
+                        active.decrementAndGet();
+                        return super.enumerateMailbox(session, mailbox, request);
+                    }
+
+                    @Override
+                    public void fileDraft(MailSession session, String mailbox, byte[] source) {
+                        super.fileDraft(session, mailbox, source);
+                        pushed.add(calls.get(calls.size() - 1));
+                    }
+                };
+        first.pages.put("Drafts", delta(new JSONArray(), "h1"));
+        second.pages.put("Drafts", delta(new JSONArray(), "h1"));
+
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread one =
+                new Thread(
+                        () -> {
+                            try {
+                                first.engine.sync(drafts);
+                            } catch (Throwable error) {
+                                failure.compareAndSet(null, error);
+                            }
+                        });
+        Thread two =
+                new Thread(
+                        () -> {
+                            try {
+                                second.engine.sync(drafts);
+                            } catch (Throwable error) {
+                                failure.compareAndSet(null, error);
+                            }
+                        });
+        one.start();
+        assertTrue(firstListing.await(5, TimeUnit.SECONDS));
+        two.start();
+        ReentrantLock lock = pimdir.locks().collection(PimdirSummary.MAIL, drafts);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!lock.hasQueuedThread(two)
+                && releaseFirst.getCount() > 0
+                && System.nanoTime() < deadline) {
+            Thread.yield();
+        }
+        releaseFirst.countDown();
+        one.join(5000);
+        two.join(5000);
+        if (failure.get() != null) {
+            throw new AssertionError(failure.get());
+        }
+        assertFalse("two runs overlapped on one mailbox", overlapped.get());
+        assertEquals(List.of("draft Drafts Lunch"), pushed);
+    }
+
+    @Test
+    public void twoEnginesOnDifferentMailboxesRunSideBySide() throws Exception {
+        jmap();
+        CountDownLatch inboxEntered = new CountDownLatch(1);
+        CountDownLatch sentEntered = new CountDownLatch(1);
+
+        Server first =
+                new Server(MailWire.session(new Account("jmap://api.example.org", "", "t", null))) {
+                    @Override
+                    public MailPage enumerateMailbox(
+                            MailSession session, String mailbox, MailRequest request) {
+                        inboxEntered.countDown();
+                        try {
+                            assertTrue(
+                                    "sent ran beside inbox",
+                                    sentEntered.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException interrupted) {
+                            throw new AssertionError(interrupted);
+                        }
+                        return super.enumerateMailbox(session, mailbox, request);
+                    }
+                };
+        Server second =
+                new Server(MailWire.session(new Account("jmap://api.example.org", "", "t", null))) {
+                    @Override
+                    public MailPage enumerateMailbox(
+                            MailSession session, String mailbox, MailRequest request) {
+                        sentEntered.countDown();
+                        try {
+                            assertTrue(
+                                    "inbox ran beside sent",
+                                    inboxEntered.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException interrupted) {
+                            throw new AssertionError(interrupted);
+                        }
+                        return super.enumerateMailbox(session, mailbox, request);
+                    }
+                };
+        first.pages.put("INBOX", delta(new JSONArray(), "h1"));
+        second.pages.put("Sent", delta(new JSONArray(), "h1"));
+
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Thread one =
+                new Thread(
+                        () -> {
+                            try {
+                                first.engine.sync(inbox);
+                            } catch (Throwable error) {
+                                failure.compareAndSet(null, error);
+                            }
+                        });
+        Thread two =
+                new Thread(
+                        () -> {
+                            try {
+                                second.engine.sync(sent);
+                            } catch (Throwable error) {
+                                failure.compareAndSet(null, error);
+                            }
+                        });
+        one.start();
+        two.start();
+        one.join(5000);
+        two.join(5000);
+        if (failure.get() != null) {
+            throw new AssertionError(failure.get());
+        }
+        assertFalse(one.isAlive());
+        assertFalse(two.isAlive());
     }
 }
