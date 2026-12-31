@@ -162,8 +162,10 @@ public final class DeletedItemsPage {
                 host.toast(host.getString(R.string.sync_busy));
                 return;
             }
+            if (!sync.loadMore(listed.steps)) {
+                return;
+            }
             host.findViewById(R.id.deleted_progress).setVisibility(View.VISIBLE);
-            sync.loadMore(listed.steps);
         }
         shown.merge(section, SHOWN, Integer::sum);
         if (section != R.string.domain_mail) {
