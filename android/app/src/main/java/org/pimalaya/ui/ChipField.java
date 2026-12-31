@@ -42,6 +42,9 @@ public final class ChipField extends ViewGroup {
     /** How a chip's remove action is described, its entry the argument. */
     private int removeLabel = R.string.compose_remove_recipient;
 
+    /** Told when an entry is typed, added or removed; null for nobody. */
+    private Runnable onChanged;
+
     /** Inflated from a layout. */
     public ChipField(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -72,6 +75,7 @@ public final class ChipField extends ViewGroup {
                         if (typed.matches(".*" + separators + ".*")) {
                             commit(typed);
                         }
+                        changed();
                     }
                 });
         input.setOnEditorActionListener(
@@ -187,8 +191,21 @@ public final class ChipField extends ViewGroup {
                 view -> {
                     addresses.remove(indexOfChild(view));
                     removeView(view);
+                    changed();
                 });
         addView(chip, getChildCount() - 1);
+        changed();
+    }
+
+    /** Runs whenever an entry is typed, added or removed. */
+    public void setOnChanged(Runnable onChanged) {
+        this.onChanged = onChanged;
+    }
+
+    private void changed() {
+        if (onChanged != null) {
+            onChanged.run();
+        }
     }
 
     @Override

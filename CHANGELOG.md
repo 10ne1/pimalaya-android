@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added drafts: saved from the composer into the account's drafts mailbox, opened from it to go on writing.
 
   Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail.
+- Added the composer's state in its bar: *Draft*, *Not saved* or when it was saved, the save button inert with nothing new to save.
 - Added the recipients on a draft's row, marked *Draft*, in place of the reader's own address.
 - Added sending messages and saved drafts out by themselves, as soon as they are written, on mobile data too.
 - Added the synced mailboxes in the drawer, one tap showing each alone, the inbox with its unread count, the drafts with their count. The account's settings choose which carry one, of the unread messages or of all.
