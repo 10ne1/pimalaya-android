@@ -241,6 +241,22 @@ public class MainActivity extends Host
     /** The contact editor over the form (built in onCreate). */
     private ContactEditor editor;
 
+    /** This screen's listeners on {@link AppState} and the search index. */
+    private final Runnable onBackgroundEnd = () -> main.post(this::backgroundEnded);
+
+    private final Runnable onUploadEnd = () -> main.post(this::uploadEnded);
+
+    private final Runnable onFolded =
+            () ->
+                    postAlive(
+                            () -> {
+                                if (screen == Panels.CALENDAR) {
+                                    calendarList.reload();
+                                } else if (screen == Panels.CONTACTS) {
+                                    contactsList.reload();
+                                }
+                            });
+
     {
         screen = PANEL_ROOT;
     }
@@ -297,17 +313,7 @@ public class MainActivity extends Host
         // which a refresh fills after the store moves: the one shown reloads
         // once it folded what moved.
         if (pimdir.index() != null) {
-            pimdir.index()
-                    .onFolded(
-                            () ->
-                                    postAlive(
-                                            () -> {
-                                                if (screen == Panels.CALENDAR) {
-                                                    calendarList.reload();
-                                                } else if (screen == Panels.CONTACTS) {
-                                                    contactsList.reload();
-                                                }
-                                            }));
+            pimdir.index().onFolded.add(onFolded);
         }
         // NOTE: the task screens open a source mail in the reader, built
         // below, so they read its field late.
@@ -381,6 +387,14 @@ public class MainActivity extends Host
         tasksList.reload();
         compose.waiting = this::waitForReply;
         compose.upload = () -> MailUpload.ask(this);
+        compose.onWriting =
+                writing -> {
+                    if (writing) {
+                        state.writers.add(this);
+                    } else {
+                        state.writers.remove(this);
+                    }
+                };
         calendarList.todoOpened = this::openTodo;
         messageView.addToTasks = this::captureMessage;
         if (savedInstanceState != null) {
@@ -469,8 +483,8 @@ public class MainActivity extends Host
         }
         deleteSharedPreferences("pimalaya.background");
         BackgroundCheck.schedule(this);
-        state.onBackgroundEnd = () -> main.post(this::backgroundEnded);
-        state.onUploadEnd = () -> main.post(this::uploadEnded);
+        state.onBackgroundEnd.add(onBackgroundEnd);
+        state.onUploadEnd.add(onUploadEnd);
 
         // NOTE: the phone's contacts follow the store by events: a pass after
         // each write (PhoneQueue), Android's upload sync, the app's return.
@@ -880,7 +894,7 @@ public class MainActivity extends Host
 
     /**
      * Brings an unsent message back: opened when the screen it was written on
-     * is made anew, else moved to the drafts.
+     * is made anew, else moved to the drafts when no live screen is writing.
      *
      * <p>Here since the fields take their own saved text after onCreate, which
      * has lost the message's styles.
@@ -895,7 +909,7 @@ public class MainActivity extends Host
         if (savedInstanceState != null && savedInstanceState.getBoolean(COMPOSING)) {
             compose.resumeUnsent(state.untyped);
             state.untyped = null;
-        } else {
+        } else if (state.writers.isEmpty()) {
             compose.recoverUnsent();
         }
     }
@@ -906,10 +920,12 @@ public class MainActivity extends Host
             super.onDestroy();
             return;
         }
-        App.of(this).state.onBackgroundEnd = null;
-        App.of(this).state.onUploadEnd = null;
+        AppState state = App.of(this).state;
+        state.writers.remove(this);
+        state.onBackgroundEnd.remove(onBackgroundEnd);
+        state.onUploadEnd.remove(onUploadEnd);
         if (pimdir.index() != null) {
-            pimdir.index().onFolded(null);
+            pimdir.index().onFolded.remove(onFolded);
         }
         io.shutdownNow();
         interactive.shutdownNow();

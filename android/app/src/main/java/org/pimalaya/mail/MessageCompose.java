@@ -23,6 +23,7 @@ import org.pimalaya.ui.PillField;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * The composer: who it is from, who it goes to, and what it says.
@@ -76,6 +77,9 @@ public final class MessageCompose {
      * save is one more message for the server.
      */
     public Runnable upload = () -> {};
+
+    /** Told when the composer starts or stops writing a message; set by the host. */
+    public Consumer<Boolean> onWriting = writing -> {};
 
     /** The reader, which stages the parent's answered marker. */
     private final MessageView messageView;
@@ -360,6 +364,7 @@ public final class MessageCompose {
     /** Starts keeping what is typed. */
     private void write() {
         writing = true;
+        onWriting.accept(true);
         host.main.removeCallbacks(keeping);
         host.main.postDelayed(keeping, KEEP_MILLIS);
     }
@@ -367,6 +372,7 @@ public final class MessageCompose {
     /** Stops keeping what is typed; what is kept stays. */
     private void stop() {
         writing = false;
+        onWriting.accept(false);
         host.main.removeCallbacks(keeping);
         uploadDrafts();
     }

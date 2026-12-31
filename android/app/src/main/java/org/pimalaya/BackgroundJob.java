@@ -97,8 +97,7 @@ public class BackgroundJob extends JobService {
         } finally {
             state.backgroundRunning = false;
             App.of(this).pimdir().locks().releaseSync();
-            Runnable ended = state.onBackgroundEnd;
-            if (ended != null) {
+            for (Runnable ended : state.onBackgroundEnd) {
                 ended.run();
             }
         }

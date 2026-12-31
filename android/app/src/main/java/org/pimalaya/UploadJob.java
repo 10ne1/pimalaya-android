@@ -73,8 +73,7 @@ public class UploadJob extends JobService {
             if (!app.state.onScreen) {
                 app.state.backgroundRan = System.currentTimeMillis();
             }
-            Runnable ended = app.state.onUploadEnd;
-            if (ended != null) {
+            for (Runnable ended : app.state.onUploadEnd) {
                 ended.run();
             }
         }

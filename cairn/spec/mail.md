@@ -1319,7 +1319,7 @@ A new message SHALL start in the account's default format; a reply SHALL start r
 ### Requirement: A message being written is kept on the phone
 While the composer is open the app SHALL keep what its fields say, the sender, the recipients, the subject, the text with its format and what it answers, in one file of its own beside the store: every three seconds when it changed, and before the app leaves the screen. Each version SHALL be flushed to the disk and SHALL replace the one before whole, so a crash or an empty battery leaves the last one. A message still as the composer opened it SHALL NOT be kept. A version that cannot be written SHALL be said once a message, and tried again.
 
-The message SHALL be forgotten when it is queued, saved to the drafts or discarded, and when the account it is sent from is removed. A screen made anew (a rotation, the app stopped in the background) SHALL open it again, and a rotation SHALL leave the composer open on a message still as it was opened too; any other start SHALL save it to the drafts and say so, asking nothing, or open it in the composer when it cannot be saved there. The file holds the open message alone, and reaches no server.
+The message SHALL be forgotten when it is queued, saved to the drafts or discarded, and when the account it is sent from is removed. A screen made anew (a rotation, the app stopped in the background) SHALL open it again, and a rotation SHALL leave the composer open on a message still as it was opened too; any other start SHALL save it to the drafts and say so, asking nothing, or open it in the composer when it cannot be saved there, leaving it alone while another live screen of the app is writing. The file holds the open message alone, and reaches no server.
 
 #### Scenario: The app crashes while a message is written
 - GIVEN a message with recipients, a subject and a bold word
@@ -1335,6 +1335,11 @@ The message SHALL be forgotten when it is queued, saved to the drafts or discard
 - GIVEN a reply just opened
 - WHEN the phone is rotated
 - THEN the composer still shows the reply, no message is kept, and leaving it asks nothing
+
+#### Scenario: A second screen opens while writing
+- GIVEN a message open in the composer on one screen
+- WHEN a second screen of the app starts over it and is closed
+- THEN the unsent message stays on disk, nothing is moved to Drafts, and the first screen finishes and sends it
 
 ### Requirement: A message is saved to the drafts when its writer says so
 The composer's bar SHALL offer to save the message to the drafts, staying on it, and to throw it away, its saved draft with it, asking first. Leaving the composer, or opening it on another message, SHALL ask whether to save when the message is not as it was opened or last saved: yes saves it, no leaves the draft as it was last saved or keeps none, cancel goes on writing. Unchanged, it SHALL ask nothing. A new message SHALL always open blank, whatever the drafts hold. An account naming no drafts mailbox SHALL ask to discard instead.
