@@ -16,6 +16,7 @@ import org.pimalaya.client.Clients;
 import org.pimalaya.client.Transport;
 import org.pimalaya.contact.CardStore;
 import org.pimalaya.mail.MailStore;
+import org.pimalaya.pimdir.Locks;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.sync.BackgroundCheck;
 import org.pimalaya.sync.SyncPasses;
@@ -31,7 +32,16 @@ public class BackgroundJob extends JobService {
     /** At most this many notifications per account per run, the newest. */
     private static final int BURST = 5;
 
+    /** How long a run waits for an upload under way before giving up. */
+    private static final long PATIENCE = 2 * 60 * 1000L;
+
+    /** Guards {@link #waiting} against {@link #onStopJob}. */
+    private final Object waitLock = new Object();
+
     private volatile boolean stopped;
+
+    /** The thread waiting on an upload's sync lock, or null. */
+    private Thread waiting;
 
     @Override
     public boolean onStartJob(JobParameters params) {
@@ -71,23 +81,37 @@ public class BackgroundJob extends JobService {
     @Override
     public boolean onStopJob(JobParameters params) {
         stopped = true;
+        synchronized (waitLock) {
+            if (waiting != null) {
+                waiting.interrupt();
+            }
+        }
         // NOTE: every thread of the run, pool workers included, gives up a
-        // throttled server's wait at once; nothing is interrupted, so no
-        // write in progress is cut.
+        // throttled server's wait at once; nothing is interrupted once the
+        // run begins, so no write in progress is cut.
         Transport.stopWaits();
         return false;
     }
 
-    private void run() {
-        AppState state = App.of(this).state;
+    void run() {
+        App app = App.of(this);
+        AppState state = app.state;
         // NOTE: a store of another draft is neither read nor written (pimdir
         // STORAGE §6): the screen says to reinstall, and nothing syncs.
-        if (App.of(this).storeRefused()) {
+        if (stopped || app.storeRefused()) {
             return;
         }
         // NOTE: the app on screen syncs on the user's word, and its lists
         // would not know what a run wrote under them.
-        if (state.onScreen || !App.of(this).pimdir().locks().takeSync()) {
+        if (state.onScreen) {
+            return;
+        }
+        Locks locks = app.pimdir().locks();
+        if (!takeSync(locks, state)) {
+            return;
+        }
+        if (stopped || state.onScreen || app.storeRefused()) {
+            locks.releaseSync();
             return;
         }
         state.backgroundRunning = true;
@@ -96,9 +120,37 @@ public class BackgroundJob extends JobService {
             state.backgroundRan = System.currentTimeMillis();
         } finally {
             state.backgroundRunning = false;
-            App.of(this).pimdir().locks().releaseSync();
+            locks.releaseSync();
             for (Runnable ended : state.onBackgroundEnd) {
                 ended.run();
+            }
+        }
+    }
+
+    /**
+     * Takes the sync lock, waiting up to {@link #PATIENCE} when an upload holds
+     * it; gives up at once when anything else does or the job is stopped.
+     */
+    private boolean takeSync(Locks locks, AppState state) {
+        boolean uploading = state.uploading;
+        if (locks.takeSync()) {
+            return true;
+        }
+        if (!uploading && !state.uploading) {
+            return false;
+        }
+        synchronized (waitLock) {
+            if (stopped) {
+                return false;
+            }
+            waiting = Thread.currentThread();
+        }
+        try {
+            return locks.takeSync(PATIENCE);
+        } finally {
+            synchronized (waitLock) {
+                waiting = null;
+                Thread.interrupted();
             }
         }
     }
