@@ -9,6 +9,7 @@ import org.json.JSONObject;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.client.Account;
 import org.pimalaya.client.Clients;
+import org.pimalaya.client.Derived;
 import org.pimalaya.client.Description;
 import org.pimalaya.client.Flags;
 import org.pimalaya.client.MailClient;
@@ -24,12 +25,14 @@ import org.pimalaya.client.Named;
 import org.pimalaya.client.NamedStep;
 import org.pimalaya.client.NamedStepItem;
 import org.pimalaya.client.PimalayaException;
+import org.pimalaya.client.PimdirSql;
 import org.pimalaya.client.StepRequest;
 import org.pimalaya.file.FileStore;
 import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirBlobs;
 import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.pimdir.PimdirDb;
+import org.pimalaya.pimdir.PimdirHash;
 import org.pimalaya.pimdir.PimdirItems;
 import org.pimalaya.pimdir.PimdirStorage;
 import org.pimalaya.pimdir.PimdirSummary;
@@ -38,6 +41,7 @@ import org.pimalaya.pimdir.PimdirEngine;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -1578,7 +1582,67 @@ public final class MailEngine extends PimdirEngine {
             Log.w("pimalaya", "append refused: " + mailbox + ": " + reason);
             return refusedResult(handle, reason);
         }
+        if (draft) {
+            settleDraft(collection, linkId, handle, source, change.optJSONArray("flags"));
+        }
         return result(handle, true, null, null);
+    }
+
+    /**
+     * Records a draft the server just took under {@link #locks}'s store lock.
+     *
+     * <p>Still live, or tombstoned while moving to the trash: marked delivered
+     * at once so a save, send or discard arriving before the engine writes the
+     * push outcome sees a delivered create. Already landed by another listing:
+     * left alone. Withdrawn outright meanwhile: put back in one write as a
+     * delivered tombstone so the next listing lands it by its {@code
+     * Message-ID} and removes it from the server.
+     */
+    private void settleDraft(
+            String collection, String linkId, String handle, byte[] source, JSONArray flags)
+            throws JSONException {
+        synchronized (locks.store) {
+            if (offline.isPendingCreate(collection, linkId) || removing(collection, linkId)) {
+                offline.deliver(collection, handle);
+                return;
+            }
+            if (!handle.equals(offline.handleFor(collection, linkId))) {
+                return;
+            }
+            Derived derived = PimdirSql.derive(PimdirSummary.MAIL, source);
+            String hash = PimdirHash.of(source);
+            JSONObject object =
+                    new JSONObject()
+                            .put("op", "storeObject")
+                            .put("hash", hash)
+                            .put("bodyBase64", Base64.getEncoder().encodeToString(source));
+            JSONObject placement =
+                    new JSONObject()
+                            .put("collection", collection)
+                            .put("handle", handle)
+                            .put("linkId", linkId)
+                            .put("object", hash)
+                            .put("level", "full")
+                            .put("status", "tombstone")
+                            .put("flags", flags == null ? new JSONArray() : flags)
+                            .put("summary", derived.summary())
+                            .put("sortKey", derived.sortKey())
+                            .put("base", new JSONObject());
+            offline.applyWrites(
+                    new JSONArray()
+                            .put(object)
+                            .put(new JSONObject().put("op", "upsert").put("placement", placement)));
+        }
+    }
+
+    /** Whether {@code collection} holds a staged removal for {@code linkId}. */
+    private boolean removing(String collection, String linkId) throws JSONException {
+        for (PimdirStorage.Removal removal : offline.removals(collection)) {
+            if (linkId.equals(removal.linkId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether a collection is one of this account's mailboxes. */

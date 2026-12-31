@@ -1310,7 +1310,7 @@ The composer's bar SHALL offer to save the message to the drafts, staying on it,
 
 A saved draft SHALL be a message of the account's drafts mailbox, composed as a sent one is but for naming no recipient when there is none yet, marked `\Seen` and `\Draft`: listed at once, with no network too. Saving again SHALL stage a new message, under a `Message-ID` of its own, then the removal of the version it was opened from; a version gone since is removed nowhere, so one changed in another client stays beside it. Sending SHALL remove the draft once the message is queued.
 
-The next sync, or the upload before it (What was written goes out by itself), SHALL file a draft on its server, by `APPEND` on IMAP and `Email/import` with `$draft` and `$seen` on JMAP, and SHALL file the drafts before it removes any, so a push cut short leaves both versions rather than none. A replaced version SHALL be deleted for good, not taken out of the drafts mailbox alone, whatever views of the account list it (JMAP's all mail, a tag's mailbox), unless it was sent or filed elsewhere meanwhile. An import answered `alreadyExists` SHALL count as filed. On Graph and Gmail a draft stays on the phone, and saving says so.
+The next sync, or the upload before it (What was written goes out by itself), SHALL file a draft on its server, by `APPEND` on IMAP and `Email/import` with `$draft` and `$seen` on JMAP, and SHALL file the drafts before it removes any, so a push cut short leaves both versions rather than none. A replaced version SHALL be deleted for good, not taken out of the drafts mailbox alone, whatever views of the account list it (JMAP's all mail, a tag's mailbox), unless it was sent or filed elsewhere meanwhile. A draft saved again, sent or discarded while its upload is under way SHALL still be removed or moved to the trash on the server by the next sync once its arrival is listed, never returning as an old draft. An import answered `alreadyExists` SHALL count as filed. On Graph and Gmail a draft stays on the phone, and saving says so.
 
 #### Scenario: Leaving a message half written
 - GIVEN a message with a recipient and a subject
@@ -1321,6 +1321,11 @@ The next sync, or the upload before it (What was written goes out by itself), SH
 - GIVEN a draft opened on the phone, then saved by another client
 - WHEN it is saved on the phone and synced
 - THEN Drafts holds both versions
+
+#### Scenario: A draft saved again while its upload is under way
+- GIVEN a draft being filed on the server
+- WHEN a newer version is saved over it before the upload returns
+- THEN the next sync files the newer version and destroys the older one once listed, leaving only the newer one
 
 ### Requirement: What was written goes out by itself
 A message sent, a draft saved or deleted in the composer, and a message deleted for good or restored from the trash SHALL go out at once, asking no sync of the reader: the message once it is queued, or queued to be sent again, the draft once the composer or the app is left and not at each save, every version being one more message its server takes, then removes. This SHALL run on any network, "Sync mail on mobile data" on or not, SHALL wait for one where there is none, a restart of the phone included, and SHALL run with the app on screen or gone. Coming back to the app SHALL ask for it again, Android dropping it when the app is stopped by force and trying a failed one again minutes late.

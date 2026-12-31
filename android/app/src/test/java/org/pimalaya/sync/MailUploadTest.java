@@ -109,6 +109,15 @@ public class MailUploadTest {
                                 return false;
                             }
                         }));
+
+        String drafts = mail.draftsOf(JANE);
+        MailStore.StoredMessage draft = MailFixtures.merged(mail, 10).get(0);
+        MailStager stager = new MailStager(pimdir, Clients.real());
+        stager.offline.deliver(drafts, org.pimalaya.pimdir.PimdirStorage.provisionalOf(draft.id));
+        stager.mutateRemove(drafts, org.pimalaya.pimdir.PimdirStorage.provisionalOf(draft.id));
+        assertEquals(List.of(), MailFixtures.merged(mail, 10));
+        assertEquals(List.of(drafts), owing(jane));
+        assertTrue(MailUpload.owed(context, passes));
     }
 
     /** Else each upload would sync a mailbox its server takes nothing in. */
