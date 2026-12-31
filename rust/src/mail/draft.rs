@@ -8,9 +8,12 @@
 //! when saving again is told apart rather than opened short.
 
 use mime::{
-    header::marker::{BCC, CC, FROM, IN_REPLY_TO, REFERENCES, SUBJECT, TO},
+    header::{
+        marker::{BCC, CC, FROM, IN_REPLY_TO, MimeHeaderMarker, REFERENCES, SUBJECT, TO},
+        spec::MimeHeaderForm,
+    },
     tree::{cst::MimeCst, entity::MimeEntity},
-    value::address::MimeAddressList,
+    value::{MimeHeaderValue, address::MimeAddressList},
 };
 use serde::Serialize;
 
@@ -77,10 +80,10 @@ pub fn reopen(raw: &[u8]) -> Option<Reopened> {
     };
 
     Some(Reopened {
-        from: addresses(root.header::<FROM>()),
-        to: addresses(root.header::<TO>()),
-        cc: addresses(root.header::<CC>()),
-        bcc: addresses(root.header::<BCC>()),
+        from: addresses::<FROM>(root),
+        to: addresses::<TO>(root),
+        cc: addresses::<CC>(root),
+        bcc: addresses::<BCC>(root),
         subject: root.header::<SUBJECT>().unwrap_or_default(),
         body,
         format,
@@ -103,16 +106,33 @@ fn text(part: &MimeEntity<'_>, kind: &str) -> Option<String> {
 }
 
 /// A header's addresses, comma separated, as the composer's fields hold them.
-fn addresses(header: Option<MimeAddressList>) -> String {
-    let Some(header) = header else {
-        return String::new();
-    };
-    header
-        .mailboxes()
-        .filter_map(|mailbox| mailbox.address.as_deref())
-        .filter(|address| !address.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ")
+///
+/// A mailbox the parser takes no address from keeps its decoded name; when the
+/// address list yields nothing from a non-blank header, its decoded text is
+/// kept so saving a draft again never drops what was typed.
+fn addresses<M: MimeHeaderMarker<Value = MimeAddressList>>(root: &MimeEntity<'_>) -> String {
+    let items: Vec<String> = root
+        .header::<M>()
+        .into_iter()
+        .flat_map(|list| list.mailboxes().cloned().collect::<Vec<_>>())
+        .filter_map(|mailbox| {
+            mailbox
+                .address
+                .filter(|address| !address.is_empty())
+                .or_else(|| mailbox.name.filter(|name| !name.is_empty()))
+        })
+        .collect();
+    if !items.is_empty() {
+        return items.join(", ");
+    }
+    match root
+        .header
+        .get(&M::KIND)
+        .map(|field| field.read_as(MimeHeaderForm::Text))
+    {
+        Some(MimeHeaderValue::Text(text)) => text.trim().to_string(),
+        _ => String::new(),
+    }
 }
 
 /// A header's msg-ids, each in its angle brackets, space separated.
@@ -231,5 +251,55 @@ mod tests {
             (read.to.as_str(), read.body.as_str()),
             ("bob@example.com", "Hi")
         );
+    }
+
+    #[test]
+    fn unparsed_recipients_come_back_decoded_in_order() {
+        for to in [
+            "jösé@example.com",
+            "jösé@example.com, bob@example.com",
+            "ann@example.com, jösé@example.com, bob@example.com",
+            "ann@example.com, jösé@example.com",
+            "jösé@example.com, rémi@example.com, bob@example.com",
+            "ann@example.com, jösé-very-long-local-part-past-forty-five-bytes@example.com, bob@example.com",
+            "team:",
+        ] {
+            let mut written = draft("Hi", false);
+            written.to = to.into();
+            let read = again(&written).unwrap();
+            assert_eq!(read.to, to, "round-trip for {to}");
+        }
+    }
+
+    #[test]
+    fn groups_and_display_names_still_open_as_before() {
+        for (header, expected) in [
+            (
+                "To: team: a@example.com, b@example.com;\r\n",
+                "a@example.com, b@example.com",
+            ),
+            (
+                "To: team: a@example.com, b@example.com;, c@example.com\r\n",
+                "a@example.com, b@example.com, c@example.com",
+            ),
+            (
+                "To: \"Doe, Jane\" <jane@example.com>, Bob <bob@example.com>\r\n",
+                "jane@example.com, bob@example.com",
+            ),
+            (
+                "To: =?UTF-8?B?RG9lLCBKYW5l?= <jane@example.com>\r\n",
+                "jane@example.com",
+            ),
+            (
+                "To: =?UTF-8?B?TMOpYQ==?= <lea@example.com>\r\n",
+                "lea@example.com",
+            ),
+            ("To: bob@example.com (Bob)\r\n", "bob@example.com"),
+            ("To:   \r\n", ""),
+        ] {
+            let raw = format!("{header}\r\nHi\r\n");
+            let read = reopen(raw.as_bytes()).unwrap();
+            assert_eq!(read.to, expected, "header: {header}");
+        }
     }
 }

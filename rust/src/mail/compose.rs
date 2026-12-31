@@ -134,13 +134,13 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
     }
     headers.push_str(&header("From", &mailbox(&draft.from_name, &sender)));
     if !to.is_empty() {
-        headers.push_str(&header("To", &to.join(", ")));
+        headers.push_str(&address_header("To", &to));
     }
     if !cc.is_empty() {
-        headers.push_str(&header("Cc", &cc.join(", ")));
+        headers.push_str(&address_header("Cc", &cc));
     }
     if !bcc.is_empty() {
-        headers.push_str(&header("Bcc", &bcc.join(", ")));
+        headers.push_str(&address_header("Bcc", &bcc));
     }
     headers.push_str(&header("Subject", &draft.subject));
     headers.push_str("MIME-Version: 1.0\r\n");
@@ -283,11 +283,32 @@ fn without_bcc(raw: &[u8]) -> Vec<u8> {
 /// One header line: the name, the value encoded where it has to be, and
 /// the folds that keep it inside [`MAX_LINE`].
 fn header(name: &str, value: &str) -> String {
+    fold_header(name, &encode_words(value))
+}
+
+/// One address-list header: each recipient encoded on its own, the comma
+/// left outside any encoded word so the list stays split at every recipient.
+fn address_header(name: &str, recipients: &[String]) -> String {
+    let mut words = Vec::new();
+    for (index, recipient) in recipients.iter().enumerate() {
+        let mut encoded = encode_words(recipient);
+        if index + 1 < recipients.len() {
+            if let Some(last) = encoded.last_mut() {
+                last.push(',');
+            }
+        }
+        words.extend(encoded);
+    }
+    fold_header(name, &words)
+}
+
+/// Joins already-encoded header words under `name`, folding within [`MAX_LINE`].
+fn fold_header(name: &str, words: &[String]) -> String {
     let mut line = String::from(name);
     line.push(':');
 
     let mut width = line.len();
-    for word in encode_words(value) {
+    for word in words {
         // NOTE: the fold's space belongs to the value (RFC 5322 section
         // 2.2.3), so it is written before the word either way, the CRLF
         // going before it.
@@ -296,7 +317,7 @@ fn header(name: &str, value: &str) -> String {
             width = 0;
         }
         line.push(' ');
-        line.push_str(&word);
+        line.push_str(word);
         width += 1 + word.len();
     }
 
@@ -688,5 +709,33 @@ mod tests {
 
         assert!(!message.contains("multipart"));
         assert!(message.ends_with("\r\n\r\nHi there\r\n"));
+    }
+
+    #[test]
+    fn a_non_ascii_recipient_leaves_its_comma_outside_the_encoded_word() {
+        let mut draft = draft();
+        draft.from_name = "Léa, M.".into();
+        draft.to = "ann@example.com, jösé@example.com, bob@example.com".into();
+        draft.cc = "jösé@example.com, rémi@example.com".into();
+
+        let message = text(&draft);
+        assert_eq!(
+            header_of(&message, "To"),
+            "ann@example.com, =?UTF-8?B?asO2c8OpQGV4YW1wbGUuY29t?=, bob@example.com"
+        );
+        assert_eq!(
+            header_of(&message, "Cc"),
+            "=?UTF-8?B?asO2c8OpQGV4YW1wbGUuY29t?=, =?UTF-8?B?csOpbWlAZXhhbXBsZS5jb20=?="
+        );
+        let cst = MimeCst::parse(message.as_bytes());
+        let from = cst.root.header::<FROM>().unwrap();
+        assert_eq!(from.first().unwrap().name.as_deref(), Some("Léa, M."));
+        assert_eq!(
+            from.first().unwrap().address.as_deref(),
+            Some("ada@example.org")
+        );
+        for line in message.lines() {
+            assert!(line.len() <= MAX_LINE, "line too long: {line}");
+        }
     }
 }
