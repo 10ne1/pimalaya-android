@@ -60,19 +60,19 @@ public class UploadJob extends JobService {
         if (!app.pimdir().locks().takeSync(PATIENCE)) {
             return true;
         }
+        app.state.uploading = true;
         Transport.allowWaits();
         uploading = true;
-        app.state.uploading = true;
         try {
             return MailUpload.run(this, passes);
         } finally {
             uploading = false;
             Transport.allowWaits();
-            app.pimdir().locks().releaseSync();
             app.state.uploading = false;
             if (!app.state.onScreen) {
                 app.state.backgroundRan = System.currentTimeMillis();
             }
+            app.pimdir().locks().releaseSync();
             for (Runnable ended : app.state.onUploadEnd) {
                 ended.run();
             }
