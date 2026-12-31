@@ -434,7 +434,7 @@ public class MainActivity extends Host
         findViewById(R.id.bar_send).setOnClickListener(view -> compose.send());
         findViewById(R.id.bar_send).setOnLongClickListener(view -> sendMenu(view));
         findViewById(R.id.bar_draft).setOnClickListener(view -> compose.saveDraft());
-        findViewById(R.id.bar_discard).setOnClickListener(view -> compose.discard());
+        findViewById(R.id.bar_more).setOnClickListener(view -> composeMenu(view));
         for (int page : PAGES) {
             pageBack(page).setOnClickListener(view -> onBarBack());
         }
@@ -724,6 +724,13 @@ public class MainActivity extends Host
         Ui.item(menu, R.string.compose_send_wait, () -> compose.sendAndWait());
         menu.show();
         return true;
+    }
+
+    /** The composer's menu: throwing the message away. */
+    private void composeMenu(View anchor) {
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        Ui.item(menu, R.string.compose_discard, () -> compose.discard());
+        menu.show();
     }
 
     /** Leaves the clarify flow; what was clarified stays clarified. */
@@ -1932,7 +1939,7 @@ public class MainActivity extends Host
      */
     @Override
     public void setSending(boolean sending) {
-        for (int id : new int[] {R.id.bar_send, R.id.bar_discard}) {
+        for (int id : new int[] {R.id.bar_send, R.id.bar_more}) {
             View button = findViewById(id);
             button.setEnabled(!sending);
             button.setAlpha(sending ? 0.4f : 1f);

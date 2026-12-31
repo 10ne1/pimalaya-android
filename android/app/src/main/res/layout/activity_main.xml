@@ -570,18 +570,7 @@
 
                 <include layout="@layout/page_bar_lead" />
 
-                <!-- Throw the message away, or save it to the drafts. -->
-                <ImageButton
-                    android:id="@+id/bar_discard"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/ripple_control"
-                    android:contentDescription="@string/compose_discard"
-                    android:src="@drawable/ic_delete_bar"
-                    android:tint="?android:attr/textColorPrimary"
-                    android:tooltipText="@string/compose_discard" />
-
+                <!-- Save it to the drafts. -->
                 <ImageButton
                     android:id="@+id/bar_draft"
                     android:layout_width="40dp"
@@ -599,6 +588,18 @@
                     style="@style/BarAction"
                     android:drawableStart="@drawable/bar_send"
                     android:text="@string/compose_send" />
+
+                <!-- What is seldom wanted: throwing the message away, out of
+                     reach of the save button. Narrow, for the title's sake. -->
+                <ImageButton
+                    android:id="@+id/bar_more"
+                    android:layout_width="32dp"
+                    android:layout_height="40dp"
+                    android:background="@drawable/ripple_control"
+                    android:contentDescription="@string/compose_more"
+                    android:src="@drawable/ic_more_vert"
+                    android:tint="?android:attr/textColorPrimary"
+                    android:tooltipText="@string/compose_more" />
 
             </LinearLayout>
 

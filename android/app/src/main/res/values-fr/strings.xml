@@ -787,6 +787,7 @@
     <string name="compose_no_recipient">Indiquez au moins un destinataire</string>
     <string name="compose_discard_confirm">Abandonner ce message ?</string>
     <string name="compose_discard">Abandonner</string>
+    <string name="compose_more">Autres actions</string>
     <string name="compose_draft_ask">Enregistrer dans les brouillons ?</string>
     <string name="compose_draft_kept">Sinon, le brouillon reste tel qu\'il a été enregistré.</string>
     <string name="compose_draft_yes">Oui</string>

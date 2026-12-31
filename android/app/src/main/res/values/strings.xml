@@ -913,6 +913,7 @@
     <string name="compose_no_recipient">Enter at least one recipient</string>
     <string name="compose_discard_confirm">Discard this message?</string>
     <string name="compose_discard">Discard</string>
+    <string name="compose_more">More actions</string>
     <string name="compose_draft_ask">Save to Drafts?</string>
     <string name="compose_draft_kept">If not, the draft stays as it was last saved.</string>
     <string name="compose_draft_yes">Yes</string>

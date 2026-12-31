@@ -406,13 +406,23 @@ public class UnsentMessageTest {
         assertEquals(1, store().outbox().outgoing(JANE).size());
     }
 
+    /** Picks Discard in the composer's menu, its only entry. */
+    private static void discard(MainActivity host) {
+        host.findViewById(R.id.bar_more).performClick();
+        android.view.Menu menu =
+                org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu().getMenu();
+        assertEquals(1, menu.size());
+        assertEquals(host.getString(R.string.compose_discard), menu.getItem(0).getTitle());
+        menu.performIdentifierAction(menu.getItem(0).getItemId(), 0);
+    }
+
     @Test
     public void discardingADraftDeletesIt() {
         MainActivity host = start().get();
         type(host);
         host.compose.saveDraft();
         settled(host);
-        host.findViewById(R.id.bar_discard).performClick();
+        discard(host);
         press(DialogInterface.BUTTON_POSITIVE);
         settled(host);
         assertEquals(Panels.MAIL, host.screen);
@@ -478,7 +488,7 @@ public class UnsentMessageTest {
         type(host);
         host.compose.saveDraft();
         settled(host);
-        host.findViewById(R.id.bar_discard).performClick();
+        discard(host);
         press(DialogInterface.BUTTON_POSITIVE);
         settled(host);
         assertNotNull("deleted", upload());
@@ -589,14 +599,14 @@ public class UnsentMessageTest {
         assertTrue(entered.await(5, TimeUnit.SECONDS));
 
         try {
-            host.findViewById(R.id.bar_discard).performClick();
+            discard(host);
             press(DialogInterface.BUTTON_POSITIVE);
 
             assertFalse("Save disabled while deleting", host.findViewById(R.id.bar_draft).isEnabled());
             assertFalse("Send disabled while deleting", host.findViewById(R.id.bar_send).isEnabled());
             assertFalse(
                     "Discard disabled while deleting",
-                    host.findViewById(R.id.bar_discard).isEnabled());
+                    host.findViewById(R.id.bar_more).isEnabled());
 
             subject(host, "Dinner");
             host.compose.saveDraft();
@@ -634,7 +644,7 @@ public class UnsentMessageTest {
                 .execSQL("DELETE FROM collections WHERE id = ?", new Object[] {trash});
 
         ShadowDialog.reset();
-        host.findViewById(R.id.bar_discard).performClick();
+        discard(host);
         press(DialogInterface.BUTTON_POSITIVE);
         settled(host);
 
@@ -675,7 +685,7 @@ public class UnsentMessageTest {
         host.compose.saveDraft();
         settled(host);
 
-        host.findViewById(R.id.bar_discard).performClick();
+        discard(host);
         press(DialogInterface.BUTTON_POSITIVE);
         settled(host);
 
