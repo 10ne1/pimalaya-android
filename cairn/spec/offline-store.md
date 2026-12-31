@@ -602,27 +602,41 @@ A collection SHALL be its account's default when its source states it and it is 
 - THEN the two writable calendars alone are offered, and once one is set as default the next event goes there
 
 ### Requirement: Deleted items can be restored or purged
-A drawer row SHALL open Deleted items: every item the store holds deleted, across mail, contacts and calendars, each with its summary, domain, account, last collection and deletion time, the items a source still binds first, then newest deletion first, shown 100 at a time. The app runs io-pimdir without `client`, so the list SHALL be read through pimdir's canonical `list_retained` statement, one collection a keyset page at a time, and ordered in memory. An item a source still binds SHALL say it is waiting for the server and offer no action. An item held as summary only SHALL say it is not stored on the device. An item whose body the store holds SHALL be restorable into a writable collection of its kind and account the user picks, its last one preselected (else the account's default), as a local creation of the stored body, byte for byte, the next sync uploads: back into its last collection it revives the retained row and its public id (STORAGE §11.1), elsewhere it is a new placement, a contact or event keeping its UID, a mail named from its body. A restore over an item the target holds live SHALL be refused. Mail SHALL be restorable on IMAP only, where the push appends a create with no origin, the restored message taking a new UID once uploaded, its link id being the handle; Graph, Gmail and JMAP SHALL refuse it, saying it is not supported for this account yet. The page SHALL show the space a purge releases and, on confirmation, purge every item retained until then and collect the bodies nothing references any more (`purge_retained_before`, `collect_garbage`), leaving the waiting items. No orphan blob walk SHALL run, since the app's writers take no io-pimdir staging lock. The Free space button SHALL carry the size the purge reclaims, as the summary line does.
+A drawer row SHALL open Deleted items, in three sections, each shown only when it holds something and 100 rows at a time: Mail, Contacts and Calendar.
+
+Mail SHALL be the trash of every mail account that is on, as the mail list has it, ticked in the filter or not: each message with its subject, its sender, its own date (no server tells when it was deleted) and its account, newest first. *Show more* SHALL read on in the store, then list older mail of those trashes as the mail list's own step does. A tap SHALL offer to read the message, to restore it and to delete it for good, with or without a network (A message is restored from Deleted items; A message is deleted into the account's trash). Nothing the phone keeps of a mail its server no longer holds SHALL be listed: the trash is what restores a mail, and such a copy SHALL be purged with its body at the end of the next mail pass (`purge_retained_of`).
+
+Contacts and Calendar SHALL list every item of theirs the store holds deleted, each with its summary, account, last collection and deletion time, the items a source still binds first, then newest deletion first. The app runs io-pimdir without `client`, so the list SHALL be read through pimdir's canonical `list_retained` statement, one collection a keyset page at a time, and ordered in memory. An item a source still binds SHALL say it is waiting for the server and offer no action. An item held as summary only SHALL say it is not stored on the device. An item whose body the store holds SHALL be restorable into a writable collection of its kind and account the user picks, its last one preselected (else the account's default), as a local creation of the stored body, byte for byte, keeping its UID, the next sync uploads: back into its last collection it revives the retained row and its public id (STORAGE §11.1), elsewhere it is a new placement. A restore over an item the target holds live SHALL be refused.
+
+For contacts and calendars the page SHALL show the space a purge releases and, on confirmation, purge every such item retained until then and collect the bodies nothing references any more (`purge_retained_of`, `collect_garbage`), leaving the waiting items and every server's trash. The Free space button SHALL carry the size the purge reclaims, as the summary line does, and neither SHALL show when nothing is kept. No orphan blob walk SHALL run, since the app's writers take no io-pimdir staging lock.
 
 #### Scenario: A contact deleted by mistake
 - GIVEN a contact deleted and synced
 - WHEN it is restored from Deleted items into its address book
 - THEN it shows in the address book at once, and the next sync uploads it
 
-#### Scenario: A mail never opened
-- GIVEN a deleted mail whose body was never fetched
-- WHEN Deleted items lists it
-- THEN it shows, says it is not stored on the device, and offers no restore
+#### Scenario: A mail in the trash of another client
+- GIVEN a message moved to the trash on the computer, the trash unticked in the phone's filter
+- WHEN a sync ran and Deleted items opens
+- THEN the message is under Mail, naming its account, and is not in the mail list
 
-#### Scenario: A mail in Latin-1
-- GIVEN a deleted IMAP message opened once, its body in an 8-bit charset
-- WHEN it is restored into its mailbox
-- THEN the stored body is the bytes the server sent, and the next sync appends them
+#### Scenario: A mail deleted for good
+- GIVEN a message of the trash whose body the phone holds
+- WHEN it is deleted for good and the server took it
+- THEN Deleted items does not list it, and the next mail pass purges the phone's copy
 
 #### Scenario: Free space
-- GIVEN retained items and one waiting for the server
+- GIVEN retained contacts, one waiting for the server, and messages in the trash
 - WHEN Free space is confirmed
-- THEN the retained items and their bodies go for good, and the waiting one stays
+- THEN the retained contacts and their bodies go for good, and the waiting one and the messages stay
+
+### Requirement: Mail deletes left waiting by an earlier version are taken back
+Opening a store written before the trash was synced unticked, the app SHALL, once and before anything syncs, take back every delete for good still waiting in a mail account's mailboxes, the drafts aside, what the server refused included: the message is live where it was, in Deleted items for one of the trash. A delete that is a move to the trash SHALL go on.
+
+#### Scenario: Deletes nobody sent
+- GIVEN messages deleted for good from an unticked trash, none of it ever pushed
+- WHEN the app is updated and syncs
+- THEN each is back under Mail in Deleted items, and the server still holds them all
 
 ### Requirement: A sync that went through says nothing
 A sync that went through SHALL NOT pop up a report: no count of what came in or went out, no count of messages sent from the outbox, no count of conflicts left, the lists showing what the pass brought and a conflicted row carrying its own mark. A pull turned down because a background run holds the sync SHALL say nothing either, that run's dock already showing. A failure SHALL still open its error dialog, a parked round its question (A round finding most of a collection gone asks first), and a delete or a move held for the server its notice, once (A message is deleted into the account's trash): an action held on the phone is never silent.
@@ -1039,7 +1053,7 @@ An item a batch's delete left bound by no source SHALL be purged, its pins relea
 #### Scenario: A message deleted on the server
 - GIVEN a message stored in the inbox alone
 - WHEN the inbox's listing no longer names it
-- THEN its row is retained, and Deleted items lists it
+- THEN its row is retained until the mail pass ends, which purges it (Deleted items can be restored or purged)
 
 ### Requirement: A lookup answers every holder with its summary
 A lookup of link ids SHALL answer, for each, every row of the account holding a body under it that checks against its name, each with the body's hash and size and the subject, date and sender its mail summary states, none of the three for a row holding no mail summary; the app SHALL NOT choose among them, the engine linking a body only from a row agreeing with the message (SYNC §6). A message's lookup SHALL answer no holder under a derived key.

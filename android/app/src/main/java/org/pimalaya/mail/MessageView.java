@@ -123,8 +123,17 @@ public final class MessageView implements FilesList.Origins {
         this.linked = linked;
     }
 
+    /** What leaving the reader raises over the mail list, null for nothing. */
+    private Runnable back;
+
     /** Opens the reader on one row, then fetches what it does not hold. */
     public void open(MailStore.StoredMessage message) {
+        open(message, null);
+    }
+
+    /** Opens the reader on one row, {@code back} run once it is left. */
+    public void open(MailStore.StoredMessage message, Runnable back) {
+        this.back = back;
         current = message;
         loaded = null;
         seen = message.seen();
@@ -142,6 +151,16 @@ public final class MessageView implements FilesList.Origins {
         host.show(Panels.MESSAGE);
 
         load(message);
+    }
+
+    /** Leaves the reader for what it was opened from. */
+    public void leave() {
+        Runnable from = back;
+        back = null;
+        host.showBack(Panels.MAIL);
+        if (from != null) {
+            from.run();
+        }
     }
 
     /** The header the store already knows, drawn before anything loads. */
@@ -634,13 +653,14 @@ public final class MessageView implements FilesList.Origins {
      * Stages a move or a copy of {@code message} into {@code target}.
      *
      * <p>Store only, as every action: the next sync carries it out as a server
-     * move or copy. A move leaves the reader, the message gone from where it
-     * was opened.
+     * move or copy, a move out of the trash at once. A move leaves the reader,
+     * the message gone from where it was opened.
      */
     private void file(MailStore.StoredMessage message, String target, String name, boolean copy) {
         host.io.execute(
                 () -> {
                     Exception failure = null;
+                    boolean trashed = "trash".equals(parts.mail().roles().get(message.collection));
                     try {
                         MailStager stager = new MailStager(parts.pimdir(), parts.clients());
                         if (copy) {
@@ -665,10 +685,45 @@ public final class MessageView implements FilesList.Origins {
                                                         ? R.string.message_copied
                                                         : R.string.message_moved,
                                                 name));
+                                if (trashed && !copy) {
+                                    compose.upload.run();
+                                }
                                 mailList.reload();
                                 if (!copy && current == message) {
-                                    host.showBack(Panels.MAIL);
+                                    leave();
                                 }
+                            });
+                });
+    }
+
+    /**
+     * Takes a message out of the trash, then runs {@code done}.
+     *
+     * <p>Goes at once, or once there is a network. No mailbox is asked for: the
+     * server says where the message belongs ({@link MailStore#restoresTo}).
+     */
+    public void restore(MailStore.StoredMessage message, Runnable done) {
+        host.io.execute(
+                () -> {
+                    Exception failure = null;
+                    try {
+                        new MailStager(parts.pimdir(), parts.clients())
+                                .stageMove(message, parts.mail().restoresTo(message));
+                    } catch (Exception error) {
+                        Log.w("pimalaya", "message restore failed", error);
+                        failure = error;
+                    }
+                    Exception error = failure;
+                    host.postAlive(
+                            () -> {
+                                if (error != null) {
+                                    host.showError(error, R.string.deleted_restore_failed);
+                                    return;
+                                }
+                                compose.upload.run();
+                                host.toast(host.getString(R.string.deleted_mail_restored));
+                                mailList.reload();
+                                done.run();
                             });
                 });
     }
@@ -697,7 +752,7 @@ public final class MessageView implements FilesList.Origins {
                                 host.toast(host.getString(R.string.message_sent_again));
                                 mailList.reload();
                                 if (current == message) {
-                                    host.showBack(Panels.MAIL);
+                                    leave();
                                 }
                             });
                 });
@@ -873,7 +928,7 @@ public final class MessageView implements FilesList.Origins {
                 List.of(message),
                 () -> {
                     if (current == message) {
-                        host.showBack(Panels.MAIL);
+                        leave();
                     }
                 });
     }
@@ -881,15 +936,15 @@ public final class MessageView implements FilesList.Origins {
     /**
      * Asks before deleting {@code messages}, then stages and runs {@code done}.
      *
-     * <p>It counts the messages lost for good: deleted with no body held, which
-     * no restore brings back, since a header is not a message.
+     * <p>It counts the messages lost for good: those in the trash, which
+     * nothing brings back.
      */
-    void confirmDelete(List<MailStore.StoredMessage> messages, Runnable done) {
+    public void confirmDelete(List<MailStore.StoredMessage> messages, Runnable done) {
         host.io.execute(
                 () -> {
                     int lost = 0;
                     for (MailStore.StoredMessage message : messages) {
-                        if (parts.mail().erases(message) && !parts.mail().holdsBody(message)) {
+                        if (parts.mail().erases(message)) {
                             lost++;
                         }
                     }
@@ -929,7 +984,8 @@ public final class MessageView implements FilesList.Origins {
     /**
      * Stages the messages' deletion, reloads the list, runs {@code done}.
      *
-     * <p>The toast says what {@link MailStager#stageDelete} staged. An account
+     * <p>The toast says what {@link MailStager#stageDelete} staged. A delete
+     * for good goes at once, or once there is a network. An account
      * with no trash keeping no {@code \Deleted} marker is refused: the change
      * would fail once per sync forever.
      */
@@ -959,6 +1015,7 @@ public final class MessageView implements FilesList.Origins {
                 () -> {
                     Exception failure = null;
                     MailStager.Deletion first = null;
+                    boolean erased = false;
                     for (MailStore.StoredMessage message : staged) {
                         try {
                             MailStager.Deletion deletion =
@@ -967,6 +1024,7 @@ public final class MessageView implements FilesList.Origins {
                             if (first == null) {
                                 first = deletion;
                             }
+                            erased |= deletion == MailStager.Deletion.ERASED;
                         } catch (Exception error) {
                             Log.w("pimalaya", "message delete failed: " + message.id, error);
                             if (failure == null) {
@@ -977,8 +1035,12 @@ public final class MessageView implements FilesList.Origins {
 
                     Exception error = failure;
                     MailStager.Deletion deletion = first;
+                    boolean uploads = erased;
                     host.postAlive(
                             () -> {
+                                if (uploads) {
+                                    compose.upload.run();
+                                }
                                 if (error != null) {
                                     host.showError(error, R.string.message_write_failed);
                                     return;

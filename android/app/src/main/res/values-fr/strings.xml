@@ -295,8 +295,8 @@
     <string name="deleted_free">Libérer de l\'espace</string>
     <string name="deleted_free_amount">Libérer %1$s</string>
     <plurals name="deleted_summary">
-        <item quantity="one">%1$d élément, %2$s conservés sur cet appareil</item>
-        <item quantity="other">%1$d éléments, %2$s conservés sur cet appareil</item>
+        <item quantity="one">%1$d contact ou événement, %2$s conservés sur cet appareil</item>
+        <item quantity="other">%1$d contacts et événements, %2$s conservés sur cet appareil</item>
     </plurals>
     <string name="deleted_empty">Aucun élément supprimé</string>
     <string name="deleted_more">Afficher plus</string>
@@ -305,13 +305,15 @@
     <string name="deleted_waiting">En attente du serveur</string>
     <string name="deleted_not_stored">Non conservé sur cet appareil</string>
     <string name="deleted_present">Déjà présent à cet endroit</string>
-    <string name="deleted_unsupported">La restauration de messages n\'est pas encore prise en charge pour ce compte</string>
     <string name="deleted_nowhere">Aucun endroit où le restaurer</string>
     <string name="deleted_restore_title">Restaurer dans</string>
     <string name="deleted_restore">Restaurer</string>
     <string name="deleted_restored">Restauré, envoyé à la prochaine synchronisation</string>
+    <string name="deleted_mail_restored">Restauré</string>
+    <string name="deleted_read">Lire</string>
+    <string name="deleted_forever">Supprimer définitivement</string>
     <string name="deleted_restore_failed">Restauration impossible</string>
-    <string name="deleted_free_confirm">Libérer %1$s ? Tous les éléments supprimés conservés sur cet appareil disparaissent définitivement. Ceux en attente du serveur restent.</string>
+    <string name="deleted_free_confirm">Libérer %1$s ? Tous les contacts et événements supprimés conservés sur cet appareil disparaissent définitivement. Ceux en attente du serveur restent.</string>
     <string name="deleted_freed">%1$s libérés</string>
     <string name="deleted_free_failed">Impossible de libérer de l\'espace</string>
     <string name="message_reply">Répondre</string>
@@ -428,8 +430,8 @@
         <item quantity="other">Supprimer ces %d messages ?</item>
     </plurals>
     <plurals name="messages_delete_unrestorable">
-        <item quantity="one">%d d\'entre eux n\'est pas sur ce téléphone : il ne pourra pas être restauré une fois supprimé. L\'ouvrir, ou télécharger la corbeille depuis le filtre, permet de le restaurer.</item>
-        <item quantity="other">%d d\'entre eux ne sont pas sur ce téléphone : ils ne pourront pas être restaurés une fois supprimés. Les ouvrir, ou télécharger la corbeille depuis le filtre, permet de les restaurer.</item>
+        <item quantity="one">%d d\'entre eux est dans la corbeille : il disparaît définitivement, du serveur aussi.</item>
+        <item quantity="other">%d d\'entre eux sont dans la corbeille : ils disparaissent définitivement, du serveur aussi.</item>
     </plurals>
     <string name="contacts_conflicts">À vérifier</string>
     <string name="contacts_new_short">Nouveau contact</string>
@@ -756,7 +758,7 @@
     <string name="message_flag_answered">Répondu</string>
     <string name="message_details">Détails</string>
     <string name="message_delete">Supprimer</string>
-    <string name="message_delete_unrestorable">Ce message n\'est pas sur ce téléphone : il ne pourra pas être restauré une fois supprimé. L\'ouvrir permet de le restaurer.</string>
+    <string name="message_delete_unrestorable">Ce message est dans la corbeille : il disparaît définitivement, du serveur aussi.</string>
     <string name="message_deleted">Déplacé vers %s</string>
     <string name="message_deleted_in_place">Marqué supprimé ; il reste où il est</string>
     <string name="message_deleted_for_good">Supprimé définitivement</string>

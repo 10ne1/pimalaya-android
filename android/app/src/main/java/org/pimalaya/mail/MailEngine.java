@@ -65,6 +65,12 @@ public final class MailEngine extends PimdirEngine {
         Flags.Marker.SEEN, Flags.Marker.ANSWERED, Flags.Marker.FLAGGED, Flags.Marker.DELETED
     };
 
+    /**
+     * The roles of the mailboxes that show a message for what it is marked,
+     * whatever mailbox holds it.
+     */
+    private static final Set<String> VIEWS = Set.of("all", "flagged", "important");
+
     /** The roles of the mailboxes a message that was a draft is filed in. */
     private static final Set<String> FILED = Set.of("inbox", "sent", "trash", "junk", "archive");
 
@@ -128,10 +134,66 @@ public final class MailEngine extends PimdirEngine {
      * <p>Within the bound on {@code Date}; no checkpoint is bound to a scope,
      * so a widened bound lists only the band it lacks. No hydrate or upgrade
      * after: a summary is a message's ordinary state, and listings name all.
+     *
+     * <p>A move the server took before the listing, which the listing does not
+     * name, went elsewhere: the row staged for it here goes.
      */
     public void sync(String collection) {
         step(Progress.STAGE_SERVER, 0);
+        List<String> awaited = awaited(collection);
         list(collection, scopeOf(collection));
+        synchronized (locks.store) {
+            for (String linkId : awaited) {
+                offline.withdrawCreate(collection, linkId);
+            }
+        }
+    }
+
+    /**
+     * The messages moved into a mailbox, the server having taken them, that
+     * its next listing is to name, by link id.
+     *
+     * <p>JMAP alone, where a server may file a message elsewhere than asked:
+     * one restored from the trash goes where its other marks put it. One dated
+     * below what the mailbox lists is named by none, and stays.
+     */
+    public List<String> awaited(String collection) {
+        MailStore.Coverage coverage = mail().coverage(collection);
+        if (!refiles() || isDrafts(collection) || coverage.at == null || coverage.filling) {
+            return List.of();
+        }
+        synchronized (locks.store) {
+            return offline.deliveredCreates(
+                    collection, MailScope.clamp(coverage.since, bound(collection)));
+        }
+    }
+
+    /** Whether the account's server files a message where it sees fit (JMAP). */
+    private boolean refiles() {
+        return accountWide() && !MailPolicy.keepsAllMail(pimdir.context(), accountId);
+    }
+
+    /**
+     * The mailboxes holding a message live beside {@code collection}, by what
+     * was last listed; a view of the account holds none.
+     */
+    public List<String> holders(String collection, String handle) {
+        return accountWide() ? holders(collection, handle, true) : List.of();
+    }
+
+    private List<String> holders(String collection, String handle, boolean views) {
+        List<String> hidden = new ArrayList<>();
+        hidden.add(MailStore.allMailOf(accountId));
+        if (views) {
+            for (Map.Entry<String, String> role : mail().roles().entrySet()) {
+                if (VIEWS.contains(role.getValue())) {
+                    hidden.add(role.getKey());
+                }
+            }
+        }
+        synchronized (locks.store) {
+            return offline.liveElsewhere(collection, handle, hidden);
+        }
     }
 
     /**
@@ -1305,6 +1367,15 @@ public final class MailEngine extends PimdirEngine {
                 if (heldElsewhere(collection, handle)) {
                     clients.mail().detach(session, message);
                 } else {
+                    // NOTE: deleted, then deleted for good from the trash
+                    // before any sync: a JMAP server may destroy nothing
+                    // outside its trash. Said again after a cut, the move
+                    // changes nothing.
+                    String trash = refiles() ? trashFor(collection) : null;
+                    if (trash != null) {
+                        clients.mail().relocate(session, message, trash);
+                        message = new MessageRef(trash, handle);
+                    }
                     clients.mail().destroy(session, message);
                 }
             } catch (RuntimeException failure) {
@@ -1387,7 +1458,9 @@ public final class MailEngine extends PimdirEngine {
      * live in another mailbox, Gmail's All Mail aside, the removal only leaves
      * this one (a move whose target landed first, a restore out of the
      * trash). Held nowhere else, it is a delete for good. A Message-ID names
-     * none: a sent copy and a list copy share one, as two messages.
+     * none: a sent copy and a list copy share one, as two messages. Nor does
+     * a view of the account hold a message (JMAP's all mail, which may list
+     * the trash too); Gmail's stars and importance count outside the trash.
      *
      * <p>A draft goes for good, whatever views of the account list it (JMAP's
      * all mail, a flag's or a tag's mailbox): out of the drafts alone, the
@@ -1399,10 +1472,11 @@ public final class MailEngine extends PimdirEngine {
             return false;
         }
         Map<String, String> roles = mail().roles();
+        if (!"drafts".equals(roles.get(collection))) {
+            boolean views = refiles() || "trash".equals(roles.get(collection));
+            return !holders(collection, handle, views).isEmpty();
+        }
         synchronized (locks.store) {
-            if (!"drafts".equals(roles.get(collection))) {
-                return offline.liveElsewhere(collection, handle, MailStore.allMailOf(accountId));
-            }
             for (Map.Entry<String, String> role : roles.entrySet()) {
                 if (FILED.contains(role.getValue())
                         && ownCollection(role.getKey())
@@ -1412,6 +1486,24 @@ public final class MailEngine extends PimdirEngine {
             }
             return false;
         }
+    }
+
+    /**
+     * The trash a delete goes by way of, by name: null from the trash itself
+     * and from the drafts, whose messages go at once, or where there is none.
+     */
+    private String trashFor(String collection) {
+        Map<String, String> roles = mail().roles();
+        String role = roles.get(collection);
+        if ("trash".equals(role) || "drafts".equals(role)) {
+            return null;
+        }
+        for (Map.Entry<String, String> mailbox : roles.entrySet()) {
+            if ("trash".equals(mailbox.getValue()) && ownCollection(mailbox.getKey())) {
+                return mailboxOf(mailbox.getKey());
+            }
+        }
+        return null;
     }
 
     /**

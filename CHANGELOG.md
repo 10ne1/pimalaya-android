@@ -41,7 +41,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added a mail search over every field, the body included, with its own query language.
 - Added a message reader, attachments opened in another app or saved to a folder.
 - Added a rich-text composer and an outbox sending each message once.
-- Added Deleted items, restoring what the phone still keeps.
+- Added Deleted items: the mail in every account's trash, to read, restore or delete for good, and the deleted contacts and events the phone still keeps.
+
+  The trash syncs whether the filter ticks it or not, and what is decided there goes out at once, or with the next network.
 - Added a merged contact view, with duplicates found, merged or linked.
 - Added a vCard 4.0 editor keeping the properties it does not show.
 - Added vCard import and export.
@@ -86,3 +88,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Fixed an event removing its own every occurrence (`RRULE:FREQ=MINUTELY` beside `EXRULE:FREQ=MINUTELY`), which an invitation is enough to add, holding the sync and the agenda for ever.
 - Fixed a connection a stopped request left waiting for its reply being reused, its late reply read as the next request's.
 - Fixed an IMAP session failing its next command after an internal error cut one off.
+- Fixed a message coming back after it was moved or deleted, when its body had only been downloaded by opening it.

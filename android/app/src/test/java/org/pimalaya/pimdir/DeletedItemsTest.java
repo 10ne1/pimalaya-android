@@ -1,9 +1,7 @@
 package org.pimalaya.pimdir;
 
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -20,7 +18,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.pimalaya.client.Card;
 import org.pimalaya.client.Clients;
-import org.pimalaya.client.Flags;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.contact.ContactStager;
 import org.pimalaya.contact.PimdirContacts;
@@ -245,18 +242,8 @@ public class DeletedItemsTest {
         return new MailStager(pimdir, Clients.real());
     }
 
-    /** Files one message bound and agreed, then has its server delete it. */
-    private void retainedMail(String inbox, String handle, JSONArray flags) throws JSONException {
-        retainedMail(inbox, handle, flags, "Hello");
-    }
-
-    /**
-     * A listed mail whose summary states {@code subject}, as its body does
-     * ({@link #BODY_FIELDS}): a restore revives a row only when the two agree
-     * (pimdir STORAGE §9).
-     */
-    private void retainedMail(String inbox, String handle, JSONArray flags, String subject)
-            throws JSONException {
+    /** Files one message as a listing does, bound and agreed. */
+    private void mail(String inbox, String handle) throws JSONException {
         String date = "2026-10-07T08:00:00Z";
         JSONObject placement =
                 new JSONObject()
@@ -268,17 +255,13 @@ public class DeletedItemsTest {
                         .put(
                                 "summary",
                                 PimdirSummary.mail(
-                                        "<m" + handle + "@example.org>", subject, "Ann",
+                                        "<m" + handle + "@example.org>", "Hello", "Ann",
                                         "ann@example.org", null, date, 0, false))
                         .put("sortKey", PimdirSummary.mailSortKey(date))
-                        .put("flags", flags)
-                        .put("base", new JSONObject().put("flags", flags));
+                        .put("flags", new JSONArray())
+                        .put("base", new JSONObject().put("flags", new JSONArray()));
         write(new JSONObject().put("op", "upsert").put("placement", placement));
     }
-
-    /** The sender and the date {@link #retainedMail}'s summary states. */
-    private static final String BODY_FIELDS =
-            "From: Ann <ann@example.org>\r\nDate: Wed, 07 Oct 2026 08:00:00 +0000\r\n";
 
     private void drop(String inbox, String handle) throws JSONException {
         write(
@@ -300,100 +283,81 @@ public class DeletedItemsTest {
         assertEquals("{}", reply);
     }
 
+    /** A message gone from its server is kept by nothing, nor asked about. */
     @Test
-    public void aMailNeverOpenedIsNotStoredAndNotRestored() throws Exception {
+    public void aRetainedMailIsPurgedUnaskedAndTheCardStays() throws Exception {
         String inbox = inbox();
-        retainedMail(inbox, "42", new JSONArray());
-        drop(inbox, "42");
-
-        DeletedItems.Row row = only();
-        assertEquals("Hello", row.title);
-        assertEquals("Ann", row.who);
-        assertFalse(row.waiting());
-        assertFalse("held as summary only", row.stored());
-        try {
-            deleted.restore(mailEngine(), row, inbox);
-            fail("restored a body-less mail");
-        } catch (DeletedItems.RefusedException refused) {
-            assertEquals(DeletedItems.Refusal.NOT_STORED, refused.refusal);
-        }
-    }
-
-    @Test
-    public void anOpenedMailRestoredIntoItsMailboxRevivesUnderItsHandle() throws Exception {
-        String inbox = inbox();
-        retainedMail(inbox, "42", new JSONArray().put(Flags.Marker.SEEN.wire()).put(Flags.Marker.DELETED.wire()));
+        mail(inbox, "42");
         fixtures.putObject(
                 inbox,
                 "42",
-                ("Message-ID: <m42@example.org>\r\nSubject: Hello\r\n" + BODY_FIELDS + "\r\nbody\r\n")
+                "Message-ID: <m42@example.org>\r\nSubject: Hello\r\n\r\nbody\r\n"
                         .getBytes(StandardCharsets.UTF_8));
+        String body = string("SELECT hash FROM objects");
         drop(inbox, "42");
-        long seq = scalar("SELECT seq FROM items WHERE link_id = '42'");
+        assertTrue("not listed", deleted.list().isEmpty());
+        assertEquals("nor weighed", 0, deleted.retainedBytes());
 
-        deleted.restore(mailEngine(), only(), inbox);
+        retainedCard("u6", "Fay");
+        assertEquals("freeing leaves mail alone", 0, deleted.purgeBefore("2001-01-01T00:00:00Z"));
+        assertEquals(1, deleted.purgeMail());
+        assertEquals(0, scalar("SELECT count(*) FROM items WHERE link_id = '42'"));
+        assertFalse(new PimdirBlobs(pimdir.blobs()).has(body));
+        assertEquals("u6", only().linkId);
+        assertEquals(1, deleted.purgeBefore("9999-12-31T00:00:00.000Z"));
+    }
 
-        // NOTE: its link id is the handle its mailbox gave it, which a restore
-        // into the same mailbox names again: the row revives, its public id
-        // kept, as a create the next sync appends. The append's arrival is
-        // listed under a new handle, so that is where it settles.
-        assertEquals(seq, scalar("SELECT seq FROM items WHERE link_id = '42'"));
-        assertEquals(0, scalar("SELECT deleted FROM items WHERE link_id = '42'"));
-        assertNull(string("SELECT retained_at FROM items WHERE link_id = '42'"));
-        String flags = string(
-                "SELECT trim(CASE WHEN marks & 1 THEN '\\Seen ' ELSE '' END"
-                        + " || CASE WHEN marks & 16 THEN '\\Deleted ' ELSE '' END"
-                        + " || keywords) FROM items WHERE link_id = '42'");
-        assertNotNull(flags);
-        assertTrue(flags, flags.contains("Seen"));
-        assertFalse("restored, no longer marked deleted", flags.contains("Deleted"));
-        assertTrue(deleted.list().isEmpty());
+    @Test
+    public void freeingLeavesARetainedMail() throws Exception {
+        String inbox = inbox();
+        mail(inbox, "42");
+        drop(inbox, "42");
+        assertEquals(0, deleted.purgeBefore("9999-12-31T00:00:00.000Z"));
+        assertEquals(1, deleted.purgeMail());
     }
 
     /**
-     * A restore into the message's own mailbox revives its row even when the
-     * stored summary, listed from an envelope decoded otherwise, disagrees
-     * with the body: never a second row.
+     * The deletes waiting when the trash first syncs come back, once: the
+     * refused ones too, but neither a move's nor a replaced draft's.
      */
     @Test
-    public void aRestoreHomeOverADisagreeingSummaryRevivesTheRow() throws Exception {
-        String inbox = inbox();
-        retainedMail(inbox, "42", new JSONArray(), "Hello (as the envelope read it)");
-        fixtures.putObject(
-                inbox,
-                "42",
-                ("Message-ID: <m42@example.org>\r\nSubject: Hello\r\n" + BODY_FIELDS + "\r\nbody\r\n")
-                        .getBytes(StandardCharsets.UTF_8));
-        drop(inbox, "42");
-        long seq = scalar("SELECT seq FROM items WHERE link_id = '42'");
-
-        deleted.restore(mailEngine(), only(), inbox);
-
-        assertEquals("one row", 1, scalar("SELECT count(*) FROM items WHERE collection = ?", inbox));
-        assertEquals(seq, scalar("SELECT seq FROM items WHERE link_id = '42'"));
-        assertEquals(0, scalar("SELECT deleted FROM items WHERE link_id = '42'"));
-    }
-
-    @Test
-    public void aLatin1MailIsRestoredByteForByte() throws Exception {
-        String inbox = inbox();
-        retainedMail(inbox, "43", new JSONArray(), "Caf\u00e9");
-        byte[] source =
-                ("Message-ID: <m43@example.org>\r\nSubject: =?iso-8859-1?Q?Caf=E9?=\r\n"
-                                + BODY_FIELDS
-                                + "Content-Type: text/plain; charset=iso-8859-1\r\n"
-                                + "Content-Transfer-Encoding: 8bit\r\n\r\ndéjà vu\r\n")
-                        .getBytes(StandardCharsets.ISO_8859_1);
+    public void theDeletesWaitingAreTakenBackOnce() throws Exception {
         MailStore store = new MailStore(context, pimdir);
-        fixtures.putObject(inbox, "43", source);
-        drop(inbox, "43");
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Drafts", "drafts"),
+                        new Mailbox("Trash", "trash")));
+        String inbox = store.collectionOf(EMAIL, "INBOX");
+        String trash = store.collectionOf(EMAIL, "Trash");
+        String drafts = store.collectionOf(EMAIL, "Drafts");
+        mail(inbox, "cancelled");
+        mail(inbox, "moved");
+        mail(trash, "gone");
+        mail(drafts, "replaced");
+        mailEngine().mutateRemove(inbox, "cancelled");
+        mailEngine().mutateMove(inbox, "moved", trash);
+        mailEngine().mutateRemove(trash, "gone");
+        mailEngine().mutateRemove(drafts, "replaced");
+        db.execSQL(
+                "UPDATE bindings SET refusal = 'NO', refused_key = '0123456789abcdef',"
+                        + " refused_at = '2026-01-01T00:00:00.000Z' WHERE handle = 'cancelled'");
 
-        deleted.restore(mailEngine(), only(), inbox);
+        deleted.reviveMail();
+        assertEquals("live", string(LIVE, inbox, "cancelled"));
+        assertNull(string("SELECT refusal FROM bindings WHERE handle = 'cancelled'"));
+        assertEquals("live", string(LIVE, trash, "gone"));
+        assertEquals("its row is in the trash", "deleted", string(LIVE, inbox, "moved"));
+        assertEquals("live", string(LIVE, trash, "moved"));
+        assertEquals("deleted", string(LIVE, drafts, "replaced"));
 
-        assertEquals(0, scalar("SELECT deleted FROM items WHERE link_id = '43'"));
-        assertArrayEquals(source, store.storedSource(inbox, "43"));
-        assertEquals(PimdirHash.of(source),
-                string("SELECT (SELECT o.hash FROM objects o WHERE o.id = items.object) FROM items WHERE link_id = '43'"));
-        assertTrue(deleted.list().isEmpty());
+        mailEngine().mutateRemove(trash, "gone");
+        deleted.reviveMail();
+        assertEquals("decided since", "deleted", string(LIVE, trash, "gone"));
     }
+
+    private static final String LIVE =
+            "SELECT CASE deleted WHEN 0 THEN 'live' ELSE 'deleted' END FROM items"
+                    + " WHERE collection = ? AND link_id = ?";
 }

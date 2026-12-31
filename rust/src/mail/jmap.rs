@@ -919,13 +919,16 @@ fn roster(mailboxes: Vec<JmapMailbox>) -> Vec<(String, String, String)> {
         .iter()
         .map(|(id, mailbox)| {
             // NOTE: RFC 8621's roles are pimdir's vocabulary already.
-            let role = match mailbox.role {
+            let role = match &mailbox.role {
                 Some(JmapMailboxRole::Inbox) => "inbox",
                 Some(JmapMailboxRole::Sent) => "sent",
                 Some(JmapMailboxRole::Drafts) => "drafts",
                 Some(JmapMailboxRole::Junk) => "junk",
                 Some(JmapMailboxRole::Trash) => "trash",
                 Some(JmapMailboxRole::Archive) => "archive",
+                Some(JmapMailboxRole::Flagged) => "flagged",
+                Some(JmapMailboxRole::Important) => "important",
+                Some(JmapMailboxRole::Other(role)) if role == "all" => "all",
                 _ => "",
             };
             (id.clone(), mailbox_path(&named, mailbox), role.into())

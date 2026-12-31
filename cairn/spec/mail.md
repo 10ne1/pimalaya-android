@@ -118,10 +118,10 @@ A connection SHALL ENABLE CONDSTORE and QRESYNC when it opens, where the server 
 - THEN the mailbox is enumerated whole and the pass carries on
 
 ### Requirement: A sync skips what the filter hides
-A mail pull, the drawer's sync and a background run SHALL reconcile the mailboxes the filter ticks and SHALL NOT reconcile a mailbox it unticks, nor drain an outbox it unticks; a pull SHALL also skip the accounts the filter hides, the drawer's sync and a background run taking every account that is on. A pull under a role chip SHALL reconcile that role's mailboxes of the shown accounts, ticked or not, and nothing else.
+A mail pull, the drawer's sync and a background run SHALL reconcile the mailboxes the filter ticks and SHALL NOT reconcile a mailbox it unticks, the trash aside, nor drain an outbox it unticks; the trash SHALL be reconciled and filled ticked or not, as Deleted items shows it, headers alone, while unticked it stays out of the mail list and the drawer; a pull SHALL also skip the accounts the filter hides, the drawer's sync and a background run taking every account that is on. A pull under a role chip SHALL reconcile that role's mailboxes of the shown accounts, ticked or not, and nothing else.
 
 #### Scenario: A hidden mailbox
-- GIVEN a mailbox unchecked in the filter
+- GIVEN a mailbox unchecked in the filter, not the trash
 - WHEN the mail list is pulled down, or the drawer's sync runs
 - THEN the mailbox is still offered by the filter, and nothing in it is read or pushed
 
@@ -185,13 +185,13 @@ Opening a message SHALL mark it read in the store, once its body has arrived, an
 ### Requirement: A message is deleted into the account's trash
 Deleting a message outside the trash SHALL stage a move into the mailbox the account records as its trash: the row SHALL leave its mailbox and show in the trash at once. The next sync SHALL relocate it as staged: on IMAP with MOVE, or where the server implements no MOVE with COPY and `\Deleted`, then `UID EXPUNGE` where it announces `UIDPLUS`; on Graph into the folder Graph names `deleteditems`, recognised by id when the roster is read; on Gmail with `messages.trash`; on JMAP through `mailboxIds`.
 
-Deleting a message in the trash SHALL stage a removal, pushed as a permanent delete: on IMAP `\Deleted` then `UID EXPUNGE` (RFC 4315); on Graph `permanentDelete`; on Gmail `messages.delete`; on JMAP `Email/set` destroy. On an account listed account-wide (Gmail, JMAP), where one id names a message in every mailbox, a removal SHALL take the message out of its mailbox alone while the account holds the same server id live in another mailbox (Gmail's All Mail aside; a Message-ID, which two messages may share, tells nothing): a Gmail label removed, `messages.untrash` out of the trash, `messages.trash` out of `SENT` or `DRAFT` (which Gmail takes no label change of), a JMAP mailbox removed from `mailboxIds`; only a message held nowhere else SHALL be deleted for good. Where an IMAP account records no trash, or the message sits in the trash of an account whose last session announced no `UIDPLUS` (an expunge without it is mailbox-wide), a delete SHALL stage `\Deleted` in place: the row stays, its line saying it is marked deleted, and the toast says so. An account no session recorded yet SHALL read as announcing it. A JMAP account recording none SHALL refuse the delete outright: RFC 8621 has no counterpart to `\Deleted`. Deleting a message still in the outbox SHALL cancel its submission and withdraw its staged sent copy, there being nothing on the server to tell.
+Deleting a message in the trash SHALL stage a removal, pushed as a permanent delete: on IMAP `\Deleted` then `UID EXPUNGE` (RFC 4315); on Graph `permanentDelete`; on Gmail `messages.delete`; on JMAP `Email/set` destroy. On an account listed account-wide (Gmail, JMAP), where one id names a message in every mailbox, a removal SHALL take the message out of its mailbox alone while the account holds the same server id live in another mailbox (Gmail's All Mail aside; a Message-ID, which two messages may share, tells nothing): a Gmail label removed, `messages.untrash` out of the trash, `messages.trash` out of `SENT` or `DRAFT` (which Gmail takes no label change of), a JMAP mailbox removed from `mailboxIds`; only a message held nowhere else SHALL be deleted for good. A mailbox that is a view of the account (JMAP's `all`, `flagged` and `important` roles, which list a message for what it is marked) holds no message; Gmail's stars and importance hold one outside the trash alone. On JMAP a message deleted, then deleted for good before any sync, SHALL be moved into the trash and destroyed there, a server being free to destroy nothing elsewhere. Where an IMAP account records no trash, or the message sits in the trash of an account whose last session announced no `UIDPLUS` (an expunge without it is mailbox-wide), a delete SHALL stage `\Deleted` in place: the row stays, its line saying it is marked deleted, and the toast says so. An account no session recorded yet SHALL read as announcing it. A JMAP account recording none SHALL refuse the delete outright: RFC 8621 has no counterpart to `\Deleted`. Deleting a message still in the outbox SHALL cancel its submission and withdraw its staged sent copy, there being nothing on the server to tell.
 
 On an account listed account-wide (Gmail, JMAP), where one id names a message in every mailbox, the trash row SHALL stay through the sync that relocates it, keeping its body, and SHALL be bound to the server's id by the trash's listing in that same sync when the trash is listed after the move; elsewhere it SHALL come back with the trash's next listing. Until it is bound, a delete for good, a restore or a read marker staged on it, while the move is being pushed too, SHALL wait for that listing, then reach the server against the id the listing binds it to: the create is recorded delivered (pimdir SYNC §2) before the relocation leaves, and what is staged on it is held rather than withdrawn. Once a pass ends, the app SHALL say which mailboxes hold a delete or a move waiting so for the server, each told once, a restart included; a create waiting with nothing staged on it SHALL tell nothing. A JMAP pass, like a Gmail one, SHALL read the account's changes again after it pushes a move, so the trash listed after it lands the message in that pass.
 
 A move meeting a conflict, the message's or its binding's, SHALL be refused by the engine, staging nothing in either mailbox (pimdir SYNC §7): the delete or the move SHALL fail with the error dialog every refused write of a message shows, the message staying where it is.
 
-Deleting SHALL ask first, from the reader and from a selection alike. Where the delete removes messages for good and the phone holds no body of some of them, the question SHALL say how many: Deleted items keeps only what was stored, so those cannot be restored, and it SHALL say that opening them or downloading the trash keeps them restorable.
+Deleting SHALL ask first, from the reader and from a selection alike. Where the delete removes messages for good, the question SHALL say how many, and that they go for good, from the server too.
 
 #### Scenario: An account with a trash
 - GIVEN an account recording a mailbox marked `\Trash`
@@ -217,7 +217,12 @@ Deleting SHALL ask first, from the reader and from a selection alike. Where the 
 #### Scenario: Emptying a trash never opened
 - GIVEN a selection of 12 messages in the trash, 9 of them never opened
 - WHEN delete is pressed
-- THEN the question says 9 of them are not on this phone and cannot be restored once deleted
+- THEN the question says 12 of them go for good, from the server too
+
+#### Scenario: Deleted twice before a sync
+- GIVEN a JMAP message deleted from the inbox with no network, then deleted for good from the trash
+- WHEN the network is back
+- THEN the server is asked to move it to the trash, then to destroy it, and the inbox holds nothing waiting
 
 #### Scenario: A message already in the trash
 - GIVEN a message in the trash of a server announcing `UIDPLUS`
@@ -237,7 +242,32 @@ Deleting SHALL ask first, from the reader and from a selection alike. Where the 
 #### Scenario: A trash the filter leaves unticked
 - GIVEN an IMAP account whose trash is unticked and was never listed
 - WHEN a message is deleted from the inbox
-- THEN it shows in the trash at once, and the next sync of the inbox moves it into the trash on the server, the trash still not listed (MailMoveTest `aDeleteIntoATrashNeverListedIsStagedAndPushed`)
+- THEN it shows in the trash at once, and the next sync of the inbox moves it into the trash on the server, the trash still not listed by that mailbox's sync (MailMoveTest `aDeleteIntoATrashNeverListedIsStagedAndPushed`)
+
+### Requirement: A message is restored from Deleted items
+Restoring a message SHALL stage a move out of the trash, asking for no mailbox: back to where it was deleted from when the server has not been told of the delete yet, else into the sent mail for a message the account's own address sent, else into the inbox. It SHALL leave Deleted items at once and show there. A move not pushed yet that is staged again, a restore of a delete or a delete of a restore, SHALL take the first one back rather than stage a second, the message's marks kept.
+
+A JMAP server may file the message elsewhere than asked, by what else it is marked. A row staged by a move the server took, dated within what its mailbox lists, that the mailbox's next listing does not name SHALL be withdrawn, the message showing where the listings name it; a mailbox still filling, or never listed, SHALL withdraw nothing.
+
+#### Scenario: A sent message restored
+- GIVEN a message sent from the account, in the trash of a JMAP server
+- WHEN it is restored
+- THEN it is in the sent mail once, and in the inbox not at all
+
+#### Scenario: Restored elsewhere
+- GIVEN a message the server files under a mailbox of its own once out of the trash
+- WHEN it is restored, the phone asking for the inbox
+- THEN once the inbox is listed no row of it is left there, and its mailbox lists it
+
+#### Scenario: Read, then restored
+- GIVEN a message of the trash whose body was fetched to be read there
+- WHEN it is restored
+- THEN the body is no edit of the message, and the next upload moves it out of the trash
+
+#### Scenario: Restored before the delete went
+- GIVEN a message deleted from the inbox with no network
+- WHEN it is restored
+- THEN it is in the inbox, and the server is told nothing
 
 ### Requirement: A mail account carries where it submits and where its trash is
 A mail connection SHALL carry the endpoint mail is submitted through, beside the one it is read from, chosen in the connection flow from what discovery turned up or from what was entered by hand, and stored with it. Implicit TLS only: this client has no STARTTLS step, and driving a `starttls` endpoint as if it were implicit would hand a message over in the clear rather than fail. Every other domain carries none, and so does a mail account reading over JMAP, or whose sending was switched off. The sending question, headed Submission, SHALL be asked only once mail is read over IMAP, discovered or typed, or over Graph, and its rows SHALL follow that choice: IMAP reading is offered the SMTP servers, one row per server and sign-in method as the reading rows are, those reading the same collapsed and only those signing in the way mail does offered, since sending reuses its credential, and manual entry, Graph reading Graph alone, Gmail reading Gmail alone, and both the row for not sending. A Graph or Gmail account sending SHALL carry its own `msgraph://` or `google://` base as its submit endpoint.
@@ -793,7 +823,7 @@ The Rust bridge SHALL log to logcat under the app's tag, warnings and above only
 - THEN logcat names the status, the reason and the wait
 
 ### Requirement: Mail syncs on Wi-Fi, and on mobile data once turned on
-A mail pass SHALL list nothing, and no step, fill step or body download SHALL run, on a metered network, unless "Sync mail on mobile data" is turned on in the app's Settings page, off by default; the outbox, and the drafts and sent copies staged in the mailboxes the pass takes, SHALL go out there either way, those mailboxes alone being synced for it. Turned on, passes, steps and the bodies behind them SHALL run on any network, background runs and their notifications included, while the older mail's fill SHALL still list on an unmetered one only. While mail may not sync, the sync dock SHALL say what it waits for (*Waiting for Wi-Fi*, or *Waiting for a network* once turned on), and what was asked SHALL run once such a network is back, or the setting is turned on, while the app is open. A background run on a metered network SHALL send them too and, the setting off, list nothing else. Opening one message SHALL fetch it on any network.
+A mail pass SHALL list nothing, and no step, fill step or body download SHALL run, on a metered network, unless "Sync mail on mobile data" is turned on in the app's Settings page, off by default; the outbox, and the drafts, the sent copies, the deletes for good and the restores staged in the mailboxes the pass takes, SHALL go out there either way, those mailboxes alone being synced for it. Turned on, passes, steps and the bodies behind them SHALL run on any network, background runs and their notifications included, while the older mail's fill SHALL still list on an unmetered one only. While mail may not sync, the sync dock SHALL say what it waits for (*Waiting for Wi-Fi*, or *Waiting for a network* once turned on), and what was asked SHALL run once such a network is back, or the setting is turned on, while the app is open. A background run on a metered network SHALL send them too and, the setting off, list nothing else. Opening one message SHALL fetch it on any network.
 
 #### Scenario: A first sync on mobile data
 - GIVEN an account just connected, on mobile data
@@ -1288,9 +1318,9 @@ The next sync, or the upload before it (What was written goes out by itself), SH
 - THEN Drafts holds both versions
 
 ### Requirement: What was written goes out by itself
-A message sent, and a draft saved or deleted in the composer, SHALL go out at once, asking no sync of the reader: the message once it is queued, or queued to be sent again, the draft once the composer or the app is left and not at each save, every version being one more message its server takes, then removes. This SHALL run on any network, "Sync mail on mobile data" on or not, SHALL wait for one where there is none, a restart of the phone included, and SHALL run with the app on screen or gone. Coming back to the app SHALL ask for it again, Android dropping it when the app is stopped by force and trying a failed one again minutes late.
+A message sent, a draft saved or deleted in the composer, and a message deleted for good or restored from the trash SHALL go out at once, asking no sync of the reader: the message once it is queued, or queued to be sent again, the draft once the composer or the app is left and not at each save, every version being one more message its server takes, then removes. This SHALL run on any network, "Sync mail on mobile data" on or not, SHALL wait for one where there is none, a restart of the phone included, and SHALL run with the app on screen or gone. Coming back to the app SHALL ask for it again, Android dropping it when the app is stopped by force and trying a failed one again minutes late.
 
-An upload SHALL drain the outbox and sync only the mailboxes holding something staged that their server takes: the drafts where they are filed (IMAP and JMAP), and the sent mail where the copy is the app's to file. It SHALL take them ticked in the filter or not, an outbox unticked still waiting, and SHALL leave alone an account that is off or owes its first sync. It SHALL show no dock and no dialog, the list alone being read again; a pull asked meanwhile SHALL run once it ends. It SHALL NOT run beside another sync but after it, and one that failed SHALL be tried again, the app open or not, each wait longer than the last, unless the server refused the sign-in.
+An upload SHALL drain the outbox and sync only the mailboxes holding something staged that their server takes: the drafts where they are filed (IMAP and JMAP), and the sent mail where the copy is the app's to file; a mailbox holding a delete for good the server has not refused; the trash holding a restore; and one that is to list what a restore moved into it. A plain delete, a move to the trash, waits for the next sync. Before a delete for good goes, the account's roster SHALL be read, which names the views, and the mailboxes the message was last listed in SHALL be listed again, as one holding it would only have it leave the trash; after a restore, the mailbox it went to SHALL be. It SHALL take them ticked in the filter or not, an outbox unticked still waiting, and SHALL leave alone an account that is off or owes its first sync. It SHALL show no dock and no dialog, the list alone being read again; a pull asked meanwhile SHALL run once it ends. It SHALL NOT run beside another sync but after it, and one that failed SHALL be tried again, the app open or not, each wait longer than the last, unless the server refused the sign-in.
 
 #### Scenario: A draft continued on the computer
 - GIVEN a phone on mobile data, mail not turned on there, the drafts unticked in the filter

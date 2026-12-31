@@ -64,8 +64,9 @@ public final class MailFill {
      * read afresh from the store.
      *
      * <p>An account that is off syncs nothing, the background fill included,
-     * nor does a mailbox the filter unticks; one stepped through account-wide
-     * (Gmail, JMAP) holds what its steps brought.
+     * nor does a mailbox the filter unticks, but for the trash, which Deleted
+     * items shows; one stepped through account-wide (Gmail) holds what its
+     * steps brought.
      */
     static List<MailStore.Edge> edges(Context context, MailStore mail, String accountEmail) {
         MergedFilter filter = MergedFilter.of(context, PimDomain.MAIL);
@@ -74,7 +75,7 @@ public final class MailFill {
                 edge ->
                         !edge.accountEmail.equals(accountEmail)
                                 || edge.allMail
-                                || !filter.chosen(edge.collection)
+                                || !(filter.chosen(edge.collection) || "trash".equals(edge.role))
                                 || !AccountActivation.enabled(context, edge.accountEmail));
         return edges;
     }
