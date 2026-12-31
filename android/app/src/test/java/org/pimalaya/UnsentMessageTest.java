@@ -96,6 +96,12 @@ public class UnsentMessageTest {
     private static void settled(MainActivity host) {
         for (int round = 0; round < 2; round++) {
             try {
+                java.lang.reflect.Field saves =
+                        org.pimalaya.mail.MessageCompose.class.getDeclaredField("SAVES");
+                saves.setAccessible(true);
+                ((java.util.concurrent.ExecutorService) saves.get(null))
+                        .submit(() -> {})
+                        .get(20, TimeUnit.SECONDS);
                 host.interactive.submit(() -> {}).get(20, TimeUnit.SECONDS);
                 host.io.submit(() -> {}).get(20, TimeUnit.SECONDS);
             } catch (Exception error) {
@@ -709,5 +715,208 @@ public class UnsentMessageTest {
         host.compose.saveDraft();
         settled(host);
         assertEquals("draft still saves", 1, listed("Drafts").size());
+    }
+
+    private static void awaitBlockedOnStore() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            for (Thread thread : Thread.getAllStackTraces().keySet()) {
+                String name = thread.getName();
+                if (("pimalaya-draft-save".equals(name) || "pimalaya-interactive".equals(name))
+                        && thread.getState() == Thread.State.BLOCKED) {
+                    return;
+                }
+            }
+            Thread.onSpinWait();
+        }
+        throw new AssertionError("save thread did not block on store lock");
+    }
+
+    /** Rotating mid-save hands the new draft id to the new screen without losing edits. */
+    @Test
+    public void aRotationMidSaveKeepsOneDraftWithTheLastText() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+
+        Object storeLock = App.of(context).pimdir().locks().store;
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder =
+                new Thread(
+                        () -> {
+                            synchronized (storeLock) {
+                                holding.countDown();
+                                try {
+                                    release.await(10, TimeUnit.SECONDS);
+                                } catch (InterruptedException ignored) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }
+                        },
+                        "hold-store-save");
+        holder.start();
+        assertTrue(holding.await(5, TimeUnit.SECONDS));
+
+        MainActivity again;
+        try {
+            controller.get().compose.saveDraft();
+            awaitBlockedOnStore();
+
+            controller.recreate();
+            again = controller.get();
+            assertEquals(Panels.COMPOSE, again.screen);
+            assertTrue(again.compose.isWriting());
+            subject(again, "Dinner");
+        } finally {
+            release.countDown();
+        }
+        holder.join(5000);
+        settled(again);
+
+        assertEquals(
+                "edit typed during save kept",
+                "Dinner",
+                ((EditText) again.findViewById(R.id.compose_subject)).getText().toString());
+        assertTrue("Save re-enabled", again.findViewById(R.id.bar_draft).isEnabled());
+
+        again.compose.saveDraft();
+        settled(again);
+
+        assertEquals("exactly one draft", 1, listed("Drafts").size());
+        assertEquals("Dinner", listed("Drafts").get(0).subject);
+    }
+
+    /** A failing save across a rotation reports the error and keeps the old draft id. */
+    @Test
+    public void aFailingSaveMidRotationLeavesTheMessageOpenWithItsOldDraftId() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        controller.get().compose.saveDraft();
+        settled(controller.get());
+        assertEquals(1, listed("Drafts").size());
+        String oldId = listed("Drafts").get(0).id;
+
+        subject(controller.get(), "Dinner");
+
+        Object storeLock = App.of(context).pimdir().locks().store;
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder =
+                new Thread(
+                        () -> {
+                            synchronized (storeLock) {
+                                holding.countDown();
+                                try {
+                                    release.await(10, TimeUnit.SECONDS);
+                                } catch (InterruptedException ignored) {
+                                    Thread.currentThread().interrupt();
+                                }
+                                App.of(context)
+                                        .pimdir()
+                                        .getWritableDatabase()
+                                        .execSQL(
+                                                "CREATE TRIGGER fail_draft_insert"
+                                                        + " BEFORE INSERT ON items"
+                                                        + " BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+                            }
+                        },
+                        "hold-store-fail");
+        holder.start();
+        assertTrue(holding.await(5, TimeUnit.SECONDS));
+
+        MainActivity again;
+        try {
+            controller.get().compose.saveDraft();
+            awaitBlockedOnStore();
+
+            ShadowDialog.reset();
+            controller.recreate();
+            again = controller.get();
+            assertEquals(Panels.COMPOSE, again.screen);
+            assertTrue(again.compose.isWriting());
+        } finally {
+            release.countDown();
+        }
+        holder.join(5000);
+        settled(again);
+        App.of(context)
+                .pimdir()
+                .getWritableDatabase()
+                .execSQL("DROP TRIGGER IF EXISTS fail_draft_insert");
+
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull("failure reported on new screen", dialog);
+        assertTrue(dialog.isShowing());
+        dialog.dismiss();
+
+        assertEquals(Panels.COMPOSE, again.screen);
+        assertTrue(again.compose.isWriting());
+        assertTrue("Save re-enabled", again.findViewById(R.id.bar_draft).isEnabled());
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("old draft intact", oldId, listed("Drafts").get(0).id);
+
+        subject(again, "Supper");
+        again.compose.saveDraft();
+        settled(again);
+
+        assertEquals("old draft replaced, still one", 1, listed("Drafts").size());
+        assertEquals("Supper", listed("Drafts").get(0).subject);
+    }
+
+    /** After a rotation mid-save, the saved version is the untouched baseline. */
+    @Test
+    public void aRotationMidSaveUsesTheSavedTextAsItsBaseline() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        controller.get().compose.saveDraft();
+        settled(controller.get());
+
+        subject(controller.get(), "Dinner");
+
+        Object storeLock = App.of(context).pimdir().locks().store;
+        CountDownLatch holding = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        Thread holder =
+                new Thread(
+                        () -> {
+                            synchronized (storeLock) {
+                                holding.countDown();
+                                try {
+                                    release.await(10, TimeUnit.SECONDS);
+                                } catch (InterruptedException ignored) {
+                                    Thread.currentThread().interrupt();
+                                }
+                            }
+                        },
+                        "hold-store-baseline");
+        holder.start();
+        assertTrue(holding.await(5, TimeUnit.SECONDS));
+
+        MainActivity again;
+        try {
+            controller.get().compose.saveDraft();
+            awaitBlockedOnStore();
+
+            controller.recreate();
+            again = controller.get();
+            subject(again, "Supper");
+        } finally {
+            release.countDown();
+        }
+        holder.join(5000);
+        settled(again);
+
+        ShadowDialog.reset();
+        subject(again, "Lunch");
+        again.compose.close();
+        assertNotNull("reverting to pre-save text asks before leaving", ShadowDialog.getLatestDialog());
+        press(DialogInterface.BUTTON_NEGATIVE);
+        assertEquals(Panels.COMPOSE, again.screen);
+
+        ShadowDialog.reset();
+        subject(again, "Dinner");
+        again.compose.close();
+        assertNull("matching the saved draft leaves without asking", ShadowDialog.getLatestDialog());
+        assertEquals(Panels.MAIL, again.screen);
     }
 }
