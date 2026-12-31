@@ -18,8 +18,11 @@ public interface MailSync {
     /** Whether a network is there at all. */
     boolean online();
 
-    /** Takes the mail list footer's steps. */
-    void loadMore(List<MailList.Step> steps);
+    /**
+     * Takes the mail list footer's steps; answers whether a step started or
+     * was held to run once an upload ends.
+     */
+    boolean loadMore(List<MailList.Step> steps);
 
     /** Opens one account's mail connection. */
     MailSession openMail(AccountEntry account);

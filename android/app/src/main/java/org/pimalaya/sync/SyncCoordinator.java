@@ -1446,16 +1446,17 @@ public final class SyncCoordinator implements MailSync {
     }
 
     /**
-     * Takes the footer's {@code steps} under the dock, where mail may sync.
+     * Takes the footer's {@code steps} under the dock, where mail may sync;
+     * answers whether a step started or was held to run once an upload ends.
      *
      * <p>One after another, each account's on its one session: Gmail over All
      * Mail or its one shown label, others by mailbox. Then the list reloads and
      * the bodies left are planned.
      */
     @Override
-    public void loadMore(List<MailList.Step> steps) {
+    public boolean loadMore(List<MailList.Step> steps) {
         if (isSyncing() || !mailAllowed()) {
-            return;
+            return false;
         }
         // NOTE: while the fill lists the older envelopes, a step the store
         // already holds shows at once and lists nothing; one that would list
@@ -1464,13 +1465,14 @@ public final class SyncCoordinator implements MailSync {
             for (MailList.Step step : steps) {
                 if (!mail.stepHeld(step.email, step.only)) {
                     host.toast(host.getString(R.string.mail_more_filling));
-                    return;
+                    return false;
                 }
             }
         }
         progress.syncAccount(null);
-        if (!startSync(() -> loadMore(steps))) {
-            return;
+        Runnable again = () -> loadMore(steps);
+        if (!startSync(again)) {
+            return afterUpload == again;
         }
         progress.fill();
         Map<String, List<String>> byAccount = new LinkedHashMap<>();
@@ -1512,6 +1514,7 @@ public final class SyncCoordinator implements MailSync {
                                 fillMail();
                             });
                 });
+        return true;
     }
 
     /**
