@@ -1039,18 +1039,21 @@ fn download_url(session: &JmapSession, blob: &str) -> Result<Url, BridgeError> {
 
 /// One JMAP Email, named by its summary, when its `Date` falls in the scope.
 ///
-/// Seen is a keyword here, mapped to the flag so the app keeps one notion
-/// of seen.
+/// Seen, answered, flagged and draft are keywords here, mapped to the IMAP
+/// markers so the app keeps one notion of them.
 fn named(email: JmapEmail, scope: &Scope) -> Option<Named> {
     let summary = email_summary(&email);
     if !scope.contains(summary.date.as_deref()) {
         return None;
     }
-    let flags = flags(
+    let mut flags = flags(
         keyword(&email, JMAP_KEYWORD_SEEN),
         keyword(&email, JMAP_KEYWORD_ANSWERED),
         keyword(&email, JMAP_KEYWORD_FLAGGED),
     );
+    if keyword(&email, JMAP_KEYWORD_DRAFT) {
+        flags.push(String::from("\\Draft"));
+    }
     let id = email.id?;
     Some(Named::new(id.clone(), flags, summary).with_server_object_id(id))
 }

@@ -255,6 +255,55 @@ fn a_message_is_named_from_its_header_bytes() {
     assert_eq!(summary["title"], "=?utf-8?q?x?=");
 }
 
+#[test]
+fn draft_keyword_maps_to_draft_marker() {
+    let draft: JmapEmail = from_value(json!({
+        "id": "d1",
+        "mailboxIds": { "trash": true },
+        "keywords": { "$seen": true, "$draft": true },
+        "size": 120,
+        "hasAttachment": false,
+        "headers": [
+            { "name": "Message-ID", "value": " <d1@example.org>" },
+            { "name": "Date", "value": " Mon, 5 Jan 2026 09:00:00 +0000" },
+            { "name": "From", "value": " jane@example.com" },
+            { "name": "Subject", "value": " Lunch" },
+        ],
+    }))
+    .unwrap();
+    let plain: JmapEmail = from_value(json!({
+        "id": "m2",
+        "mailboxIds": { "trash": true },
+        "keywords": { "$seen": true, "$draft": false },
+        "size": 120,
+        "hasAttachment": false,
+        "headers": [
+            { "name": "Message-ID", "value": " <m2@example.org>" },
+            { "name": "Date", "value": " Mon, 5 Jan 2026 09:00:00 +0000" },
+            { "name": "From", "value": " jane@example.com" },
+            { "name": "Subject", "value": " Sent" },
+        ],
+    }))
+    .unwrap();
+    let delta = JmapDelta {
+        next: "s2".into(),
+        emails: vec![draft.clone(), plain.clone()],
+        gone: Vec::new(),
+    };
+
+    assert_eq!(
+        named(draft, &Scope::default()).unwrap().flags,
+        vec!["\\Seen", "\\Draft"],
+    );
+    assert_eq!(
+        named(plain, &Scope::default()).unwrap().flags,
+        vec!["\\Seen"],
+    );
+    let page = project(&delta, "trash", &Scope::default());
+    assert_eq!(page.items[0].flags, vec!["\\Seen", "\\Draft"]);
+    assert_eq!(page.items[1].flags, vec!["\\Seen"]);
+}
+
 /// The plan of a send from Jane: her identity, Drafts and Sent.
 fn plan(sent: Option<&str>) -> SendPlan {
     SendPlan {

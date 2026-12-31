@@ -287,15 +287,21 @@ public final class MailStore {
     /**
      * Where a message is restored from the trash to, or null.
      *
-     * <p>Where it was, its move to the trash not gone yet; else the sent mail
-     * for one the account sent, the inbox for any other. A JMAP server may put
-     * it elsewhere, which its next listing says.
+     * <p>Where it was, its move to the trash not gone yet; else the drafts
+     * mailbox for one marked {@code \Draft} where the account has one, the
+     * sent mail for one the account sent, the inbox for any other. A JMAP
+     * server may put it elsewhere, which its next listing says.
      */
     public String restoresTo(StoredMessage message) {
         String[] from =
                 new PimdirStorage(store).moveSourceOf(message.collection, message.id);
         if (from != null) {
             return from[0];
+        }
+        String drafts =
+                message.flags.has(Flags.Marker.DRAFT) ? draftsOf(message.accountEmail) : null;
+        if (drafts != null) {
+            return drafts;
         }
         String sent =
                 message.accountEmail.equalsIgnoreCase(message.fromAddress)
