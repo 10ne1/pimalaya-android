@@ -138,6 +138,7 @@ public class MailStepTest {
     private final class Server extends MailClient {
         List<Mail> next = List.of();
         List<String> anchors;
+        boolean exhausted;
         final List<Set<String>> held = new ArrayList<>();
         final List<String> listing = new ArrayList<>();
         final List<StepRequest> asked = new ArrayList<>();
@@ -189,7 +190,7 @@ public class MailStepTest {
                                             mail.messageId, "Mail " + mail.id, "",
                                             "a@example.org", null, mail.date, 0, false)));
                 }
-                return new NamedStep(anchors, false, false, "h1", items);
+                return new NamedStep(anchors, false, exhausted, "h1", items);
             } catch (IOException failure) {
                 throw new AssertionError(failure);
             }
@@ -495,5 +496,88 @@ public class MailStepTest {
     @Config(qualifiers = "fr")
     public void inFrenchTheFooterSaysItIsLoading() {
         assertEquals("Chargement en cours", context.getString(R.string.mail_more_loading));
+    }
+
+    @Test
+    public void gmailTrashStepsFollowItsOwnFrontierUntilWhole() throws Exception {
+        Instant now = Instant.parse("2026-10-09T12:00:00Z");
+        Server server = new Server();
+
+        server.next = List.of(new Mail("t1", "2026-10-08T10:00:00Z", now, "TRASH"));
+        server.exhausted = false;
+        MailStep.Outcome first =
+                new GmailStep().run(server.engine, new StepRun(EMAIL, List.of(trash), trash, false));
+        MailWindow.stepped(context, accountId, trash, first);
+
+        assertNotNull("trash is listed", store.coverage(trash).at);
+        assertNull("Gmail trash has no coverage floor", store.coverage(trash).since);
+        assertEquals("t1 landed", 1, held(trash));
+        assertEquals(
+                "trash moved its own frontier",
+                "2026-10-08T10:00:00Z",
+                MailWindow.since(context, accountId, trash));
+        assertFalse("account frontier untouched", MailWindow.held(context, accountId));
+        List<MailList.Step> afterFirst = store.trashSteps();
+        assertEquals("Gmail trash still has more to load", 1, afterFirst.size());
+        assertEquals(EMAIL, afterFirst.get(0).email);
+        assertEquals(trash, afterFirst.get(0).only);
+
+        server.next =
+                List.of(new Mail("t2", "2026-10-05T10:00:00Z", now.minusSeconds(86_400), "TRASH"));
+        server.exhausted = true;
+        MailStep.Outcome second =
+                new GmailStep().run(server.engine, new StepRun(EMAIL, List.of(trash), trash, false));
+        MailWindow.stepped(context, accountId, trash, second);
+
+        assertEquals("t2 landed beside t1", 2, held(trash));
+        assertTrue("whole Gmail trash has no more steps", store.trashSteps().isEmpty());
+    }
+
+    @Test
+    public void nonGmailTrashStepsFollowCoverageUnchanged() throws Exception {
+        String other = "other@example.org";
+        store.replaceMailboxes(
+                other, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Trash", "trash")));
+        String otherTrash = store.collectionOf(other, "Trash");
+
+        assertEquals("unlisted trash has a step", 1, trashStepsFor(other).size());
+        assertEquals(otherTrash, trashStepsFor(other).get(0).only);
+
+        setCoverage(otherTrash, "2026-10-01T00:00:00Z");
+        assertEquals("chunked trash above bound still has a step", 1, trashStepsFor(other).size());
+
+        setCoverage(otherTrash, null);
+        assertTrue("whole non-Gmail trash has no more steps", trashStepsFor(other).isEmpty());
+    }
+
+    private List<MailList.Step> trashStepsFor(String email) {
+        List<MailList.Step> own = new ArrayList<>();
+        for (MailList.Step step : store.trashSteps()) {
+            if (email.equals(step.email)) {
+                own.add(step);
+            }
+        }
+        return own;
+    }
+
+    private void setCoverage(String collection, String since) throws JSONException {
+        JSONObject scope =
+                since == null ? new JSONObject() : new JSONObject().put("since", since);
+        JSONArray writes =
+                new JSONArray()
+                        .put(
+                                new JSONObject()
+                                        .put("op", "openRound")
+                                        .put("collection", collection)
+                                        .put("scope", scope))
+                        .put(
+                                new JSONObject()
+                                        .put("op", "closeRound")
+                                        .put("collection", collection)
+                                        .put("coverage", scope));
+        String reply =
+                new MailStager(pimdir, Clients.real())
+                        .serve(new JSONObject().put("op", "write").put("writes", writes).toString());
+        assertEquals("{}", reply);
     }
 }

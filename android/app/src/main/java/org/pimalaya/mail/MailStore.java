@@ -270,13 +270,26 @@ public final class MailStore {
                 limit);
     }
 
+    /**
+     * Whether a junk or trash mailbox shown alone has more to load.
+     *
+     * <p>On Gmail while its own frontier is not all mail; elsewhere until it is
+     * listed down to its account's bound.
+     */
+    boolean moreAlone(Edge edge) {
+        if (edge.allMail) {
+            return MailWindow.moreAlone(context, accounts.idOf(edge.accountEmail), edge.collection);
+        }
+        return !edge.listed || edge.limit != null;
+    }
+
     /** The trashes older mail is still to be listed in, as steps to take. */
     public List<MailList.Step> trashSteps() {
         List<MailList.Step> steps = new ArrayList<>();
         for (Edge edge : edges()) {
             if ("trash".equals(edge.role)
                     && AccountActivation.enabled(context, edge.accountEmail)
-                    && (!edge.listed || edge.limit != null)) {
+                    && moreAlone(edge)) {
                 steps.add(new MailList.Step(edge.accountEmail, edge.collection));
             }
         }
