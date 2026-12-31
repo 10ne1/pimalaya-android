@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * The reader for one message: the header card, then the message itself.
@@ -967,6 +968,20 @@ public final class MessageView implements FilesList.Origins {
      * would fail once per sync forever.
      */
     void stageDelete(List<MailStore.StoredMessage> messages, Runnable done) {
+        stageDelete(
+                messages,
+                deleted -> {
+                    if (deleted) {
+                        done.run();
+                    }
+                });
+    }
+
+    /**
+     * Stages the messages' deletion, reloads the list, and tells {@code done}
+     * whether it succeeded (false when refused for lack of a trash or failed).
+     */
+    void stageDelete(List<MailStore.StoredMessage> messages, Consumer<Boolean> done) {
         List<MailStore.StoredMessage> staged = new ArrayList<>();
         boolean refused = false;
         for (MailStore.StoredMessage message : messages) {
@@ -985,6 +1000,7 @@ public final class MessageView implements FilesList.Origins {
             host.toast(host.getString(R.string.message_delete_no_trash));
         }
         if (staged.isEmpty()) {
+            done.accept(false);
             return;
         }
 
@@ -1020,6 +1036,7 @@ public final class MessageView implements FilesList.Origins {
                                 }
                                 if (error != null) {
                                     host.showError(error, R.string.message_write_failed);
+                                    done.accept(false);
                                     return;
                                 }
                                 if (staged.size() > 1) {
@@ -1033,7 +1050,7 @@ public final class MessageView implements FilesList.Origins {
                                     host.toast(deletedOf(staged.get(0), deletion));
                                 }
                                 mailList.reload();
-                                done.run();
+                                done.accept(true);
                             });
                 });
     }
