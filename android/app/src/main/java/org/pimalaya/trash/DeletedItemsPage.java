@@ -167,7 +167,7 @@ public final class DeletedItemsPage {
             }
             host.findViewById(R.id.deleted_progress).setVisibility(View.VISIBLE);
         }
-        shown.merge(section, SHOWN, Integer::sum);
+        shown.put(section, shownOf(section) + SHOWN);
         if (section != R.string.domain_mail) {
             render();
         } else if (listed.more) {
