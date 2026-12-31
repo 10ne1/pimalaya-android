@@ -213,9 +213,7 @@ public final class BackgroundCheck {
             SyncPasses passes,
             BooleanSupplier stopped,
             BiConsumer<String, List<MailStore.StoredMessage>> notify) {
-        PimdirDb pimdir = passes.parts.pimdir();
         SecureStore store = passes.parts.accounts();
-        MailStore mail = passes.parts.mail();
 
         // NOTE: which accounts are due, read once: a pass stamps its
         // account, which would make it not due for the next domain.
@@ -244,30 +242,57 @@ public final class BackgroundCheck {
             return;
         }
 
-        SyncScope mailScope = scope(context, PimDomain.MAIL, due);
-        PimdirCollections collections = new PimdirCollections(pimdir, context);
-        List<String> notified = new ArrayList<>();
-        for (AccountEntry account : passes.accountsFor(PimDomain.MAIL)) {
-            if (mailScope.account(account.email)
-                    && notifies(context, account.email)) {
-                notified.add(account.email);
-            }
-        }
-        Map<String, Map<String, MailStore.StoredMessage>> before = new LinkedHashMap<>();
-        Map<String, String> floors = new HashMap<>();
-        for (String email : notified) {
-            before.put(email, unreadInbox(mail, collections, email));
-            for (String inbox : inboxes(collections, email)) {
-                floors.put(inbox, mail.coverage(inbox).since);
-            }
-        }
         // NOTE: a run lists no mail on a metered network, the outbox going
         // out all the same; the next run on Wi-Fi brings what arrived.
         boolean listing = MailNetwork.allowed(context);
-        SyncPasses.MailPass pass = passes.mailPass(mailScope, listing);
+        SyncPasses.MailPass pass =
+                mailPass(context, passes, scope(context, PimDomain.MAIL, due), listing, notify);
         if (pass.failure != null) {
             Log.w("pimalaya", "background mail sync failed", pass.failure);
         }
+        if (stopped.getAsBoolean()) {
+            return;
+        }
+
+        Exception calendars = passes.calendarPass(scope(context, PimDomain.CALENDAR, due));
+        if (calendars != null) {
+            Log.w("pimalaya", "background calendar sync failed", calendars);
+        }
+    }
+
+    /**
+     * Runs one mail pass and hands {@code notify} (when non-null) each
+     * notifying account's new unread inbox mail above its pre-pass floor.
+     */
+    static SyncPasses.MailPass mailPass(
+            Context context,
+            SyncPasses passes,
+            SyncScope mailScope,
+            boolean listing,
+            BiConsumer<String, List<MailStore.StoredMessage>> notify) {
+        PimdirDb pimdir = passes.parts.pimdir();
+        MailStore mail = passes.parts.mail();
+        PimdirCollections collections = new PimdirCollections(pimdir, context);
+        List<String> notified = new ArrayList<>();
+        Map<String, Map<String, MailStore.StoredMessage>> before = new LinkedHashMap<>();
+        Map<String, String> floors = new HashMap<>();
+        if (notify != null) {
+            for (AccountEntry account : passes.accountsFor(PimDomain.MAIL)) {
+                if (mailScope.account(account.email)
+                        && notifies(context, account.email)) {
+                    notified.add(account.email);
+                    before.put(account.email, unreadInbox(mail, collections, account.email));
+                    for (String inbox : inboxes(collections, account.email)) {
+                        floors.put(inbox, mail.coverage(inbox).since);
+                    }
+                }
+            }
+        }
+        SyncPasses.MailPass pass = passes.mailPass(mailScope, listing);
+        if (notified.isEmpty()) {
+            return pass;
+        }
+        boolean bodies = MailNetwork.allowed(context);
         for (AccountEntry account : passes.accountsFor(PimDomain.MAIL)) {
             if (!notified.contains(account.email)) {
                 continue;
@@ -279,19 +304,12 @@ public final class BackgroundCheck {
                             floors);
             // NOTE: the bodies before the notification, so tapping it opens
             // a list whose new rows are already downloaded.
-            if (listing && !arrived.isEmpty()) {
+            if (bodies && !arrived.isEmpty()) {
                 passes.arrivedBodies(account, arrived);
             }
             notify.accept(account.email, arrived);
         }
-        if (stopped.getAsBoolean()) {
-            return;
-        }
-
-        Exception calendars = passes.calendarPass(scope(context, PimDomain.CALENDAR, due));
-        if (calendars != null) {
-            Log.w("pimalaya", "background calendar sync failed", calendars);
-        }
+        return pass;
     }
 
     /**

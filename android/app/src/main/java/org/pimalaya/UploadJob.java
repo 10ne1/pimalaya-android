@@ -12,7 +12,8 @@ import org.pimalaya.sync.SyncPasses;
  *
  * <p>Runs with the app on screen too, unlike {@link BackgroundJob}: it shows
  * no dock and says no failure, what did not go staying listed as it was. One
- * finding a sync under way waits for its end.
+ * finding a sync under way waits for its end. When off screen, new inbox mail
+ * listed beside a restore or an erase notifies as {@link BackgroundJob} does.
  */
 public class UploadJob extends JobService {
     /** How long a run waits for the sync under way before it comes back. */
@@ -49,11 +50,15 @@ public class UploadJob extends JobService {
 
     /** One upload; answers whether to try again. */
     boolean run() {
+        return run(BackgroundJob.passes(this));
+    }
+
+    /** One upload over {@code passes}; answers whether to try again. */
+    boolean run(SyncPasses passes) {
         App app = App.of(this);
         if (app.storeRefused()) {
             return false;
         }
-        SyncPasses passes = BackgroundJob.passes(this);
         if (!MailUpload.owed(this, passes)) {
             return false;
         }
@@ -64,7 +69,16 @@ public class UploadJob extends JobService {
         Transport.allowWaits();
         uploading = true;
         try {
-            return MailUpload.run(this, passes);
+            return MailUpload.run(
+                    this,
+                    passes,
+                    app.state.onScreen
+                            ? null
+                            : (email, arrived) -> {
+                                if (!app.state.onScreen) {
+                                    BackgroundJob.notify(this, email, arrived);
+                                }
+                            });
         } finally {
             uploading = false;
             Transport.allowWaits();
