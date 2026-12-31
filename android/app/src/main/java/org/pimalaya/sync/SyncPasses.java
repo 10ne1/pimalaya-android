@@ -822,7 +822,7 @@ public final class SyncPasses {
     /** {@link #openMail} itself, the token renewed once if refused. */
     private MailSession signIn(AccountEntry account) {
         try {
-            return MailClient.openMail(account.server(PimDomain.MAIL));
+            return clients.mail().open(account.server(PimDomain.MAIL));
         } catch (Exception refused) {
             AccountCredential credential = account.credential(PimDomain.MAIL);
             if (!PimdirEngine.expiredToken(refused) || !credential.renewable()) {
@@ -830,7 +830,7 @@ public final class SyncPasses {
                         ? (RuntimeException) refused
                         : new IllegalStateException(refused);
             }
-            return MailClient.openMail(
+            return clients.mail().open(
                     refreshed(account, PimDomain.MAIL).server(PimDomain.MAIL));
         }
     }

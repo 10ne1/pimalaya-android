@@ -6,10 +6,13 @@ import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import org.pimalaya.account.AccountEntry;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.account.SyncScope;
+import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.Outbox;
 
 /**
@@ -66,7 +69,22 @@ public final class MailUpload {
      * <p>Under the sync lock, the caller's to take.
      */
     public static boolean run(Context context, SyncPasses passes) {
-        return passes.mailPass(written(context, passes), false).again;
+        return run(context, passes, null);
+    }
+
+    /**
+     * Uploads what every account owes, headless; answers whether to try again.
+     *
+     * <p>Under the sync lock, the caller's to take. Hands {@code notify} (when
+     * non-null) each notifying account's new unread inbox mail brought in by a
+     * mailbox listing during the upload.
+     */
+    public static boolean run(
+            Context context,
+            SyncPasses passes,
+            BiConsumer<String, List<MailStore.StoredMessage>> notify) {
+        return BackgroundCheck.mailPass(context, passes, written(context, passes), false, notify)
+                .again;
     }
 
     /**

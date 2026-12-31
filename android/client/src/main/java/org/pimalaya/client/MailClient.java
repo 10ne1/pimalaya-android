@@ -354,6 +354,11 @@ public class MailClient {
         Replies.object(Native.checkSubmission(transport, account.toJson().toString()));
     }
 
+    /** Opens one account's mail connection ({@link #openMail}). */
+    public MailSession open(Account account) {
+        return openMail(account);
+    }
+
     /**
      * Opens one account's mail connection, greeted and authenticated.
      *
