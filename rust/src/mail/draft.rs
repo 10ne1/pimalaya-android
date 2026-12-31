@@ -197,6 +197,8 @@ mod tests {
             ("2*3 is *six*\n\n", false, "plain"),
             ("Hi,\n\nsee you", true, "either"),
             ("Hi,\n\nsee you", false, "either"),
+            ("Hi\n\n-- \nAda", false, "plain"),
+            ("Hi\n\n-- \nAda", true, "markdown"),
             ("", true, "either"),
         ] {
             let read = again(&draft(body, markdown)).unwrap();

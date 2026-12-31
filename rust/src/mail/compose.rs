@@ -405,8 +405,10 @@ fn quoted_printable(body: &str) -> String {
 
     for line in body.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        for byte in line.as_bytes() {
-            let literal = matches!(byte, 32..=60 | 62..=126);
+        let bytes = line.as_bytes();
+        for (index, byte) in bytes.iter().enumerate() {
+            let trailing = *byte == b' ' && index + 1 == bytes.len();
+            let literal = !trailing && matches!(byte, 32..=60 | 62..=126);
             let piece = match literal {
                 true => String::from(char::from(*byte)),
                 false => format!("={byte:02X}"),
@@ -802,5 +804,49 @@ mod tests {
         let empty = b"From: ada@example.org\r\n\r\nHi\r\n";
         let err = envelope(empty).err().unwrap();
         assert_eq!(err.message, "The message has no recipient");
+    }
+
+    #[test]
+    fn trailing_spaces_survive_quoted_printable_within_line_limit() {
+        let seventy_five = format!("{} ", "a".repeat(74));
+        let seventy_six = format!("{} ", "a".repeat(75));
+        for body in [
+            "-- \nsig".to_string(),
+            seventy_five,
+            seventy_six,
+            "   \n \n".to_string(),
+            "hello ".to_string(),
+            "two words  ".to_string(),
+        ] {
+            let mut d = draft();
+            d.body = body.clone();
+            let raw = compose(&d).unwrap();
+            let wire = String::from_utf8(raw.clone()).unwrap();
+            let (_, body_wire) = wire.split_once("\r\n\r\n").unwrap();
+            for line in body_wire.lines() {
+                assert!(
+                    line.len() <= 76,
+                    "body line too long ({}): {line}",
+                    line.len()
+                );
+                assert!(
+                    !line.ends_with(' '),
+                    "bare trailing space on wire line: {line:?}"
+                );
+            }
+            let cst = MimeCst::parse(&raw);
+            let mut decoded = cst.root.text().unwrap().replace("\r\n", "\n");
+            assert!(decoded.ends_with('\n'));
+            decoded.pop();
+            assert_eq!(decoded, body, "round-trip for {body:?}");
+        }
+
+        let mut mid = draft();
+        mid.body = "hello world".into();
+        let wire = text(&mid);
+        assert!(
+            wire.ends_with("\r\n\r\nhello world\r\n"),
+            "interior space stays bare: {wire:?}"
+        );
     }
 }
