@@ -11,6 +11,8 @@ import org.json.JSONObject;
 import org.pimalaya.client.PimdirIndex;
 
 import java.io.File;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -210,24 +212,19 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
                 first = false;
             } while (!report.optBoolean("exhausted", true));
         }
-        Runnable listener = this.folded;
-        if (folded > 0 && listener != null) {
-            listener.run();
+        if (folded > 0) {
+            for (Runnable listener : onFolded) {
+                listener.run();
+            }
         }
         return report;
     }
 
-    /** Told after a refresh folded anything, on the refresh's thread. */
-    private volatile Runnable folded;
-
     /**
-     * Runs {@code listener} after each refresh that folded a row of the
-     * store's feed, on the refresh's thread: what a list drawn from the
-     * index reloads on. One listener, null for none.
+     * Told after each refresh that folded a row of the store's feed, on the
+     * refresh's thread: what a list drawn from the index reloads on.
      */
-    public void onFolded(Runnable listener) {
-        this.folded = listener;
-    }
+    public final Set<Runnable> onFolded = new CopyOnWriteArraySet<>();
 
     /**
      * The occurrences of {@code [start, end)}, RFC 3339 instants in UTC, of

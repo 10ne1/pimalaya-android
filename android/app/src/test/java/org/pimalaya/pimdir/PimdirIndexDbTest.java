@@ -11,10 +11,14 @@ import android.database.sqlite.SQLiteDatabase;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.pimalaya.client.Mailbox;
+import org.pimalaya.mail.MailStore;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * index.db's handle on the platform's classes over SQLite 3.18.2: rollback
@@ -82,5 +86,67 @@ public class PimdirIndexDbTest {
                                     Map.of("collection", "none", "role", "none"));
                         });
         assertEquals(0, wrote);
+    }
+
+    @Test
+    public void aRemovedFoldedListenerLeavesAnotherAlive() {
+        PimdirIndexDb started = store.startIndex();
+        AtomicInteger first = new AtomicInteger();
+        AtomicInteger second = new AtomicInteger();
+        Runnable firstListener = first::incrementAndGet;
+        Runnable secondListener = second::incrementAndGet;
+        started.onFolded.add(firstListener);
+        started.onFolded.add(secondListener);
+        started.onFolded.remove(secondListener);
+
+        ItemFixtures fixtures = new ItemFixtures(store);
+        MailStore mail = new MailStore(RuntimeEnvironment.getApplication(), store);
+        mail.replaceMailboxes("a@example.org", List.of(new Mailbox("INBOX", "")));
+        String collection = mail.collectionOf("a@example.org", "INBOX");
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            fixtures.put(
+                    db,
+                    collection,
+                    new ItemFixtures.Row(
+                            "1",
+                            null,
+                            PimdirSummary.mail(
+                                    "<1@x>", "One", "Ann", "ann@example.org", null,
+                                    "Mon, 5 Jan 2026 09:00:00 +0000", 0, false),
+                            PimdirSummary.mailSortKey("Mon, 5 Jan 2026 09:00:00 +0000"),
+                            "[]",
+                            null));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        started.refresh();
+        assertEquals(1, first.get());
+        assertEquals(0, second.get());
+
+        started.onFolded.remove(firstListener);
+        db.beginTransaction();
+        try {
+            fixtures.put(
+                    db,
+                    collection,
+                    new ItemFixtures.Row(
+                            "2",
+                            null,
+                            PimdirSummary.mail(
+                                    "<2@x>", "Two", "Ann", "ann@example.org", null,
+                                    "Mon, 5 Jan 2026 10:00:00 +0000", 0, false),
+                            PimdirSummary.mailSortKey("Mon, 5 Jan 2026 10:00:00 +0000"),
+                            "[]",
+                            null));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        started.refresh();
+        assertEquals(1, first.get());
+        assertEquals(0, second.get());
     }
 }

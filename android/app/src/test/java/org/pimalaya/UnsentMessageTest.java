@@ -121,6 +121,7 @@ public class UnsentMessageTest {
 
     /** Starts the app as after a crash, which stops nothing in order. */
     private ActivityController<MainActivity> startAgain() {
+        App.of(context).state.writers.clear();
         ShadowDialog.reset();
         ActivityController<MainActivity> again = start();
         passing();
@@ -487,5 +488,67 @@ public class UnsentMessageTest {
         startAgain();
         assertEquals(1, listed("Drafts").size());
         assertEquals("Dinner", listed("Drafts").get(0).subject);
+    }
+
+    /** A second screen over a live composer leaves its unsent message alone. */
+    @Test
+    public void aSecondScreenLeavesTheMessageBeingWrittenAlone() {
+        ActivityController<MainActivity> first = start();
+        type(first.get());
+        first.pause();
+
+        ActivityController<MainActivity> second = start();
+        passing();
+        settled(second.get());
+        assertEquals(List.of(), listed("Drafts"));
+        assertTrue(file.exists());
+        second.pause().stop().destroy();
+
+        first.resume();
+        assertTrue(first.get().compose.isWriting());
+        first.get().compose.send();
+        settled(first.get());
+        passing();
+        assertEquals(List.of(), listed("Drafts"));
+        assertEquals(1, store().outbox().outgoing(JANE).size());
+        assertFalse(file.exists());
+        assertTrue(App.of(context).state.writers.isEmpty());
+    }
+
+    /** A second screen destroying removes only its own listeners. */
+    @Test
+    public void aSecondScreenClosingKeepsTheFirstScreensCallbacks() {
+        AppState state = App.of(context).state;
+        ActivityController<MainActivity> first = start();
+        ActivityController<MainActivity> second = start();
+        assertEquals(2, state.onBackgroundEnd.size());
+        assertEquals(2, state.onUploadEnd.size());
+        assertEquals(2, App.of(context).pimdir().index().onFolded.size());
+
+        second.pause().stop().destroy();
+        assertEquals(1, state.onBackgroundEnd.size());
+        assertEquals(1, state.onUploadEnd.size());
+        assertEquals(1, App.of(context).pimdir().index().onFolded.size());
+
+        first.pause().stop().destroy();
+        assertTrue(state.onBackgroundEnd.isEmpty());
+        assertTrue(state.onUploadEnd.isEmpty());
+        assertTrue(App.of(context).pimdir().index().onFolded.isEmpty());
+    }
+
+    /** A screen destroyed while writing still has its message recovered next start. */
+    @Test
+    public void aSwipedScreenRecoversItsMessageOnTheNextStart() {
+        ActivityController<MainActivity> first = start();
+        type(first.get());
+        first.pause().stop().destroy();
+        assertTrue(file.exists());
+
+        MainActivity next = start().get();
+        passing();
+        settled(next);
+        assertFalse(file.exists());
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("Lunch", listed("Drafts").get(0).subject);
     }
 }

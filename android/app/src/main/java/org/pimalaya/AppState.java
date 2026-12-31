@@ -1,5 +1,8 @@
 package org.pimalaya;
 
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArraySet;
 import org.pimalaya.mail.MessageCompose;
 
 /** What the activity, the background check and the adapters tell each other. */
@@ -13,14 +16,14 @@ final class AppState {
     /** Whether a run is syncing, for the app's dock. */
     volatile boolean backgroundRunning;
 
-    /** Called on the run's thread when it ends; the app's, while it lives. */
-    volatile Runnable onBackgroundEnd;
+    /** Called on the run's thread when it ends; each live screen's. */
+    final Set<Runnable> onBackgroundEnd = new CopyOnWriteArraySet<>();
 
     /** Whether what was just written is being uploaded ({@link UploadJob}). */
     volatile boolean uploading;
 
-    /** Called on the upload's thread when it ends; the app's, while it lives. */
-    volatile Runnable onUploadEnd;
+    /** Called on the upload's thread when it ends; each live screen's. */
+    final Set<Runnable> onUploadEnd = new CopyOnWriteArraySet<>();
 
     /** When a pass last brought a Contacts-app edit in, for a reload. */
     volatile long contactsIngested;
@@ -34,4 +37,7 @@ final class AppState {
      * <p>Here rather than in the saved state, which a long quote could overflow.
      */
     MessageCompose.Prefill untyped;
+
+    /** Live screens whose composer is open on a message, on the main thread. */
+    final Set<MainActivity> writers = new HashSet<>();
 }
