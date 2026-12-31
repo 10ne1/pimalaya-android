@@ -499,6 +499,26 @@ fn a_roster_holding_a_mailbox_unread_is_refused() {
     );
 }
 
+/// The mailboxes that are views keep their role: a message of the trash is in
+/// them too, and they hold none.
+#[test]
+fn a_view_of_the_account_keeps_its_role() {
+    let mailboxes: Vec<JmapMailbox> = from_value(json!([
+        { "id": "1", "name": "All", "role": "all" },
+        { "id": "2", "name": "Star", "role": "flagged" },
+        { "id": "3", "name": "Important", "role": "important" },
+        { "id": "4", "name": "Followed", "role": "subscribed" },
+        { "id": "5", "name": "Clients", "role": null },
+    ]))
+    .unwrap();
+
+    let roles: Vec<String> = roster(mailboxes)
+        .into_iter()
+        .map(|(_, _, role)| role)
+        .collect();
+    assert_eq!(roles, ["all", "flagged", "important", "", ""]);
+}
+
 /// A `/` or a `%` in a mailbox's own name is escaped in its path, so a
 /// top-level `A/B` and the child `B` of `A` are two collections.
 #[test]

@@ -16,6 +16,19 @@ public interface SyncScope {
     /** Whether the sync takes one collection of the account. */
     boolean collection(String email, String collection);
 
+    /**
+     * Whether the sync takes the account's trash though {@link #collection}
+     * leaves it out: Deleted items shows it, ticked or not.
+     */
+    default boolean trash(String email) {
+        return account(email);
+    }
+
+    /** Whether the sync takes one mailbox of the account, by its role too. */
+    default boolean mailbox(String email, String collection, String role) {
+        return collection(email, collection) || ("trash".equals(role) && trash(email));
+    }
+
     /** Every collection of every account that is on. */
     static SyncScope all(Context context) {
         return new SyncScope() {

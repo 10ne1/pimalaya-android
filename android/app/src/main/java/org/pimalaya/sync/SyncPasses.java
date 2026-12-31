@@ -5,6 +5,7 @@ import android.util.Log;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -50,6 +51,7 @@ import org.pimalaya.mail.MailWindow;
 import org.pimalaya.mail.Outbox;
 import org.pimalaya.mail.StepRun;
 import org.pimalaya.phone.PhoneMirror;
+import org.pimalaya.pimdir.DeletedItems;
 import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.pimdir.PimdirDb;
@@ -550,6 +552,11 @@ public final class SyncPasses {
                 pass.failed(error);
             }
         }
+        // NOTE: a message its server holds no more is kept by nothing: what
+        // restores one is the server's trash.
+        synchronized (pimdir.locks().store) {
+            new DeletedItems(pimdir, context).purgeMail();
+        }
         return pass;
     }
 
@@ -580,6 +587,10 @@ public final class SyncPasses {
      * <p>The drafts, and the sent mail where its copy is the app's to file.
      * Where the provider keeps none of the app's drafts or files sent mail
      * itself, what is staged stays so whatever is pushed.
+     *
+     * <p>The trash too, with a message deleted for good or restored there, a
+     * mailbox whose message was deleted for good before its move to the trash
+     * went, and one waiting to list what a restore moved into it.
      */
     List<String> owing(AccountEntry account, SyncScope scope) {
         BackendInfo info = account.server(PimDomain.MAIL).info();
@@ -596,18 +607,123 @@ public final class SyncPasses {
                 owing.add(mailbox);
             }
         }
+        MailEngine engine =
+                new MailEngine(pimdir, clients, null, accountIdOf(account.email));
+        for (PimdirCollections.Stored mailbox : mailboxesOf(account.email)) {
+            if (!owing.contains(mailbox.id)
+                    && scope.mailbox(account.email, mailbox.id, mailbox.role)
+                    && (removes(storage, mailbox) || !engine.awaited(mailbox.id).isEmpty())) {
+                owing.add(mailbox.id);
+            }
+        }
         return owing;
+    }
+
+    /** An account's mailboxes as stored, but the app's own outbox. */
+    private List<PimdirCollections.Stored> mailboxesOf(String email) {
+        List<PimdirCollections.Stored> mailboxes =
+                new ArrayList<>(mail.loadMailboxes(List.of(email)));
+        String outbox = mail.outbox().outboxOf(email);
+        mailboxes.removeIf(mailbox -> mailbox.id.equals(outbox));
+        return mailboxes;
+    }
+
+    /**
+     * Whether a mailbox holds a message its server is to delete for good, or
+     * the trash one restored. A plain delete, a move to the trash, waits for
+     * the next sync, and what the server refused is asked no more.
+     */
+    private static boolean removes(PimdirStorage storage, PimdirCollections.Stored mailbox) {
+        for (PimdirStorage.Removal removal : removals(storage, mailbox.id)) {
+            if (!removal.refused && (removal.target == null || "trash".equals(mailbox.role))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether one of some mailboxes holds a message to delete for good, a draft aside. */
+    private boolean erases(PimdirStorage storage, List<String> mailboxes) {
+        Map<String, String> roles = mail.roles();
+        for (String mailbox : mailboxes) {
+            for (PimdirStorage.Removal removal : removals(storage, mailbox)) {
+                if (!removal.refused
+                        && removal.target == null
+                        && !"drafts".equals(roles.get(mailbox))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<PimdirStorage.Removal> removals(PimdirStorage storage, String mailbox) {
+        try {
+            return storage.removals(mailbox);
+        } catch (org.json.JSONException error) {
+            throw new IllegalStateException(error);
+        }
     }
 
     /**
      * Syncs the mailboxes an account owes an upload, and no other.
      *
-     * <p>Answers the first failure, or null; a mailbox the server refuses is
-     * skipped, as in a whole pass.
+     * <p>Before a message is deleted for good, the roster is read and the
+     * mailboxes it was last listed in are listed again: held in one still, it would only leave the
+     * trash. After one is restored, the mailbox it went to is, so its row is
+     * the server's. Answers the first failure, or null; a mailbox the server
+     * refuses is skipped, as in a whole pass.
      */
     private Exception upload(AccountEntry account, MailSession session, SyncScope scope) {
+        MailEngine engine = new MailEngine(pimdir, clients, session, accountIdOf(account.email));
+        PimdirStorage storage = new PimdirStorage(pimdir);
+        List<String> owing = owing(account, scope);
+        try {
+            // NOTE: a view the roster has not named one yet would pass for a
+            // mailbox holding the message, which would leave the trash
+            // rather than go.
+            if (erases(storage, owing)) {
+                mail.replaceMailboxes(account.email, engine.mailboxes());
+            }
+        } catch (Exception error) {
+            Log.w("pimalaya", "mail upload failed: " + AccountEntry.redacted(account.email), error);
+            return error;
+        }
+        Set<String> first = new LinkedHashSet<>();
+        Set<String> targets = new LinkedHashSet<>();
+        for (String mailbox : owing) {
+            for (PimdirStorage.Removal removal : removals(storage, mailbox)) {
+                if (removal.refused) {
+                    continue;
+                }
+                if (removal.target != null) {
+                    targets.add(removal.target);
+                } else {
+                    first.addAll(engine.holders(mailbox, removal.handle));
+                }
+            }
+        }
+        first.removeAll(owing);
+        first.addAll(owing);
+        Exception failure = uploaded(account, session, first);
+        if (failure != null) {
+            return failure;
+        }
+
+        targets.removeIf(mailbox -> mail.coverage(mailbox).at == null);
+        for (PimdirCollections.Stored mailbox : mailboxesOf(account.email)) {
+            if (!engine.awaited(mailbox.id).isEmpty()) {
+                targets.add(mailbox.id);
+            }
+        }
+        return uploaded(account, session, targets);
+    }
+
+    /** Syncs some mailboxes one by one; answers the first failure, or null. */
+    private Exception uploaded(
+            AccountEntry account, MailSession session, Set<String> mailboxes) {
         Exception failure = null;
-        for (String mailbox : owing(account, scope)) {
+        for (String mailbox : mailboxes) {
             try {
                 new MailEngine(pimdir, clients, session, accountIdOf(account.email)).sync(mailbox);
             } catch (Exception error) {
@@ -774,7 +890,7 @@ public final class SyncPasses {
                 // NOTE: a pass scoped to the filter skips what it hides. The
                 // roster above is still read, so the filter keeps offering it.
                 String collection = mail.collectionOf(account.email, mailbox.name());
-                if (!scope.collection(account.email, collection)) {
+                if (!scope.mailbox(account.email, collection, mailbox.role())) {
                     continue;
                 }
                 collections.add(collection);

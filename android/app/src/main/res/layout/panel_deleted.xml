@@ -2,10 +2,10 @@
 <!-- Deleted items, a whole-frame overlay over the open drawer (it sits
      above the DrawerLayout in activity_main, as panel_account does), its
      own bar included: the closing cross lands back on the drawer. Under
-     the bar, what the retained items hold and the button freeing it, then
-     every deleted item of every domain, newest deletion first, built by
-     DeletedItemsPage. Invisible rather than gone, so the entrance zoom
-     pivots on its centre from the first show. -->
+     the bar, what the contacts and events kept hold and the button
+     freeing it, gone with them, then the sections, mail, contacts and
+     calendar, built by DeletedItemsPage. Invisible rather than gone, so
+     the entrance zoom pivots on its centre from the first show. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/overlay_deleted"
     android:layout_width="match_parent"
@@ -53,6 +53,7 @@
         </LinearLayout>
 
         <LinearLayout
+            android:id="@+id/deleted_kept"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"

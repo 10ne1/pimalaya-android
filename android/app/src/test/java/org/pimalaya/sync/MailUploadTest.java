@@ -25,6 +25,8 @@ import org.pimalaya.client.Clients;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.contact.CardStore;
 import org.pimalaya.mail.MailFixtures;
+import org.pimalaya.mail.MailList;
+import org.pimalaya.mail.MailStager;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.setup.WrongGrantTest;
@@ -116,6 +118,65 @@ public class MailUploadTest {
         MailFixtures.draft(context, pimdir, JANE, "Lunch");
         assertEquals(List.of(), owing(jane));
         assertFalse(MailUpload.run(context, passes));
+    }
+
+    /**
+     * What is done in the trash goes at once, a delete into it with the next
+     * sync, and what the server refused is asked no more.
+     */
+    @Test
+    public void aTrashHoldingADeleteOrARestoreIsOwed() throws Exception {
+        AccountEntry jane = connect("jmap://127.0.0.1:1");
+        mail.replaceMailboxes(
+                JANE, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Trash", "trash")));
+        String inbox = mail.collectionOf(JANE, "INBOX");
+        String trash = mail.trashCollectionOf(JANE);
+        assertFalse(MergedFilter.of(context, PimDomain.MAIL).chosen(trash));
+        MailStager stager = new MailStager(pimdir, Clients.real());
+        MailFixtures.received(pimdir, inbox, "1", true);
+        MailFixtures.received(pimdir, trash, "2", true);
+        MailFixtures.received(pimdir, trash, "3", true);
+
+        stager.stageDelete(mail.message(inbox, "1"));
+        assertEquals("a delete into the trash waits", List.of(), owing(jane));
+        stager.stageDelete(mail.message(trash, "1"));
+        assertEquals("deleted for good, it does not", List.of(inbox), owing(jane));
+
+        stager.stageDelete(mail.message(trash, "2"));
+        assertEquals(List.of(inbox, trash), owing(jane));
+        assertEquals("by a pull too", List.of(inbox, trash), passes.owing(jane, SyncScope.mail(context)));
+        pimdir.getWritableDatabase()
+                .execSQL(
+                        "UPDATE bindings SET refusal = 'NO', refused_key = '0123456789abcdef',"
+                                + " refused_at = '2026-01-01T00:00:00.000Z' WHERE handle = '2'");
+        assertEquals("refused", List.of(inbox), owing(jane));
+
+        stager.stageMove(mail.message(trash, "3"), inbox);
+        assertEquals("a restore", List.of(inbox, trash), owing(jane));
+        assertTrue(MailUpload.owed(context, passes));
+        assertTrue("tried again", MailUpload.run(context, passes));
+    }
+
+    /** Deleted items shows it: a sync takes the trash, ticked or not. */
+    @Test
+    public void theTrashSyncsUntickedButNotUnderAnotherChip() {
+        connect("jmap://127.0.0.1:1");
+        mail.replaceMailboxes(
+                JANE,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Junk", "junk"),
+                        new Mailbox("Trash", "trash")));
+        String trash = mail.trashCollectionOf(JANE);
+        MergedFilter filter = MergedFilter.of(context, PimDomain.MAIL);
+        for (SyncScope scope : List.of(filter, SyncScope.mail(context))) {
+            assertFalse(scope.collection(JANE, trash));
+            assertTrue(scope.mailbox(JANE, trash, "trash"));
+            assertFalse(scope.mailbox(JANE, mail.collectionOf(JANE, "Junk"), "junk"));
+        }
+        assertFalse(
+                MailList.narrowed(filter, "inbox", mail.roles()).mailbox(JANE, trash, "trash"));
+        assertTrue(MailList.narrowed(filter, "trash", mail.roles()).mailbox(JANE, trash, "trash"));
     }
 
     @Test

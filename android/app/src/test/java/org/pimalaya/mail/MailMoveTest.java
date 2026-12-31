@@ -1470,4 +1470,225 @@ public class MailMoveTest {
         sync(server, drafts);
         assertEquals(List.of("draft Drafts Dinner", "detach Drafts 7"), server.calls);
     }
+
+    /** A JMAP account, its mailboxes listed whole once, then unchanged. */
+    private Server jmap() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        Server server = serverOf("jmap://api.example.org");
+        server.pages.put("INBOX", round(new JSONArray().put(named("42", "Hello")), "h0"));
+        server.pages.put(
+                "Trash",
+                round(new JSONArray().put(named("7", "Old")).put(named("8", "Older")), "h0"));
+        server.pages.put("Sent", round(new JSONArray(), "h0"));
+        for (String mailbox : new String[] {inbox, trash, sent}) {
+            sync(server, mailbox);
+        }
+        for (String mailbox : new String[] {"INBOX", "Trash", "Sent"}) {
+            server.pages.put(mailbox, delta(new JSONArray(), "h1"));
+        }
+        return server;
+    }
+
+    /**
+     * Deleted, then deleted for good from the trash before any sync: a JMAP
+     * server may destroy nothing outside its trash, so it goes by way of it.
+     */
+    @Test
+    public void aJmapDeleteTwiceBeforeASyncGoesByWayOfTheTrash() throws Exception {
+        Server server = jmap();
+        stager().stageDelete(store.message(inbox, "42"));
+        assertEquals(
+                MailStager.Deletion.ERASED, stager().stageDelete(store.message(trash, "42")));
+        assertEquals("deleted", state(inbox, "42"));
+
+        sync(server, inbox);
+        assertEquals(List.of("relocate INBOX 42 Trash", "destroy Trash 42"), server.calls);
+        sync(server, trash);
+        sync(server, inbox);
+        assertEquals("once", 2, server.calls.size());
+        assertEquals("gone", state(inbox, "42"));
+        assertEquals("gone", state(trash, "42"));
+    }
+
+    /** What a mailbox holds under an id: live, deleted, or nothing kept. */
+    private String state(String collection, String id) {
+        String deleted =
+                scalar(
+                        "SELECT deleted FROM items WHERE collection = ? AND link_id = ?"
+                                + " AND retained_at IS NULL",
+                        collection,
+                        id);
+        return deleted == null ? "gone" : "0".equals(deleted) ? "live" : "deleted";
+    }
+
+    /**
+     * Restored into the inbox, but filed elsewhere by its server: the row
+     * staged in the inbox goes once a listing made after the move lacks it.
+     */
+    @Test
+    public void aJmapRestoreItsServerFilesElsewhereLeavesNoRowBehind() throws Exception {
+        Server server = jmap();
+        stager().stageMove(store.message(trash, "7"), inbox);
+
+        server.engine.sync(inbox);
+        assertEquals("not moved yet", "live", state(inbox, "7"));
+        server.engine.sync(trash);
+        assertEquals(List.of("relocate Trash 7 INBOX"), server.calls);
+        assertEquals("moved, its listing to come", "live", state(inbox, "7"));
+        assertEquals(List.of("7"), server.engine.awaited(inbox));
+        server.engine.sync(inbox);
+        assertEquals("not in the inbox after all", "gone", state(inbox, "7"));
+        assertEquals("live", state(inbox, "42"));
+        assertEquals("gone", state(trash, "7"));
+        assertEquals("live", state(trash, "8"));
+    }
+
+    @Test
+    public void aJmapRestoreItsServerFilesAsAskedLands() throws Exception {
+        Server server = jmap();
+        stager().stageMove(store.message(trash, "7"), inbox);
+        server.engine.sync(trash);
+        server.pages.put("INBOX", delta(new JSONArray().put(named("7", "Old")), "h2"));
+        server.engine.sync(inbox);
+        assertEquals("live", state(inbox, "7"));
+        assertEquals(List.of(), server.engine.awaited(inbox));
+        server.engine.sync(inbox);
+        assertEquals("live", state(inbox, "7"));
+    }
+
+    /** Listed down to a floor, a mailbox says nothing of an older message. */
+    @Test
+    public void aJmapRestoreOlderThanTheInboxListsStays() throws Exception {
+        Server server = jmap();
+        pimdir.getWritableDatabase()
+                .execSQL(
+                        "UPDATE sources SET covered_since = '2026-11-01T00:00:00Z'"
+                                + " WHERE collection = ?",
+                        new Object[] {inbox});
+        stager().stageMove(store.message(trash, "7"), inbox);
+        server.engine.sync(trash);
+        assertEquals(List.of(), server.engine.awaited(inbox));
+        server.engine.sync(inbox);
+        assertEquals("live", state(inbox, "7"));
+    }
+
+    /** Before any sync: back where it was, and nothing said to the server. */
+    @Test
+    public void aRestoreTakesBackADeleteNotSentYet() throws Exception {
+        Server server = jmap();
+        stager().stageDelete(store.message(inbox, "42"));
+        MailStore.StoredMessage trashed = store.message(trash, "42");
+        assertEquals(inbox, store.restoresTo(trashed));
+        stager().stageMove(trashed, store.restoresTo(trashed));
+        assertEquals("live", state(inbox, "42"));
+        assertEquals("gone", state(trash, "42"));
+        for (String mailbox : new String[] {inbox, trash}) {
+            sync(server, mailbox);
+        }
+        assertEquals(List.of(), server.calls);
+        assertEquals("live", state(inbox, "42"));
+    }
+
+    /** Restored, then deleted again before any sync: it stays in the trash. */
+    @Test
+    public void aRestoreTakenBackLeavesTheTrashAsItWas() throws Exception {
+        Server server = jmap();
+        stager().stageMove(store.message(trash, "7"), inbox);
+        stager().stageDelete(store.message(inbox, "7"));
+        assertEquals("live", state(trash, "7"));
+        assertEquals("gone", state(inbox, "7"));
+        sync(server, trash);
+        sync(server, inbox);
+        assertEquals(List.of(), server.calls);
+    }
+
+    @Test
+    public void aRestoreGoesToTheInboxOrToTheSentMail() throws Exception {
+        jmap();
+        assertEquals(inbox, store.restoresTo(store.message(trash, "7")));
+        JSONObject own = named("9", "Mine");
+        own.put(
+                "summary",
+                PimdirSummary.mail(
+                        "9@example.org", "Mine", "", EMAIL, null, "2026-10-07T08:00:00Z", 0,
+                        false));
+        file(trash, own);
+        assertEquals(sent, store.restoresTo(store.message(trash, "9")));
+        assertEquals("the trash of every account", 3, store.trashed(10).size());
+    }
+
+    /** A view of the account lists the trash too: it holds no message. */
+    @Test
+    public void aJmapDeleteForGoodIsNotHeldBackByAView() throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Clients", ""),
+                        new Mailbox("all", "all")));
+        Server server = jmap();
+        file(store.collectionOf(EMAIL, "all"), named("7", "Old"));
+        file(store.collectionOf(EMAIL, "Clients"), named("8", "Older"));
+        stager().stageDelete(store.message(trash, "7"));
+        stager().stageDelete(store.message(trash, "8"));
+        assertEquals(
+                List.of(store.collectionOf(EMAIL, "Clients")), server.engine.holders(trash, "8"));
+        sync(server, trash);
+        assertEquals(List.of("destroy Trash 7", "detach Trash 8"), server.calls);
+    }
+
+    /** Listed in a view too, a message is restored out of the trash all the same. */
+    @Test
+    public void aJmapRestoreOfAMessageAViewListsLeavesTheTrash() throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("all", "all")));
+        Server server = jmap();
+        String all = store.collectionOf(EMAIL, "all");
+        file(all, named("7", "Old"));
+        stager().stageMove(store.message(trash, "7"), inbox);
+        assertEquals("deleted", state(trash, "7"));
+        assertEquals("live", state(all, "7"));
+        sync(server, trash);
+        sync(server, inbox);
+        assertEquals(List.of("relocate Trash 7 INBOX"), server.calls);
+    }
+
+    /** Files the body of a message as opening it does, none being held. */
+    private void opened(String collection, String id) throws Exception {
+        java.io.File file = java.io.File.createTempFile("opened", null);
+        java.nio.file.Files.write(file.toPath(), OPENED.getBytes());
+        store.saveSource(collection, id, PimdirHash.of(OPENED), file);
+    }
+
+    /** A body fetched to be read is no edit the move would wait on. */
+    @Test
+    public void aMessageOpenedInTheTrashIsRestored() throws Exception {
+        Server server = jmap();
+        opened(trash, "7");
+        stager().stageMove(store.message(trash, "7"), inbox);
+        sync(server, trash);
+        assertEquals(List.of("relocate Trash 7 INBOX"), server.calls);
+        assertEquals("gone", state(trash, "7"));
+    }
+
+    /** One opened by an earlier version, its base left without the body. */
+    @Test
+    public void aMessageOpenedBeforeTheUpdateIsDeleted() throws Exception {
+        Server server = jmap();
+        opened(inbox, "42");
+        pimdir.getWritableDatabase()
+                .execSQL(
+                        "UPDATE bindings SET base_object = NULL WHERE collection = ?",
+                        new Object[] {inbox});
+        stager().stageDelete(store.message(inbox, "42"));
+        sync(server, inbox);
+        assertEquals(List.of("relocate INBOX 42 Trash"), server.calls);
+    }
 }

@@ -887,21 +887,32 @@ public final class PimdirStorage {
     }
 
     /**
-     * Whether this source binds the server {@code handle} live in another
-     * collection of its account than {@code engineCollection}.
+     * Where this source binds the server {@code handle} live, of its account's
+     * collections other than {@code engineCollection} and {@code
+     * engineHidden}.
      *
      * <p>On a source listed account-wide, where one handle names a message in
      * every mailbox, what a removal from one mailbox must leave in place; a
      * Message-ID names none, two messages sharing one.
      */
-    public boolean liveElsewhere(String engineCollection, String handle) {
+    public List<String> liveElsewhere(
+            String engineCollection, String handle, java.util.Collection<String> engineHidden) {
         Map<String, Object> values = accountWide(engineCollection, null);
         values.remove("link_id");
         values.put("handle", handle);
+        JSONArray hidden = new JSONArray();
+        for (String collection : engineHidden) {
+            hidden.put(collectionOf(collection));
+        }
+        values.put("hidden", hidden);
+        List<String> holders = new ArrayList<>();
         SQLiteDatabase db = store.getReadableDatabase();
         try (Cursor cursor = PimdirDb.query(db, "LIVE_ELSEWHERE", values)) {
-            return cursor.moveToFirst();
+            while (cursor.moveToNext()) {
+                holders.add(cursor.getString(0));
+            }
         }
+        return holders;
     }
 
     /**
@@ -3117,6 +3128,144 @@ public final class PimdirStorage {
             db.endTransaction();
             PimdirItems.unlinkCollected(store, db, blobs);
         }
+    }
+
+    /**
+     * The creates a server took into a collection that a listing down to
+     * {@code since} (null for all) is to name, by link id.
+     *
+     * <p>Those a move still under way targets are left out: its server has yet
+     * to take it.
+     */
+    public List<String> deliveredCreates(String engineCollection, String since) {
+        List<String> creates = delivered(engineCollection, since);
+        creates.removeIf(linkId -> moveSourceOf(engineCollection, linkId) != null);
+        return creates;
+    }
+
+    /** The creates a server took or is being sent, dated from {@code since}. */
+    private List<String> delivered(String engineCollection, String since) {
+        Map<String, Object> values =
+                source(collectionOf(engineCollection), sourceOf(engineCollection));
+        values.put("low", PROVISIONAL);
+        values.put("high", String.valueOf((char) (PROVISIONAL.charAt(0) + 1)));
+        List<String> creates = new ArrayList<>();
+        try (Cursor cursor =
+                PimdirDb.query(store.getReadableDatabase(), "DELIVERED_CREATES", values)) {
+            while (cursor.moveToNext()) {
+                if (since == null
+                        || (!cursor.isNull(1) && cursor.getString(1).compareTo(since) >= 0)) {
+                    creates.add(cursor.getString(0));
+                }
+            }
+        }
+        return creates;
+    }
+
+    /**
+     * Takes back the staged move a pending create targets, as if never made;
+     * answers where the message is again, {@code [collection, handle]}.
+     *
+     * <p>Null, nothing changed, for no such create or one its server took or
+     * is being sent: what is staged on that one waits for its landing.
+     */
+    public String[] takeBack(String engineCollection, String linkId) {
+        String[] from = moveSourceOf(engineCollection, linkId);
+        if (from == null || delivered(engineCollection, null).contains(linkId)) {
+            return null;
+        }
+        String collection = collectionOf(from[0]);
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            String held = linkOf(db, collection, sourceOf(from[0]), from[1]);
+            items.remove(db, collectionOf(engineCollection), linkId);
+            untombstone(db, collection, held, sourceOf(from[0]), from[1]);
+            collectGarbage(db);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+            PimdirItems.unlinkCollected(store, db, blobs);
+        }
+        return from;
+    }
+
+    /** Makes an item staged for removal live again, no refusal standing. */
+    private static void untombstone(
+            SQLiteDatabase db, String collection, String linkId, String source, String handle) {
+        PimdirDb.exec(db, "UNTOMBSTONE_ITEM", PimdirItems.key(collection, linkId));
+        PimdirDb.exec(
+                db,
+                "CLEAR_REFUSAL",
+                PimdirSql.values("collection", collection, "source", source, "handle", handle));
+    }
+
+    /** One staged removal its source still binds. */
+    public static final class Removal {
+        /** The link id of the item. */
+        public final String linkId;
+
+        /** The handle the source binds it under. */
+        public final String handle;
+
+        /** Whether the source refused it, so it is pushed no more. */
+        public final boolean refused;
+
+        /** The collection a move takes it to, null for a delete. */
+        public final String target;
+
+        Removal(String linkId, String handle, boolean refused, String target) {
+            this.linkId = linkId;
+            this.handle = handle;
+            this.refused = refused;
+            this.target = target;
+        }
+    }
+
+    /** A mailbox's staged removals its source still binds, oldest first. */
+    public List<Removal> removals(String engineCollection) throws JSONException {
+        List<Removal> removals = new ArrayList<>();
+        try (Cursor cursor =
+                PimdirDb.query(
+                        store.getReadableDatabase(),
+                        "LIST_REMOVALS",
+                        source(collectionOf(engineCollection), sourceOf(engineCollection)))) {
+            while (cursor.moveToNext()) {
+                JSONObject target = destinationOf(engineCollection, cursor.getString(0));
+                removals.add(
+                        new Removal(
+                                cursor.getString(0),
+                                cursor.getString(1),
+                                cursor.getInt(2) != 0,
+                                target == null ? null : target.getString("collection")));
+            }
+        }
+        return removals;
+    }
+
+    /**
+     * Takes back a mailbox's staged deletes, refused ones included; answers
+     * how many. A removal a move left is not one: its message is elsewhere.
+     */
+    public int revive(String engineCollection) throws JSONException {
+        String collection = collectionOf(engineCollection);
+        int revived = 0;
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (Removal removal : removals(engineCollection)) {
+                if (removal.target != null) {
+                    continue;
+                }
+                untombstone(
+                        db, collection, removal.linkId, sourceOf(engineCollection), removal.handle);
+                revived++;
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return revived;
     }
 
     /** A pending create of a collection, by its link id. */

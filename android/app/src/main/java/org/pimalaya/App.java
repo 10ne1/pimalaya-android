@@ -19,6 +19,7 @@ import org.pimalaya.contact.ContactEngine;
 import org.pimalaya.contact.ContactPhonePass;
 import org.pimalaya.mail.MailState;
 import org.pimalaya.phone.PhoneQueue;
+import org.pimalaya.pimdir.DeletedItems;
 import org.pimalaya.pimdir.PimdirBlobs;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.sync.BackgroundCheck;
@@ -73,6 +74,8 @@ public final class App extends Application
                 throw new IllegalStateException("The pimdir store is refused: " + refusal);
             }
             pimdir = new PimdirDb(this);
+            // NOTE: before anything lists or pushes, so none of them goes.
+            new DeletedItems(pimdir, this).reviveMail();
             pimdir.startIndex().refreshSoon();
             // NOTE: once a process, off the main thread: a temporary is left
             // only by a writer killed mid-write (pimdir STORAGE §5).

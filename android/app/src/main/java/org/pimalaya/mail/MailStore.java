@@ -8,6 +8,7 @@ import android.util.Log;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.pimalaya.account.AccountActivation;
 import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.client.Flags;
@@ -255,6 +256,54 @@ public final class MailStore {
         return message(drafts, message.id);
     }
 
+    /** An account's trash collection (RFC 6154 {@code \Trash}), or null. */
+    public String trashCollectionOf(String accountEmail) {
+        return holding(accountEmail, "trash");
+    }
+
+    /** The {@code limit} newest messages in every account's trash, by date. */
+    public List<StoredMessage> trashed(int limit) {
+        Map<String, String> roles = roles();
+        return page(
+                query((email, id) -> "trash".equals(roles.get(id)), false, false, ""),
+                null,
+                0,
+                limit);
+    }
+
+    /** The trashes older mail is still to be listed in, as steps to take. */
+    public List<MailList.Step> trashSteps() {
+        List<MailList.Step> steps = new ArrayList<>();
+        for (Edge edge : edges()) {
+            if ("trash".equals(edge.role)
+                    && AccountActivation.enabled(context, edge.accountEmail)
+                    && (!edge.listed || edge.limit != null)) {
+                steps.add(new MailList.Step(edge.accountEmail, edge.collection));
+            }
+        }
+        return steps;
+    }
+
+    /**
+     * Where a message is restored from the trash to, or null.
+     *
+     * <p>Where it was, its move to the trash not gone yet; else the sent mail
+     * for one the account sent, the inbox for any other. A JMAP server may put
+     * it elsewhere, which its next listing says.
+     */
+    public String restoresTo(StoredMessage message) {
+        String[] from =
+                new PimdirStorage(store).moveSourceOf(message.collection, message.id);
+        if (from != null) {
+            return from[0];
+        }
+        String sent =
+                message.accountEmail.equalsIgnoreCase(message.fromAddress)
+                        ? sentOf(message.accountEmail)
+                        : null;
+        return sent != null ? sent : holding(message.accountEmail, "inbox");
+    }
+
     /** The first of an account's collections stating a role, or null. */
     private String holding(String accountEmail, String wanted) {
         String prefix = PimdirAccount.collectionId(accounts.idOf(accountEmail), "");
@@ -277,7 +326,7 @@ public final class MailStore {
     }
 
     /**
-     * Whether deleting one message removes it for good.
+     * Whether deleting one message removes it for good, from its server too.
      *
      * <p>In its trash, on a server erasing one message alone: the rule
      * {@link MailStager#stageDelete} stages by.
@@ -1930,6 +1979,11 @@ public final class MailStore {
      */
     void saveSource(String collection, String id, String hash, java.io.File file) {
         items.putObject(collection, id, hash, file);
+    }
+
+    /** Has a message's server agree with the body held ({@link PimdirItems#baseBody}). */
+    void baseBody(String collection, String id) {
+        items.baseBody(collection, id);
     }
 
     /**

@@ -346,7 +346,9 @@ public class MainActivity extends Host
         calendarPage.closed = accountSettings::refresh;
         accountSettings.openCalendars(calendarPage::open);
         // NOTE: a restore reloads the lists, so the page is built after them.
-        deletedPage = new DeletedItemsPage(this, syncParts, passes, accounts, this::reload);
+        deletedPage = 
+                new DeletedItemsPage(
+                        this, syncParts, passes, sync, messageView, this::reload, this::readDeleted);
         appSettings = new org.pimalaya.setup.AppSettings(this, sync::networkRuleChanged);
         // NOTE: the two flows reference each other (grants land back in
         // the wizard), so one side binds late.
@@ -1173,6 +1175,7 @@ public class MainActivity extends Host
         if (!isSyncing()) {
             reloadAccounts();
             mailList.reload();
+            deletedPage.refresh();
         }
         sync.uploadEnded();
     }
@@ -1501,6 +1504,7 @@ public class MainActivity extends Host
 
     @Override
     public void reload(PimDomain domain) {
+        deletedPage.refresh();
         switch (domain) {
             case CONTACTS:
                 reloadContacts();
@@ -1621,6 +1625,12 @@ public class MainActivity extends Host
     @Override
     public void openMessage(MailStore.StoredMessage message) {
         leavePage(() -> messageView.open(message));
+    }
+
+    /** Reads a message from Deleted items, which its reader comes back to. */
+    private void readDeleted(MailStore.StoredMessage message) {
+        drawer.closeDrawer(Gravity.START, false);
+        messageView.open(message, deletedPage::open);
     }
 
     /** Opens the merged row holding this card key; false when none does. */
@@ -2209,8 +2219,8 @@ public class MainActivity extends Host
         // NOTE: the message reader is untitled: the page leads with the
         // subject itself.
         Screen message = new Screen();
-        message.barBack = () -> show(Panels.MAIL);
-        message.systemBack = () -> show(Panels.MAIL);
+        message.barBack = () -> messageView.leave();
+        message.systemBack = () -> messageView.leave();
         screens.put(Panels.MESSAGE, message);
 
         Screen entry = new Screen();

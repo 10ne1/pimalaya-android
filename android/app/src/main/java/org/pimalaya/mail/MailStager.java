@@ -72,10 +72,33 @@ public final class MailStager extends Stager {
         mutateFlags(message.collection, handle, held.with(flag, add), read);
     }
 
-    /** Stages one message's move into the {@code target} collection. */
+    /**
+     * Stages one message's move into the {@code target} collection.
+     *
+     * <p>One moved here before and not sent yet moves from where its server
+     * has it, or goes back there, its markers kept.
+     */
     public void stageMove(MailStore.StoredMessage message, String target) throws JSONException {
         mail().policy().forgetErased(message.collection, message.id);
-        mutateMove(message.collection, offline.handleFor(message.collection, message.id), target);
+        Flags marked = mail().knownFlagsOf(message.collection, message.id);
+        String[] from;
+        synchronized (locks.store) {
+            from = offline.takeBack(message.collection, message.id);
+            // NOTE: one opened by an earlier version held its body beside a
+            // base naming none.
+            mail().baseBody(message.collection, message.id);
+        }
+        if (from == null) {
+            mutateMove(
+                    message.collection, offline.handleFor(message.collection, message.id), target);
+            return;
+        }
+        if (marked != null) {
+            mutateFlags(from[0], from[1], marked);
+        }
+        if (!from[0].equals(target)) {
+            mutateMove(from[0], from[1], target);
+        }
     }
 
     /** Stages one message's copy into the {@code target} collection. */
@@ -115,7 +138,7 @@ public final class MailStager extends Stager {
         String handle = offline.handleFor(message.collection, message.id);
         String trash = mail().policy().trashOf(message.accountEmail);
         if (!trash.isEmpty() && !trash.equals(message.mailbox)) {
-            mutateMove(message.collection, handle, mail().collectionOf(message.accountEmail, trash));
+            stageMove(message, mail().collectionOf(message.accountEmail, trash));
             return Deletion.MOVED;
         }
         if (!trash.isEmpty() && mail().policy().expungesOne(message.accountEmail)) {

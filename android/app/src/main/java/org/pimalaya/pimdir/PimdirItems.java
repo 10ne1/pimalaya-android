@@ -260,7 +260,8 @@ public final class PimdirItems {
     }
 
     /**
-     * Files a body the bridge hashed against a held item, raising it to full.
+     * Files a message's body the bridge hashed against a held item, raising
+     * it to full, its base agreeing with it ({@link #baseBody}).
      *
      * <p>For the mirrors' spines gaining bodies one open at a time, the row
      * untouched; an item not held is not created. Moved into the blob store,
@@ -283,10 +284,36 @@ public final class PimdirItems {
             values.put("level", FULL);
             PimdirDb.exec(db, "SET_ITEM_OBJECT", values);
             adjustRefcount(db, previous, hash);
+            baseBody(db, collection, linkId);
             collectGarbage(db);
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
+        }
+    }
+
+    /**
+     * Has a message's sources agree with the body it holds.
+     *
+     * <p>A base naming none reads as an edit of the body, which no message
+     * takes: the server never sees one, and a move waits on it for good.
+     */
+    public void baseBody(String collection, String linkId) {
+        SQLiteDatabase db = writable();
+        db.beginTransaction();
+        try {
+            baseBody(db, collection, linkId);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    private void baseBody(SQLiteDatabase db, String collection, String linkId) {
+        String hash = objectOf(db, collection, linkId);
+        if (hash != null) {
+            PimdirDb.exec(db, "BASE_ITEM_BODY", key(collection, linkId));
+            PimdirDb.exec(db, "RECOUNT_OBJECTS", PimdirSql.values("hashes", List.of(hash)));
         }
     }
 

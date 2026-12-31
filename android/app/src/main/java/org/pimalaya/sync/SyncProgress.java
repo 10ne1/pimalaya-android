@@ -319,7 +319,7 @@ final class SyncProgress implements SyncPasses.Progress {
                 .removeIf(email -> !scope.account(email) || (only != null && !only.contains(email)));
         for (PimdirCollections.Stored stored : passes.get().collectionsOf(domain)) {
             Integer weight = weights.get(stored.accountEmail);
-            if (weight != null && scope.collection(stored.accountEmail, stored.id)) {
+            if (weight != null && scope.mailbox(stored.accountEmail, stored.id, stored.role)) {
                 weights.put(stored.accountEmail, weight + 1);
             }
         }

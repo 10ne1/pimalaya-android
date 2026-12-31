@@ -138,6 +138,11 @@ public final class MailList implements SelectionBar.Owner {
                 }
                 return role.equals(roles.get(collection));
             }
+
+            @Override
+            public boolean trash(String email) {
+                return false;
+            }
         };
     }
 
@@ -555,7 +560,8 @@ public final class MailList implements SelectionBar.Owner {
         /** The mailbox stepped alone, null for the account's step. */
         public final String only;
 
-        Step(String email, String only) {
+        /** A step of {@code email}, of its mailbox {@code only} if not null. */
+        public Step(String email, String only) {
             this.email = email;
             this.only = only;
         }

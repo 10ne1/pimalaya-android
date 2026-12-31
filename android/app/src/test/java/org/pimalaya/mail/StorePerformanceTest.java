@@ -259,7 +259,7 @@ public class StorePerformanceTest {
                 new Object[] {inbox});
 
         DeletedItems deleted = new DeletedItems(pimdir, context);
-        assertEquals(PAST_A_WINDOW, deleted.purgeBefore("2002-01-01T00:00:00Z"));
+        assertEquals(PAST_A_WINDOW, deleted.purgeMail());
         assertEquals(0, scalar("SELECT count(*) FROM items"));
         assertEquals("no pin is left holding the body", 0, scalar("SELECT count(*) FROM objects"));
     }

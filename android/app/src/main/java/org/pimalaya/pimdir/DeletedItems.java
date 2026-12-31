@@ -26,6 +26,9 @@ import java.util.TimeZone;
 /**
  * The store's deleted items (pimdir STORAGE §11): listing, restore and purge.
  *
+ * <p>Contacts and calendars alone are listed: a deleted message is its server's
+ * trash to give back, so one gone from there is purged unasked.
+ *
  * <p>io-pimdir's {@code client} feature is off, so its retention calls run
  * here through their canonical statements ({@link PimdirSql}). A row still
  * bound by a source (no {@code retained_at}) is neither restored nor purged.
@@ -59,10 +62,10 @@ public final class DeletedItems {
         /** The summary's headline: subject, name or title, empty for none. */
         public String title = "";
 
-        /** The summary's second fact: sender, organization, empty for none. */
+        /** The summary's second fact: a card's organization, or empty. */
         public String who = "";
 
-        /** The summary's date (mail RFC 3339, event start), or empty. */
+        /** The summary's date, an entry's start, or empty. */
         public String when = "";
 
         Row(
@@ -118,7 +121,7 @@ public final class DeletedItems {
     }
 
     /**
-     * Every deleted item of every collection, newest deletion first.
+     * Every deleted card and entry of every collection, newest deletion first.
      *
      * <p>io-pimdir pages each collection's trash in {@code seq} order, so the
      * whole is sorted at the end: the index does not serve deletion time.
@@ -128,7 +131,7 @@ public final class DeletedItems {
         PimdirCollections collections = new PimdirCollections(store, context);
         List<Row> rows = new ArrayList<>();
         for (String kind :
-                new String[] {PimdirSummary.MAIL, PimdirSummary.CONTACT, PimdirSummary.CALENDAR}) {
+                new String[] {PimdirSummary.CONTACT, PimdirSummary.CALENDAR}) {
             for (PimdirCollections.Stored collection : collections.list(kind)) {
                 long after = 0;
                 while (true) {
@@ -204,11 +207,7 @@ public final class DeletedItems {
                     continue;
                 }
                 row.title = text(cursor, "title");
-                if (PimdirSummary.MAIL.equals(kind)) {
-                    String name = text(cursor, "sender_name");
-                    row.who = name.isEmpty() ? text(cursor, "sender") : name;
-                    row.when = text(cursor, "date");
-                } else if (PimdirSummary.CONTACT.equals(kind)) {
+                if (PimdirSummary.CONTACT.equals(kind)) {
                     row.who = text(cursor, "org");
                 } else {
                     row.when = text(cursor, "dtstart");
@@ -217,10 +216,10 @@ public final class DeletedItems {
         }
     }
 
-    /** pimdir's {@code retained_bytes}: retention store-wide, bodies once. */
+    /** What the retained cards and entries hold, each body once. */
     public long retainedBytes() {
         try (Cursor cursor =
-                query(store.getReadableDatabase(), "RETAINED_BYTES", new HashMap<>())) {
+                query(store.getReadableDatabase(), "RETAINED_BYTES_KEPT", new HashMap<>())) {
             return cursor.moveToFirst() ? Math.max(0, cursor.getLong(0)) : 0;
         }
     }
@@ -250,8 +249,7 @@ public final class DeletedItems {
      * Stages the row's body into {@code target} as a local creation.
      *
      * <p>Into its last collection, the store revives the row and its public id
-     * (STORAGE §11.1). Elsewhere: a contact or event keeps its UID, a mail is
-     * named from its body (a key minted in its mailbox names nothing there).
+     * (STORAGE §11.1). Elsewhere: a new placement, keeping its UID.
      */
     public void restore(Stager engine, Row row, String target)
             throws RefusedException, JSONException {
@@ -264,32 +262,13 @@ public final class DeletedItems {
         }
 
         Derived derived = PimdirSql.derive(row.kind, body);
-        boolean home = target.equals(row.collection.id);
-        String linkId =
-                home || !PimdirSummary.MAIL.equals(row.kind)
-                        ? row.linkId
-                        : derived.linkId();
-        if (live(target, linkId)) {
+        if (live(target, row.linkId)) {
             throw new RefusedException(Refusal.PRESENT);
-        }
-        // NOTE: into its own collection the row revives (STORAGE §11.1), so
-        // its stored summary takes the body's first: one listed from an
-        // envelope decoded otherwise would name another message and key the
-        // restore apart as a second row.
-        if (home && derived.summary() != null) {
-            SQLiteDatabase db = store.getWritableDatabase();
-            db.beginTransaction();
-            try {
-                PimdirSummary.write(db, row.collection.id, row.linkId, derived.summary());
-                db.setTransactionSuccessful();
-            } finally {
-                db.endTransaction();
-            }
         }
         String sortKey = derived.sortKey();
         engine.mutateAdd(
                 target,
-                linkId,
+                row.linkId,
                 body,
                 flagsOf(row).with(Flags.Marker.DELETED, false),
                 derived.summary(),
@@ -335,26 +314,88 @@ public final class DeletedItems {
     }
 
     /**
-     * Purges items retained before {@code cutoff} (RFC 3339); returns how many.
-     *
-     * <p>pimdir's {@code purge_retained_before} then {@code collect_garbage}.
-     * Pins are recounted, not read off {@code RETURNING}: a cursor refill
-     * would rerun the purge. A row a source still binds is never reached.
+     * Purges the cards and entries retained before {@code cutoff} (RFC 3339);
+     * returns how many.
      */
     public int purgeBefore(String cutoff) {
+        return purge(false, cutoff);
+    }
+
+    /**
+     * Purges every retained message; returns how many.
+     *
+     * <p>Its server confirmed it gone: deleted for good, moved to a mailbox the
+     * phone does not list, or replaced, as a draft saved again is.
+     */
+    public int purgeMail() {
+        return purge(true, ALWAYS);
+    }
+
+    /** A cutoff past every stamp. */
+    private static final String ALWAYS = "9999-12-31T00:00:00.000Z";
+
+    /**
+     * pimdir's {@code purge_retained_before} over the messages or all but them,
+     * then {@code collect_garbage}.
+     *
+     * <p>Pins are recounted, not read off {@code RETURNING}: a cursor refill
+     * would rerun the purge. A row a source still binds is never reached.
+     */
+    private int purge(boolean mail, String cutoff) {
         SQLiteDatabase db = store.getWritableDatabase();
         int purged = 0;
         db.beginTransaction();
         try {
             Map<String, Object> values = new HashMap<>();
             values.put("before", cutoff);
-            purged = PimdirDb.changed(db, PimdirSql.bind("PURGE_RETAINED_BEFORE", values));
+            values.put("mail", mail ? 1 : 0);
+            purged = PimdirDb.changed(db, PimdirSql.bind("PURGE_RETAINED_OF", values));
             db.setTransactionSuccessful();
         } finally {
             db.endTransaction();
         }
-        collectGarbage();
+        if (purged > 0) {
+            collectGarbage();
+        }
         return purged;
+    }
+
+    /** What the store was brought to, once each. */
+    private static final String PREFS = "deleted-items";
+
+    /** Set once the deletes waiting from before the trash synced are back. */
+    private static final String TRASH_SYNCED = "trash-synced";
+
+    /**
+     * Takes back, once, the messages deleted for good and still waiting for
+     * their server, before anything syncs or lists.
+     *
+     * <p>They were deleted when Deleted items showed no trash to decide from,
+     * some of them held for good by a server's refusal. Each shows again where
+     * it was, the trash most often. A version of a draft a save replaced goes
+     * all the same: no one deleted it.
+     */
+    public void reviveMail() {
+        android.content.SharedPreferences prefs =
+                context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (prefs.getBoolean(TRASH_SYNCED, false)) {
+            return;
+        }
+        PimdirStorage storage = new PimdirStorage(store);
+        int revived = 0;
+        try {
+            for (PimdirCollections.Stored mailbox :
+                    new PimdirCollections(store, context).listAll(PimdirSummary.MAIL)) {
+                if (!"drafts".equals(mailbox.role)) {
+                    revived += storage.revive(mailbox.id);
+                }
+            }
+        } catch (JSONException | RuntimeException error) {
+            Log.w("pimalaya", "deletes waiting not taken back", error);
+            return;
+        }
+        Log.i("pimalaya", "deletes waiting taken back: " + revived);
+        prefs.edit().putBoolean(TRASH_SYNCED, true).apply();
     }
 
     /**

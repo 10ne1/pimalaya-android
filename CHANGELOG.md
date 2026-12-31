@@ -42,7 +42,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added a mail search over every field, the body included, with its own query language.
 - Added a message reader, attachments opened in another app or saved to a folder.
 - Added a rich-text composer and an outbox sending each message once.
-- Added Deleted items, restoring what the phone still keeps.
+- Added Deleted items: the mail in every account's trash, to read, restore or delete for good, and the deleted contacts and events the phone still keeps.
+
+  The trash syncs whether the filter ticks it or not, and what is decided there goes out at once, or with the next network.
 - Added a merged contact view, with duplicates found, merged or linked.
 - Added a vCard 4.0 editor keeping the properties it does not show.
 - Added deleting a contact or a task from its own page.
@@ -118,3 +120,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Fixed the first refresh after adding a Microsoft account walking every folder: the background download now readies it.
 - Fixed a Gmail message deleted for good from the trash going back under its other labels instead. One taken out of the trash from another app meanwhile is kept.
 - Fixed a change to an IMAP message reaching another one once the server renumbered its mailbox: the mailbox is listed again first, and the change follows its message.
+- Fixed a message coming back after it was moved or deleted, when its body had only been downloaded by opening it.
