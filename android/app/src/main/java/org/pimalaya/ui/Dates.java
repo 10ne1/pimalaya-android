@@ -105,6 +105,16 @@ public final class Dates {
         return DateFormat.getTimeFormat(context).format(new Date(stamp));
     }
 
+    /** The time of day for a moment of today, else its day and month. */
+    public static String brief(Context context, long stamp) {
+        return startOfDay(stamp) == startOfDay(System.currentTimeMillis())
+                ? time(context, stamp)
+                : DateUtils.formatDateTime(
+                        context,
+                        stamp,
+                        DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH);
+    }
+
     /** The date and the time, the month abbreviated, in the device's zone. */
     public static String dateTime(Context context, long stamp) {
         return DateUtils.formatDateTime(

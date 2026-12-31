@@ -14,7 +14,10 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Looper;
+import android.text.format.DateUtils;
+import android.view.View;
 import android.widget.EditText;
+import android.widget.TextView;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -29,6 +32,7 @@ import org.pimalaya.mail.MarkdownField;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.sync.MailUpload;
 import org.pimalaya.ui.ChipField;
+import org.pimalaya.ui.Dates;
 import org.pimalaya.ui.Panels;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
@@ -49,6 +53,9 @@ import java.util.concurrent.TimeUnit;
 @RunWith(RobolectricTestRunner.class)
 public class UnsentMessageTest {
     private static final String JANE = "jane@example.org";
+
+    /** For {@link #assertBar}: saved within the last minute. */
+    private static final String SAVED = "saved just now";
 
     private Context context;
     private File file;
@@ -638,10 +645,10 @@ public class UnsentMessageTest {
 
         assertEquals("still on composer", Panels.COMPOSE, host.screen);
         assertTrue("still writing", host.compose.isWriting());
-        assertTrue("Save re-enabled", host.findViewById(R.id.bar_draft).isEnabled());
         assertTrue("Send re-enabled", host.findViewById(R.id.bar_send).isEnabled());
 
         subject(host, "After failure");
+        assertBar(host, R.string.message_draft, "Not saved", true);
         host.compose.saveDraft();
         settled(host);
         assertEquals(1, listed("Drafts").size());
@@ -677,10 +684,10 @@ public class UnsentMessageTest {
                 ShadowToast.getTextOfLatestToast());
         assertEquals("still on composer", Panels.COMPOSE, host.screen);
         assertTrue("still writing", host.compose.isWriting());
-        assertTrue("Save re-enabled", host.findViewById(R.id.bar_draft).isEnabled());
         assertTrue("Send re-enabled", host.findViewById(R.id.bar_send).isEnabled());
 
         subject(host, "Saved without trash");
+        assertBar(host, R.string.message_draft, "Not saved", true);
         host.compose.saveDraft();
         settled(host);
         assertEquals(1, listed("Drafts").size());
@@ -918,5 +925,117 @@ public class UnsentMessageTest {
         again.compose.close();
         assertNull("matching the saved draft leaves without asking", ShadowDialog.getLatestDialog());
         assertEquals(Panels.MAIL, again.screen);
+    }
+
+    /** What the composer's bar says once a change had the time to show. */
+    private static void assertBar(MainActivity host, int title, String state, boolean savable) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500));
+        View bar = host.findViewById(R.id.compose_bar);
+        TextView line = bar.findViewById(R.id.page_state);
+        assertEquals(
+                host.getString(title),
+                ((TextView) bar.findViewById(R.id.page_title)).getText().toString());
+        if (state.equals(SAVED)) {
+            long now = System.currentTimeMillis();
+            List<String> justNow = new ArrayList<>();
+            for (long moment : new long[] {now, now - 60_000}) {
+                justNow.add(host.getString(R.string.compose_state_saved, Dates.brief(host, moment)));
+            }
+            assertTrue(line.getText().toString(), justNow.contains(line.getText().toString()));
+        } else {
+            assertEquals(state, line.getText().toString());
+        }
+        assertEquals(state.isEmpty() ? View.GONE : View.VISIBLE, line.getVisibility());
+        assertEquals("Save", savable, host.findViewById(R.id.bar_draft).isEnabled());
+    }
+
+    @Test
+    public void theBarSaysWhetherANewMessageIsSaved() {
+        MainActivity host = start().get();
+        host.compose.open();
+        assertBar(host, R.string.compose_new, "", false);
+
+        subject(host, "Lunch");
+        assertBar(host, R.string.compose_new, "Not saved", true);
+        subject(host, "");
+        assertBar(host, R.string.compose_new, "", false);
+
+        subject(host, "Lunch");
+        host.compose.saveDraft();
+        settled(host);
+        assertBar(host, R.string.message_draft, SAVED, false);
+
+        host.compose.close();
+        host.compose.open();
+        assertBar(host, R.string.compose_new, "", false);
+    }
+
+    @Test
+    public void everyFieldOfADraftCountsAsAChange() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        host.compose.close();
+        openDraft(host, listed("Drafts").get(0));
+        assertBar(host, R.string.message_draft, SAVED, false);
+
+        ChipField to = host.findViewById(R.id.compose_to);
+        to.getChildAt(1).performClick();
+        assertEquals("ann@example.org", to.value());
+        assertBar(host, R.string.message_draft, "Not saved", true);
+        to.set("ann@example.org, bob@example.org");
+        assertBar(host, R.string.message_draft, SAVED, false);
+
+        body(host).append(" sharp");
+        assertBar(host, R.string.message_draft, "Not saved", true);
+        host.compose.saveDraft();
+        settled(host);
+        assertBar(host, R.string.message_draft, SAVED, false);
+
+        body(host).setSelection(0, 4);
+        body(host).toggle("emphasis");
+        assertBar(host, R.string.message_draft, "Not saved", true);
+    }
+
+    @Test
+    public void theBarSaysTheSameAfterARotation() {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        controller.get().compose.saveDraft();
+        settled(controller.get());
+        controller.recreate();
+        assertBar(controller.get(), R.string.message_draft, SAVED, false);
+
+        subject(controller.get(), "Dinner");
+        controller.recreate();
+        assertBar(controller.get(), R.string.message_draft, "Not saved", true);
+    }
+
+    /** A draft of another day names the day, its time saying nothing. */
+    @Test
+    public void anOlderDraftNamesItsDay() {
+        long now = System.currentTimeMillis();
+        long before = now - Duration.ofDays(3).toMillis();
+        assertEquals(Dates.time(context, now), Dates.brief(context, now));
+        assertEquals(
+                DateUtils.formatDateTime(
+                        context,
+                        before,
+                        DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_ABBREV_MONTH),
+                Dates.brief(context, before));
+    }
+
+    @Test
+    public void theSaveButtonWaitsForTheSave() throws Exception {
+        MainActivity host = start().get();
+        type(host);
+        Object storeLock = App.of(context).pimdir().locks().store;
+        synchronized (storeLock) {
+            host.compose.saveDraft();
+            assertBar(host, R.string.compose_new, "Not saved", false);
+        }
+        settled(host);
+        assertBar(host, R.string.message_draft, SAVED, false);
     }
 }

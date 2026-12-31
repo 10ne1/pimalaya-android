@@ -1,7 +1,9 @@
 package org.pimalaya.mail;
 
 import android.app.AlertDialog;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.view.View;
 import android.widget.EditText;
@@ -15,6 +17,7 @@ import org.pimalaya.client.Account;
 import org.pimalaya.client.Flags;
 import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.ui.ChipField;
+import org.pimalaya.ui.Dates;
 import org.pimalaya.ui.Host;
 import org.pimalaya.ui.Panels;
 import org.pimalaya.ui.Picker;
@@ -46,6 +49,9 @@ public final class MessageCompose {
 
     /** How often what is typed is kept, when it changed. */
     private static final long KEEP_MILLIS = 3_000;
+
+    /** How soon after a change the bar tells whether it is saved. */
+    private static final long STATE_MILLIS = 300;
 
     /** Saves drafts one at a time across screens so rotation never cuts one. */
     private static final ExecutorService SAVES =
@@ -89,6 +95,12 @@ public final class MessageCompose {
 
     /** Keeps what is typed, again and again while a message is open. */
     private final Runnable keeping = this::keepOn;
+
+    /** Tells in the bar whether the message is saved, soon after a change. */
+    private final Runnable stating = this::showState;
+
+    /** Whether {@link #stating} is on its way. */
+    private boolean stateDue;
 
     /** Whether a message is open and not handed to the outbox. */
     private boolean writing;
@@ -165,6 +177,9 @@ public final class MessageCompose {
 
         String draftId = "";
 
+        /** When that draft was saved, in epoch milliseconds; 0 for unknown. */
+        long savedAt;
+
         /** Whether it was being written before, so it has something to lose. */
         boolean resumed;
 
@@ -185,7 +200,29 @@ public final class MessageCompose {
         messageView.compose = this;
 
         MarkdownField body = body();
-        body.setOnStateChanged(this::formatBar);
+        body.setOnStateChanged(
+                () -> {
+                    formatBar();
+                    changed();
+                });
+        TextWatcher typing =
+                new TextWatcher() {
+                    @Override
+                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+                    @Override
+                    public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+                    @Override
+                    public void afterTextChanged(Editable text) {
+                        changed();
+                    }
+                };
+        body.addTextChangedListener(typing);
+        ((EditText) host.findViewById(R.id.compose_subject)).addTextChangedListener(typing);
+        for (int recipients : RECIPIENTS) {
+            ((ChipField) host.findViewById(recipients)).setOnChanged(this::changed);
+        }
         body.setOnFocusChangeListener((view, focused) -> formatBar());
         inline(R.id.compose_bold, "strong");
         inline(R.id.compose_italic, "emphasis");
@@ -347,6 +384,7 @@ public final class MessageCompose {
         loaded = save.message.body;
         keptContent = "";
         owing = true;
+        showState();
         host.toast(
                 host.getString(
                         save.uploads
@@ -517,6 +555,7 @@ public final class MessageCompose {
         typed.parent = opened.parent;
         typed.draftCollection = opened.draftCollection;
         typed.draftId = opened.draftId;
+        typed.savedAt = opened.savedAt;
         return typed;
     }
 
@@ -583,18 +622,56 @@ public final class MessageCompose {
 
     /** Saves the message to the drafts and stays on it. */
     public void saveDraft() {
-        if (account == null || busy) {
-            return;
-        }
-        if (untouched() && opened.isBlank()) {
-            host.toast(host.getString(R.string.compose_draft_empty));
-            return;
-        }
-        if (untouched() && !opened.draftId.isEmpty()) {
-            host.toast(host.getString(R.string.compose_draft_saved));
+        if (account == null || busy || !savable(untouched())) {
             return;
         }
         save(this::keep);
+    }
+
+    /** Whether a save has anything new to store. */
+    private boolean savable(boolean untouched) {
+        return !untouched || opened.draftId.isEmpty() && !opened.isBlank();
+    }
+
+    /** Has the bar tell whether the message is saved, once for many changes. */
+    private void changed() {
+        if (writing && !stateDue) {
+            stateDue = true;
+            host.main.postDelayed(stating, STATE_MILLIS);
+        }
+    }
+
+    /**
+     * Tells in the bar what is open: a draft or a new message, when it was
+     * saved or that it is not, nothing being said of one still as it opened,
+     * and the save button inert with nothing new to save.
+     */
+    public void showState() {
+        host.main.removeCallbacks(stating);
+        stateDue = false;
+        if (opened == null) {
+            return;
+        }
+        boolean draft = !opened.draftId.isEmpty();
+        boolean untouched = untouched();
+        String state = "";
+        if (!untouched) {
+            state = host.getString(R.string.compose_state_unsaved);
+        } else if (draft && opened.savedAt > 0) {
+            state =
+                    host.getString(
+                            R.string.compose_state_saved, Dates.brief(host, opened.savedAt));
+        }
+
+        View bar = host.findViewById(R.id.compose_bar);
+        ((TextView) bar.findViewById(R.id.page_title))
+                .setText(draft ? R.string.message_draft : R.string.compose_new);
+        TextView line = bar.findViewById(R.id.page_state);
+        line.setText(state);
+        line.setVisibility(state.isEmpty() ? View.GONE : View.VISIBLE);
+        View save = host.findViewById(R.id.bar_draft);
+        save.setEnabled(!busy && savable(untouched));
+        save.setAlpha(save.isEnabled() ? 1f : 0.4f);
     }
 
     /** Saves the message to the drafts, then goes on with {@code then}. */
@@ -671,6 +748,7 @@ public final class MessageCompose {
     private void busy(boolean busy) {
         this.busy = busy;
         host.setSending(busy);
+        showState();
     }
 
     /** Leaves the composer, nothing of the message being kept. */

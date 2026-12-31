@@ -1373,6 +1373,18 @@ The next sync, or the upload before it (What was written goes out by itself), SH
 - WHEN a newer version is saved over it before the upload returns
 - THEN the next sync files the newer version and destroys the older one once listed, leaving only the newer one
 
+### Requirement: The composer tells whether the message is saved
+The composer's bar SHALL be titled *Draft* over a message the drafts hold, from its first save on, and *New message* over any other. Under the title it SHALL say *Not saved* while the message is not as it was opened or last saved, and over a draft with nothing changed *Saved* and when: the time for one saved today, else the day. A message with no draft, still as the composer opened it, SHALL say neither. This SHALL follow what is typed within half a second, in every field, the text's styles included, and SHALL read the same after a rotation. The save button SHALL be inert with nothing new to save, a blank message included, and while the message is saved, sent or deleted.
+
+#### Scenario: A draft opened, changed and changed back
+- GIVEN a draft saved at 14:32 today
+- WHEN it is opened
+- THEN the bar reads *Draft*, *Saved 14:32*, its save button inert
+- WHEN a recipient is removed
+- THEN it reads *Not saved*, its save button answering
+- WHEN the recipient is typed again
+- THEN it reads *Saved 14:32* again
+
 ### Requirement: What was written goes out by itself
 A message sent, a draft saved or deleted in the composer, and a message deleted for good or restored from the trash SHALL go out at once, asking no sync of the reader: the message once it is queued, or queued to be sent again, the draft once the composer or the app is left and not at each save, every version being one more message its server takes, then removes. This SHALL run on any network, "Sync mail on mobile data" on or not, SHALL wait for one where there is none, a restart of the phone included, and SHALL run with the app on screen or gone. Coming back to the app SHALL ask for it again, Android dropping it when the app is stopped by force and trying a failed one again minutes late.
 

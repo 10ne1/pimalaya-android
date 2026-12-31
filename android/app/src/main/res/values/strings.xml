@@ -920,7 +920,8 @@
     <string name="compose_draft_save">Save draft</string>
     <string name="compose_draft_saved">Saved to Drafts</string>
     <string name="compose_draft_saved_here">Saved to Drafts on this phone only: this account takes no drafts from the app</string>
-    <string name="compose_draft_empty">There is nothing to save yet</string>
+    <string name="compose_state_saved">Saved %1$s</string>
+    <string name="compose_state_unsaved">Not saved</string>
     <string name="compose_draft_failed">Could not save the draft</string>
     <string name="compose_draft_no_mailbox">%1$s has no Drafts mailbox</string>
     <string name="compose_draft_delete">Delete this draft?</string>

@@ -1926,10 +1926,13 @@ public class MainActivity extends Host
         refreshAdd();
     }
 
-    /** The composer's buttons, inert while the message is written out. */
+    /**
+     * The composer's buttons, inert while the message is written out; the save
+     * button follows the message ({@link MessageCompose#showState}).
+     */
     @Override
     public void setSending(boolean sending) {
-        for (int id : new int[] {R.id.bar_send, R.id.bar_draft, R.id.bar_discard}) {
+        for (int id : new int[] {R.id.bar_send, R.id.bar_discard}) {
             View button = findViewById(id);
             button.setEnabled(!sending);
             button.setAlpha(sending ? 0.4f : 1f);
@@ -2227,6 +2230,7 @@ public class MainActivity extends Host
         composer.chrome =
                 () -> {
                     setSending(false);
+                    compose.showState();
                 };
         composer.barBack = () -> compose.close();
         composer.systemBack = () -> compose.close();

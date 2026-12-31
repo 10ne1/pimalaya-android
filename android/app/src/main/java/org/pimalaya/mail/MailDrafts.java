@@ -82,6 +82,7 @@ final class MailDrafts {
         remove(message);
         message.draftCollection = drafts;
         message.draftId = id;
+        message.savedAt = System.currentTimeMillis();
     }
 
     /**
@@ -136,6 +137,7 @@ final class MailDrafts {
         message.parent = answered(draft.accountEmail, read.inReplyTo());
         message.draftCollection = draft.collection;
         message.draftId = draft.id;
+        message.savedAt = draft.stamp;
         return message;
     }
 
