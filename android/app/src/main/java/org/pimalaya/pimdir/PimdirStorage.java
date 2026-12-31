@@ -298,6 +298,22 @@ public final class PimdirStorage {
         return reply;
     }
 
+    /** The handles standing refused on a collection's source. */
+    public Set<String> refusedHandles(String engineCollection) {
+        Set<String> refused = new HashSet<>();
+        String source = sourceIn(engineCollection);
+        PimdirSql.Bound bound =
+                PimdirSql.bind("LIST_REFUSALS", Map.of("collection", collectionOf(engineCollection)));
+        try (Cursor cursor = PimdirDb.query(store.getReadableDatabase(), bound)) {
+            while (cursor.moveToNext()) {
+                if (source.equals(cursor.getString(1))) {
+                    refused.add(cursor.getString(2));
+                }
+            }
+        }
+        return refused;
+    }
+
     /**
      * Writes the refusals standing on the source's bindings into a load reply
      * (pimdir SYNC §5), on every selection: the engine holds a change derived
