@@ -6,9 +6,12 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.pimalaya.client.Clients;
 import org.pimalaya.client.Flags;
+import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.pimdir.PimdirStorage;
 import org.pimalaya.pimdir.Stager;
+
+import java.util.List;
 
 /**
  * The mail driver that only stages: markers and deletions, told to the list.
@@ -140,10 +143,42 @@ public final class MailStager extends Stager {
             return Deletion.MOVED;
         }
         if (!trash.isEmpty() && mail().policy().expungesOne(message.accountEmail)) {
-            mutateRemove(message.collection, handle);
+            stageErase(message, handle);
             return Deletion.ERASED;
         }
         stageMarker(message, handle, Flags.Marker.DELETED, true);
         return Deletion.MARKED;
+    }
+
+    /**
+     * Stages a permanent delete from the trash.
+     *
+     * <p>On an account listed account-wide, erasing an unpushed move to the
+     * trash also stages the removal in every other mailbox holding that handle
+     * live, so the message leaves the phone at once and the push destroys it
+     * rather than detaching it.
+     */
+    private void stageErase(MailStore.StoredMessage message, String handle) throws JSONException {
+        String accountId = PimdirAccount.accountIdOf(message.collection);
+        if (!MailPolicy.accountWide(context(), accountId)) {
+            mutateRemove(message.collection, handle);
+            return;
+        }
+        offline.atomically(
+                () -> {
+                    String[] from = offline.moveSourceOf(message.collection, message.id);
+                    boolean unpushed =
+                            from != null && !offline.isDelivered(message.collection, message.id);
+                    mutateRemove(message.collection, handle);
+                    if (!unpushed) {
+                        return;
+                    }
+                    List<String> others =
+                            offline.liveElsewhere(
+                                    from[0], from[1], List.of(MailStore.allMailOf(accountId)));
+                    for (String holder : others) {
+                        mutateRemove(holder, from[1]);
+                    }
+                });
     }
 }

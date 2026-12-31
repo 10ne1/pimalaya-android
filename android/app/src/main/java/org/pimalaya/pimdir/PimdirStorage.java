@@ -3099,6 +3099,11 @@ public final class PimdirStorage {
         return creates;
     }
 
+    /** Whether {@code linkId} is a create this source took before a listing named it. */
+    public boolean isDelivered(String engineCollection, String linkId) {
+        return delivered(engineCollection, null).contains(linkId);
+    }
+
     /** The creates a server took or is being sent, dated from {@code since}. */
     private List<String> delivered(String engineCollection, String since) {
         Map<String, Object> values =
