@@ -644,12 +644,15 @@ public final class SyncPasses {
 
     /**
      * Whether the sent mailbox holds a copy to file: one of a message still in
-     * the outbox waits for it to go.
+     * the outbox waits for it to go, one the server refused is not pushed.
      */
     private boolean files(PimdirStorage storage, String sent) {
+        Set<String> refused = storage.refusedHandles(sent);
         for (Map.Entry<String, PimdirStorage.PendingCreate> copy :
                 storage.pendingCreatesByMessageId(sent).entrySet()) {
-            if (!copy.getValue().delivered && !mail.outbox().submitting(copy.getKey())) {
+            if (!copy.getValue().delivered
+                    && !refused.contains(PimdirStorage.provisionalOf(copy.getValue().linkId))
+                    && !mail.outbox().submitting(copy.getKey())) {
                 return true;
             }
         }

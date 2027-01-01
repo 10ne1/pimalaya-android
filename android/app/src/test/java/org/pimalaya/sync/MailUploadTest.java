@@ -288,6 +288,36 @@ public class MailUploadTest {
         assertTrue("sent, its copy to file", MailUpload.owed(context, passes));
     }
 
+    /** A sent copy the server refused for good is pushed by no upload. */
+    @Test
+    public void aSentCopyTheServerRefusedIsNotOwed() throws Exception {
+        connect("imap://127.0.0.1:1");
+        new MailSubmit(Clients.real().mail(), mail, new MailStager(pimdir, Clients.real()))
+                .queue(
+                        new ComposeDraft(
+                                JANE,
+                                "",
+                                "bob@example.org",
+                                "",
+                                "",
+                                "Hello",
+                                "the body",
+                                false,
+                                DATE,
+                                "<m1@example.org>",
+                                "",
+                                ""));
+        mail.outbox().acknowledge(mail.outbox().outgoing(JANE).get(0).id);
+        assertTrue(MailUpload.owed(context, passes));
+
+        pimdir.getWritableDatabase()
+                .execSQL(
+                        "UPDATE bindings SET refusal = 'NO', refused_key = '0123456789abcdef',"
+                                + " refused_at = '2026-01-01T00:00:00.000Z'"
+                                + " WHERE handle = '\u0001m1@example.org'");
+        assertFalse(MailUpload.owed(context, passes));
+    }
+
     /** The first sync is the app's, an upload never begins it. */
     @Test
     public void anAccountOwingItsFirstSyncIsLeftAlone() throws Exception {
