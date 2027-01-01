@@ -94,7 +94,7 @@ public final class MailUpload {
                             context, passes, written(context, passes), false, notify)
                     .again;
         } finally {
-            news.waiting(awaited, passes.waiting());
+            news.waiting(awaited, passes.waiting(), passes.waitingSignIn());
         }
     }
 

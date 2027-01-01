@@ -784,7 +784,9 @@
     </plurals>
     <string name="message_news_mixed">Envoyés : %1$d ; refusés par le serveur : %2$d, dans la boîte d\'envoi</string>
     <string name="message_news_lost">Connexion perdue. Peut-être envoyé, donc pas réessayé (boîte d\'envoi)</string>
-    <string name="message_news_interrupted">App arrêtée pendant l\'envoi. Peut-être envoyé : voir la boîte d\'envoi</string>
+    <string name="message_news_unclear">Erreur du serveur. Peut-être envoyé, donc pas réessayé (boîte d\'envoi)</string>
+    <string name="message_news_interrupted">App arrêtée. Peut-être envoyé, donc pas réessayé (boîte d\'envoi)</string>
+    <string name="message_news_sign_in">Pas envoyé : connexion refusée. Reconnectez-vous pour l\'envoyer</string>
     <string name="message_news_waiting">Pas encore envoyé : l\'application réessaiera d\'elle-même</string>
 
     <!-- Le compositeur. -->

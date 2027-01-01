@@ -3,6 +3,8 @@ package org.pimalaya.sync;
 import android.content.Context;
 import android.content.SharedPreferences;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -43,6 +45,12 @@ public final class SignInRefusals {
     /** Whether the account's sync was refused for its sign-in. */
     public static boolean refused(Context context, String email) {
         return !prefs(context).getStringSet(email, Set.of()).isEmpty();
+    }
+
+    /** Whether the account was refused for its sign-in in one of {@code places}. */
+    static boolean refused(Context context, String email, String... places) {
+        Set<String> noted = prefs(context).getStringSet(email, Set.of());
+        return !Collections.disjoint(noted, Arrays.asList(places));
     }
 
     /** The accounts refused for their sign-in. */
