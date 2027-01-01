@@ -532,7 +532,9 @@ public final class MessageCompose {
         this.account = account;
         this.opened = prefill;
 
-        ((TextView) host.findViewById(R.id.compose_from)).setText(account.email);
+        ((TextView) host.findViewById(R.id.compose_from))
+                .setText(
+                        new Recipient(SenderName.of(host, account.email), account.email).shown());
         ((ChipField) host.findViewById(R.id.compose_to)).set(prefill.to);
         ((ChipField) host.findViewById(R.id.compose_cc)).set(prefill.cc);
         ((ChipField) host.findViewById(R.id.compose_bcc)).set(prefill.bcc);
@@ -1056,7 +1058,11 @@ public final class MessageCompose {
                                     return;
                                 }
                                 upload.run();
-                                host.toast(host.getString(R.string.compose_queued));
+                                host.toast(
+                                        host.getString(
+                                                MailNetwork.online(host)
+                                                        ? R.string.compose_sending
+                                                        : R.string.compose_queued));
                                 host.showBack(Panels.MAIL);
                                 // NOTE: the parent is answered once the
                                 // reply is queued: both go out on the

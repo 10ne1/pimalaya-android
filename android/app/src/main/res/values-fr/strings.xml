@@ -882,6 +882,7 @@
 
     <string name="accounts_open">Comptes</string>
     <string name="compose_new">Nouveau message</string>
+    <string name="compose_sending">Envoi en cours…</string>
     <string name="compose_queued">Dans la boîte d\'envoi ; il part dès qu\'il y a du réseau</string>
     <string name="filter_title">Filtre</string>
     <string name="mail_empty">Aucun message</string>
