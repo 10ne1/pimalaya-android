@@ -1666,7 +1666,37 @@ public class UnsentMessageTest {
 
         to.set("Bob <\"bob lee\"@example.org>");
         input.dispatchKeyEvent(delete);
+        assertEquals("\"bob lee\"@example.org", input.getText().toString());
         assertEquals("Bob <\"bob lee\"@example.org>", to.value());
+        input.setText("\"bob lee\"@example.net");
+        assertEquals("still being corrected", 1, to.getChildCount());
+        assertEquals("<\"bob lee\"@example.net>", to.value());
+    }
+
+    /** A name taken back and let go is not given to a recipient typed later. */
+    @Test
+    public void aNameLetGoIsForgotten() {
+        MainActivity host = start().get();
+        host.compose.open();
+        ChipField to = host.findViewById(R.id.compose_to);
+        to.set("Bob Lee <bob@example.org>");
+        EditText input = (EditText) to.getChildAt(1);
+        input.dispatchKeyEvent(
+                new android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL));
+        input.setText("rob@example.org,");
+        input.setText("bob@example.org,");
+        assertEquals("rob@example.org, bob@example.org", to.value());
+    }
+
+    @Test
+    public void aListPastedLineByLineSplitsAtOnce() {
+        MainActivity host = start().get();
+        host.compose.open();
+        ChipField to = host.findViewById(R.id.compose_to);
+        ((EditText) to.getChildAt(0)).setText("ann@example.org\nBob Lee <bob@example.org>");
+        assertEquals(3, to.getChildCount());
+        assertEquals("ann@example.org, Bob Lee <bob@example.org>", to.value());
     }
 
     /** Punctuation named beside an empty address is an entry like any other. */
