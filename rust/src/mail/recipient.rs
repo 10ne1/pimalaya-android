@@ -116,7 +116,7 @@ impl fmt::Display for Recipient {
                 false => f.write_str(address),
             };
         }
-        match name.contains(['"', '\\', ',', ';', '<', '>']) {
+        match name.contains(['"', '\\', ',', ';', '<', '>', '@']) {
             true => write!(f, "{} <{address}>", quoted(name)),
             false => write!(f, "{name} <{address}>"),
         }
@@ -215,6 +215,10 @@ mod tests {
             (
                 "Bob <\"a, b\"@x.org>, ann@x.org",
                 vec![("Bob", "\"a, b\"@x.org"), ("", "ann@x.org")],
+            ),
+            (
+                "\"ann@x.org via List\" <list@x.org>",
+                vec![("ann@x.org via List", "list@x.org")],
             ),
             ("<john doe>", vec![("", "john doe")]),
             ("\"bob, ann@x.org", vec![("", "\"bob"), ("", "ann@x.org")]),

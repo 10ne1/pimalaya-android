@@ -38,6 +38,9 @@ public class RecipientTest {
                 "Bob <\"a, b\"@x.org>, ann@x.org",
                 new Recipient("Bob", "\"a, b\"@x.org"),
                 bare("ann@x.org"));
+        reads(
+                "\"ann@x.org via List\" <list@x.org>",
+                new Recipient("ann@x.org via List", "list@x.org"));
         reads("<john doe>", bare("john doe"));
         reads("\"bob, ann@x.org", bare("\"bob"), bare("ann@x.org"));
         reads("<bob, ann@x.org", bare("<bob"), bare("ann@x.org"));
@@ -51,7 +54,10 @@ public class RecipientTest {
                 new String[] {
                     "ann@x.org bob@x.org",
                     " ann@x.org;bob@x.org, ",
-                    "<ann@x.org>, , <bob@x.org>"
+                    "<ann@x.org>, , <bob@x.org>",
+                    "ann@x.org\n<bob@x.org>",
+                    "ann@x.org <Ann@x.org>\nbob@x.org <bob@x.org>",
+                    "\u0001 <ann@x.org> bob@x.org"
                 }) {
             assertEquals(pasted, both, Recipient.parse(pasted));
         }
@@ -60,10 +66,20 @@ public class RecipientTest {
                 Recipient.parse("Ann Lee <ann@x.org>\nBob <bob@x.org>"));
     }
 
+    /** With no comma between them, the first is not the second's name. */
+    @Test
+    public void anAddressBeforeANameIsARecipient() {
+        List<Recipient> both = List.of(bare("ann@x.org"), new Recipient("Bob Lee", "bob@x.org"));
+        for (String parted : new String[] {"\n", "\r\n", " "}) {
+            assertEquals(
+                    both, Recipient.parse("ann@x.org" + parted + "Bob Lee <bob@x.org>"));
+        }
+    }
+
     @Test
     public void aNameIsOneLineAndSaysMoreThanTheAddress() {
         assertEquals("Bob Bcc: eve@x.org", new Recipient("Bob\r\nBcc: eve@x.org", "b@x.org").name());
-        assertEquals(List.of(bare("bob@x.org")), Recipient.parse("Bob@x.org <bob@x.org>"));
+        assertEquals(List.of(bare("Bob@x.org")), Recipient.parse("Bob@x.org <bob@x.org>"));
         assertEquals(List.of(bare("Bob")), Recipient.parse("Bob <>"));
         assertEquals(List.of(), Recipient.parse(" , <> "));
     }
