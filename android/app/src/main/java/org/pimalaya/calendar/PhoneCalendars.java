@@ -96,6 +96,14 @@ public final class PhoneCalendars {
         prefs(context).edit().putStringSet(ACCOUNTS, accounts).putStringSet(OFF, off).apply();
     }
 
+    /** Drops what was kept of a calendar that is gone. */
+    public static void forget(Context context, String calendar) {
+        Set<String> off = read(context, OFF);
+        if (off.remove(calendar)) {
+            prefs(context).edit().putStringSet(OFF, off).apply();
+        }
+    }
+
     /** Drops what was kept of an account that is gone. */
     public static void forget(Context context, String account, Collection<String> calendars) {
         Set<String> accounts = read(context, ACCOUNTS);

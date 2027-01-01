@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import org.pimalaya.account.AccountCredential;
 import org.pimalaya.account.AccountEntry;
 import org.pimalaya.account.LocalBook;
@@ -23,6 +24,7 @@ import org.pimalaya.calendar.EventStore;
 import org.pimalaya.calendar.RemoteAccount;
 import org.pimalaya.client.Account;
 import org.pimalaya.client.Addressbook;
+import org.pimalaya.client.Calendar;
 import org.pimalaya.client.Clients;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.client.MailSession;
@@ -976,9 +978,7 @@ public final class SyncPasses {
                 // calendar listing is a discovery walk, and it is the
                 // slowest round trip of the pass.
                 progress.step(PimDomain.CALENDAR, PimdirEngine.Progress.STAGE_SERVER, 0);
-                events.replaceCalendars(
-                        account.email,
-                        session.call(server -> clients.calendar().listCalendars(transport, server)));
+                listCalendars(session, transport, account.email);
             } catch (Exception error) {
                 Log.w("pimalaya", "calendar list failed: " + AccountEntry.redacted(account.email), error);
                 SignInRefusals.note(context, account.email, PimDomain.CALENDAR.id, error);
@@ -1056,6 +1056,33 @@ public final class SyncPasses {
             }
             return failure;
         }
+    }
+
+    /**
+     * Lists an account's calendars and keeps them, holding its roster ({@link
+     * #roster}).
+     */
+    List<Calendar> listCalendars(Session session, Transport transport, String email)
+            throws Exception {
+        ReentrantLock roster = roster(email);
+        roster.lock();
+        try {
+            List<Calendar> listed =
+                    session.call(server -> clients.calendar().listCalendars(transport, server));
+            events.replaceCalendars(email, listed);
+            return listed;
+        } finally {
+            roster.unlock();
+        }
+    }
+
+    /**
+     * The lock of an account's calendar roster, from a request to what it
+     * writes: a pass's listing read before a calendar was created or deleted
+     * would otherwise land after it ({@link CalendarChanges}).
+     */
+    ReentrantLock roster(String email) {
+        return pimdir.locks().collection(PimdirSummary.CALENDAR, email);
     }
 
     /**

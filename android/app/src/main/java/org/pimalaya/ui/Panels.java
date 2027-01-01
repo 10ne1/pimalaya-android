@@ -35,6 +35,8 @@ public final class Panels {
     public static final int DELETED = 23;
     /** The app's settings overlay. */
     public static final int SETTINGS = 24;
+    /** A calendar's page, an overlay over its account's settings. */
+    public static final int CALENDAR_PAGE = 25;
 
     private Panels() {}
 }

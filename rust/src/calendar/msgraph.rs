@@ -424,6 +424,7 @@ fn graph_calendar(calendar: MsgraphCalendar) -> Option<Calendar> {
         role: default_role(calendar.is_default_calendar == Some(true)),
         writable: calendar.can_edit != Some(false),
         vtodo: None,
+        rights: None,
     })
 }
 

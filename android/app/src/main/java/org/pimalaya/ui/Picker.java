@@ -1,6 +1,7 @@
 package org.pimalaya.ui;
 
 import android.app.AlertDialog;
+import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.CheckedTextView;
@@ -37,6 +38,49 @@ public final class Picker {
                         .create();
         for (T choice : offered) {
             TextView row = row(host, rows, R.layout.picker_row, label.apply(choice));
+            row.setOnClickListener(
+                    tapped -> {
+                        dialog.dismiss();
+                        picked.accept(choice);
+                    });
+        }
+        dialog.show();
+    }
+
+    /**
+     * {@link #one(Host, int, List, Function, Consumer)} with a mark before
+     * each, such as a color, and the {@code current} one checked.
+     */
+    public static <T> void one(
+            Host host,
+            int title,
+            List<T> offered,
+            Function<T, CharSequence> label,
+            Function<T, Drawable> mark,
+            T current,
+            Consumer<T> picked) {
+        View view = View.inflate(host, R.layout.picker, null);
+        ViewGroup rows = view.findViewById(R.id.picker_rows);
+        AlertDialog dialog =
+                new AlertDialog.Builder(host)
+                        .setTitle(title)
+                        .setView(view)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .create();
+        int size = host.dp(36);
+        for (T choice : offered) {
+            TextView row = row(host, rows, R.layout.picker_row, label.apply(choice));
+            Drawable drawn = mark.apply(choice);
+            drawn.setBounds(0, 0, size, size);
+            Drawable check = null;
+            if (choice.equals(current)) {
+                check = host.getDrawable(R.drawable.ic_check).mutate();
+                check.setTint(host.getColor(R.color.accent_mark));
+                check.setBounds(0, 0, host.dp(20), host.dp(20));
+                row.setSelected(true);
+            }
+            row.setCompoundDrawablePadding(host.dp(14));
+            row.setCompoundDrawablesRelative(drawn, null, check, null);
             row.setOnClickListener(
                     tapped -> {
                         dialog.dismiss();

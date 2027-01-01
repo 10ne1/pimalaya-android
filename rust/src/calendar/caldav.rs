@@ -371,6 +371,7 @@ fn into_calendar(home_set: &Url, calendar: DavCalendar) -> Calendar {
         role: String::new(),
         writable: true,
         vtodo: vtodo_of(&calendar.components),
+        rights: None,
     }
 }
 

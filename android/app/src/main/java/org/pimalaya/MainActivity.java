@@ -73,6 +73,7 @@ import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.setup.AccountSettings;
+import org.pimalaya.setup.CalendarPage;
 import org.pimalaya.setup.OauthFlow;
 import org.pimalaya.setup.OnboardingFlow;
 import org.pimalaya.setup.SetupShell;
@@ -213,6 +214,9 @@ public class MainActivity extends Host
     /** The full-screen account settings over the drawer (built in onCreate). */
     private AccountSettings accountSettings;
 
+    /** A calendar's page, over its account settings (built in onCreate). */
+    private CalendarPage calendarPage;
+
     /** The accounts drawer, opened by the contacts burger. */
     private androidx.drawerlayout.widget.DrawerLayout drawer;
 
@@ -337,6 +341,9 @@ public class MainActivity extends Host
         accountSettings.chooseSync =
                 (domain, email) ->
                         filterPage.openSync(domain, email, () -> accountSettings.refresh(email));
+        calendarPage = new CalendarPage(this, syncParts, sync, this);
+        calendarPage.closed = accountSettings::refresh;
+        accountSettings.openCalendars(calendarPage::open);
         // NOTE: a restore reloads the lists, so the page is built after them.
         deletedPage = new DeletedItemsPage(this, syncParts, passes, accounts, this::reload);
         appSettings = new org.pimalaya.setup.AppSettings(this);
@@ -886,6 +893,10 @@ public class MainActivity extends Host
 
     @Override
     public void onBackPressed() {
+        if (screen == Panels.CALENDAR_PAGE) {
+            calendarPage.leave();
+            return;
+        }
         // NOTE: the account settings overlay sits above the open drawer, so
         // back peels it off first.
         if (screen == Panels.ACCOUNT) {
@@ -1595,6 +1606,8 @@ public class MainActivity extends Host
                 return eventView.bar();
             case Panels.TASK:
                 return taskPage.bar();
+            case Panels.CALENDAR_PAGE:
+                return calendarPage.bar();
             default:
                 return null;
         }
@@ -1982,6 +1995,8 @@ public class MainActivity extends Host
                 return findViewById(R.id.overlay_deleted);
             case Panels.SETTINGS:
                 return findViewById(R.id.overlay_settings);
+            case Panels.CALENDAR_PAGE:
+                return findViewById(R.id.overlay_calendar_page);
             default:
                 return findViewById(R.id.overlay_auth);
         }
@@ -2155,6 +2170,10 @@ public class MainActivity extends Host
         Screen settings = new Screen();
         settings.ownBar = true;
         screens.put(Panels.SETTINGS, settings);
+
+        Screen managed = new Screen();
+        managed.ownBar = true;
+        screens.put(Panels.CALENDAR_PAGE, managed);
     }
 
     /** Configures the bar for a screen: all off, then its own set. */
@@ -2330,6 +2349,7 @@ public class MainActivity extends Host
                     R.id.drawer_header,
                     R.id.auth_bar,
                     R.id.account_bar,
+                    R.id.calendar_page_bar,
                     R.id.filter_bar,
                     R.id.deleted_bar,
                     R.id.domain_bar,
@@ -2353,6 +2373,7 @@ public class MainActivity extends Host
         padBottom(R.id.contact_actions, 0, bars.bottom);
         padBottom(R.id.event_actions, 0, bars.bottom);
         padBottom(R.id.task_actions, 0, bars.bottom);
+        padBottom(R.id.calendar_page_actions, 0, bars.bottom);
         // NOTE: the drawer's fixed bottom band takes the inset; the list
         // above it needs none.
         padBottom(R.id.drawer_actions, 8, bottom);

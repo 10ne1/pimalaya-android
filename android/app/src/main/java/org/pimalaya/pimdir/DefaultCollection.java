@@ -90,6 +90,13 @@ public final class DefaultCollection {
         prefs(context).edit().putString(key(account, kind), collection).apply();
     }
 
+    /** Drops the user's default of an account's kind when it was that one. */
+    public static void forget(Context context, String account, String kind, String collection) {
+        if (collection.equals(prefs(context).getString(key(account, kind), null))) {
+            choose(context, account, kind, null);
+        }
+    }
+
     /** Drops the user's defaults of an account that is gone. */
     public static void forget(Context context, String account) {
         SharedPreferences.Editor editor = prefs(context).edit();

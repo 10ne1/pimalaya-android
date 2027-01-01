@@ -37,6 +37,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added a vCard 4.0 editor keeping the properties it does not show.
 - Added deleting a contact or a task from its own page.
 - Added a question before leaving a contact, an entry or a task with unsaved changes.
+- Added managing Google calendars from the account's settings: creating, renaming, recoloring, sharing and deleting one, or removing someone else's from the list.
+
+  Each change is sent when saved, and needs a connection.
 - Added vCard import and export.
 - Added a calendar by week or as a list, repeating events and time zones included.
 - Added a Tasks tab with the Getting Things Done lists, a capture from mail and a weekly review.

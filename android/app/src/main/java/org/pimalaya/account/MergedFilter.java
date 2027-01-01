@@ -211,9 +211,33 @@ public final class MergedFilter implements SyncScope {
         save();
     }
 
+    /**
+     * Sets whether one collection shows, from its account's settings.
+     *
+     * <p>Turned on in an account that is hidden, the account comes with that
+     * collection alone, its {@code siblings} hidden.
+     */
+    public synchronized void show(
+            String account, String collection, boolean on, Collection<String> siblings) {
+        if (on) {
+            if (hiddenAccounts.remove(account)) {
+                hiddenCollections.addAll(siblings);
+            }
+            hiddenCollections.remove(collection);
+        } else {
+            hiddenCollections.add(collection);
+        }
+        save();
+    }
+
     /** Drops what the filter held of an account that is gone. */
     public synchronized void forget(String account, Collection<String> collections) {
         hiddenAccounts.remove(account);
+        forget(collections);
+    }
+
+    /** Drops what the filter held of collections that are gone. */
+    public synchronized void forget(Collection<String> collections) {
         hiddenCollections.removeAll(collections);
         quietCollections.removeAll(collections);
         save();

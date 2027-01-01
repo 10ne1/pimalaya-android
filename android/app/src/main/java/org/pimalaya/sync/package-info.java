@@ -11,5 +11,8 @@
  * side, each worker on a session of its own. {@link FirstSync} and
  * {@link SyncStamps} keep what a new account is owed and when each account
  * last synced.
+ *
+ * <p>{@link CalendarChanges} changes the calendars themselves, which no pass
+ * does: sent at once, never staged.
  */
 package org.pimalaya.sync;

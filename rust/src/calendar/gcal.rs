@@ -22,6 +22,8 @@
 //! every write names it: `all` when the user organizes the event with
 //! attendees ([`organized`]), `none` otherwise. A create announced so is
 //! an insert, an import inviting nobody.
+//!
+//! [`manage`] changes the calendars themselves.
 
 use core::future::Future;
 use std::{collections::BTreeMap, pin::pin};
@@ -96,7 +98,7 @@ impl<H: Host> Gcal<'_, H> {
     /// caller composes them, only it knowing the account they belong to.
     pub fn list_calendars(&mut self) -> Result<Vec<Calendar>, BridgeError> {
         let auth = Auth::bearer(self.token);
-        let mut calendars = Vec::new();
+        let mut entries: Vec<GcalCalendarListEntry> = Vec::new();
         let mut page_token: Option<String> = None;
 
         loop {
@@ -107,13 +109,20 @@ impl<H: Host> Gcal<'_, H> {
             let coroutine = gcal_calendar_list_entry_list(IO, &auth, &params);
             let page = self.run(coroutine)?;
 
-            calendars.extend(page.items.into_iter().filter_map(gcal_calendar));
+            entries.extend(page.items);
 
             match page.next_page_token {
                 Some(next) => page_token = Some(next),
-                None => return Ok(calendars),
+                None => break,
             }
         }
+
+        let primary = entries.iter().find(|entry| entry.primary == Some(true));
+        let primary = primary.and_then(|entry| entry.id.clone());
+        let calendars = entries.into_iter();
+        Ok(calendars
+            .filter_map(|entry| gcal_calendar(entry, primary.as_deref()))
+            .collect())
     }
 
     /// One round of a calendar: all, or what changed since its `syncToken`.
@@ -991,8 +1000,10 @@ fn check_revision(
 /// An io-gcal calendar list entry as a [`Calendar`], [`None`] without id.
 ///
 /// The primary calendar is the account's default; one the user only reads
-/// (`reader`, `freeBusyReader`) is not writable.
-fn gcal_calendar(entry: GcalCalendarListEntry) -> Option<Calendar> {
+/// (`reader`, `freeBusyReader`) is not writable. `primary` is the account's
+/// address, which says whose the calendar is ([`manage::rights`]).
+fn gcal_calendar(entry: GcalCalendarListEntry, primary: Option<&str>) -> Option<Calendar> {
+    let rights = manage::rights(&entry, primary);
     let id = entry.id.filter(|id| !id.is_empty())?;
     let writable = !matches!(
         entry.access_role,
@@ -1011,9 +1022,11 @@ fn gcal_calendar(entry: GcalCalendarListEntry) -> Option<Calendar> {
         role: default_role(entry.primary == Some(true)),
         writable,
         vtodo: None,
+        rights: Some(rights),
     })
 }
 
+mod manage;
 mod write;
 
 #[cfg(test)]

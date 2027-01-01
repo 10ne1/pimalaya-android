@@ -511,6 +511,15 @@ final class Native {
     static native String listCalendars(Transport transport, String account);
 
     /**
+     * Sends one change of a calendar itself, {@code change} its JSON
+     * ({@code {op, url, ...}}).
+     *
+     * <p>Returns {@code {calendar?, people?}}, for a create and a listing of
+     * the people.
+     */
+    static native String manageCalendar(Transport transport, String account, String change);
+
+    /**
      * Enumerates a calendar from a cursor, as {@link EventDelta}.
      *
      * <p>An empty or rejected cursor runs an initial round, flagged

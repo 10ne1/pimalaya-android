@@ -5,7 +5,8 @@
  * <p>{@link EventStore} keeps calendars as pimdir collections and events as
  * the iCalendar text the server sent. {@link CalendarEngine} syncs a calendar
  * with its server, and {@link CalendarStager} stages an edit for the next
- * pass.
+ * pass. {@link CalendarFacts} keeps what the last listing said the user may do
+ * with each calendar.
  *
  * <p>{@link CalendarPhonePass} syncs a calendar with the phone's
  * {@code CalendarContract} rows ({@link CalendarRemote}, {@link CalendarRows}),

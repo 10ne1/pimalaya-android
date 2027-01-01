@@ -24,6 +24,7 @@ use crate::{
         edit::{EventDraft, create, write},
         expand::expand,
         gtasks::{overlay, same_task},
+        manage::CalendarChange,
         phone,
         read::read,
         series::{remove, split},
@@ -59,6 +60,48 @@ pub extern "system" fn Java_org_pimalaya_client_Native_listCalendars<'local>(
                 match calendars.list_calendars() {
                     Ok(calendars) => {
                         to_string(&calendars).unwrap_or_else(|err| error_json(err.to_string()))
+                    }
+                    Err(err) => error_json(err),
+                }
+            }
+        };
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
+/// `Native.manageCalendar`: sends one change of a calendar itself.
+///
+/// `change` is a [`CalendarChange`] as JSON, `{op, url, ...}`. Returns
+/// `{calendar?, people?}`: the calendar a create made, the people a listing
+/// read, nothing for any other change.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_manageCalendar<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    transport: JObject<'local>,
+    account: JString<'local>,
+    change: JString<'local>,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let account = read_string(env, &account);
+        let change = read_string(env, &change);
+        let change = from_str::<CalendarChange>(&change)
+            .map_err(|err| format!("Invalid calendar change: {err}"));
+
+        let json = match (parse_account(&account), change) {
+            (Err(err), _) | (_, Err(err)) => error_json(err),
+            (Ok(account), Ok(change)) => {
+                let account = account.account();
+                let mut client = Client::new(JniHost::new(env, &transport, None));
+                let mut calendars = Calendars {
+                    client: &mut client,
+                    account: &account,
+                };
+                match calendars.manage(&change) {
+                    Ok(changed) => {
+                        to_string(&changed).unwrap_or_else(|err| error_json(err.to_string()))
                     }
                     Err(err) => error_json(err),
                 }

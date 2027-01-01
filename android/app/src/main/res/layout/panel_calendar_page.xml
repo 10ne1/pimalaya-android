@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A calendar's page (CalendarPage), drawn as an item's: its bar over its
+     lines, its actions at the bottom (ItemBar). An overlay over its account's
+     settings, which it goes back to. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlay_calendar_page"
+    style="@style/Page"
+    android:clickable="true"
+    android:visibility="invisible">
+
+    <LinearLayout
+        android:id="@+id/calendar_page_bar"
+        style="@style/PageBar">
+
+        <ImageButton
+            android:id="@+id/calendar_page_back"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_margin="4dp"
+            android:background="@drawable/ripple_control"
+            android:contentDescription="@string/back"
+            android:src="@drawable/ic_arrow_back"
+            android:tint="?android:attr/textColorPrimary" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/calendar_page_save"
+            style="@style/BarAction"
+            android:drawableStart="@drawable/bar_check"
+            android:text="@string/item_save" />
+
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <LinearLayout
+            android:id="@+id/calendar_page"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp" />
+
+    </ScrollView>
+
+    <LinearLayout
+        android:id="@+id/calendar_page_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bottom_bar"
+        android:orientation="horizontal"
+        android:visibility="gone" />
+
+</LinearLayout>

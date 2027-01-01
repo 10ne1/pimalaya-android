@@ -8,8 +8,10 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import org.pimalaya.client.Calendar;
+import org.pimalaya.client.CalendarRights;
 import org.pimalaya.client.Event;
 import org.pimalaya.client.PimdirSql;
+import org.pimalaya.phone.PhoneMirror;
 import org.pimalaya.pimdir.ItemLinks;
 import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirCollections;
@@ -42,6 +44,7 @@ public final class EventStore {
     /** The rows one canonical page reads. */
     private static final int PAGE = 500;
 
+    private final Context context;
     private final PimdirItems items;
     private final PimdirStorage storage;
     private final PimdirCollections collections;
@@ -50,6 +53,7 @@ public final class EventStore {
 
     /** The calendar store over the shared pimdir store. */
     public EventStore(Context context, PimdirDb store) {
+        this.context = context;
         this.store = store;
         this.items = new PimdirItems(store);
         this.storage = new PimdirStorage(store);
@@ -62,16 +66,22 @@ public final class EventStore {
      *
      * <p>Ids are addresses namespaced by the account ({@link PimdirAccount}),
      * as mailbox ids are: no calendar backend needs it, but a mailbox name is
-     * unique only in its account, and one rule beats an exception.
+     * unique only in its account, and one rule beats an exception. What the
+     * user may do with each is kept beside ({@link CalendarFacts}).
      */
     public void replaceCalendars(String accountEmail, List<Calendar> calendars) {
         String account = accounts.idOf(accountEmail);
 
         List<PimdirCollections.Stored> listed = new ArrayList<>(calendars.size());
+        Map<String, CalendarRights> rights = new HashMap<>();
         for (Calendar calendar : calendars) {
+            String collection = PimdirAccount.collectionId(account, calendar.url());
+            if (calendar.rights() != null) {
+                rights.put(collection, calendar.rights());
+            }
             listed.add(
                     new PimdirCollections.Stored(
-                            PimdirAccount.collectionId(account, calendar.url()),
+                            collection,
                             accountEmail,
                             calendar.name(),
                             calendar.description(),
@@ -80,7 +90,49 @@ public final class EventStore {
                             calendar.writable()));
         }
         collections.replace(accountEmail, PimdirSummary.CALENDAR, listed);
+        CalendarFacts.keep(context, account, rights);
         declareTasks(account, calendars);
+    }
+
+    /**
+     * What the phone holds of a calendar, told before it goes.
+     *
+     * @param events how many entries the phone holds
+     * @param whole whether the calendar was listed to its end, so that they
+     *     are all it has
+     * @param unsent how many changes of it its server has not got
+     */
+    public record Held(int events, boolean whole, int unsent) {}
+
+    /**
+     * What the phone holds of an account's calendar, edits just made in the
+     * phone's calendar app included. Off the main thread.
+     */
+    public Held held(String accountEmail, String collection) {
+        // NOTE: brought in first, or such an edit would go with the calendar
+        // unsaid, its row leaving with it.
+        if (PhoneMirror.CALENDAR.granted(context)
+                && CalendarRows.shown(context).contains(collection)) {
+            CalendarRows.phonePass(store, collection);
+        }
+        boolean whole;
+        try {
+            whole = storage.checkpointOf(collection) != null;
+        } catch (JSONException error) {
+            whole = false;
+        }
+        return new Held(
+                storage.memberCount(collection),
+                whole,
+                collections.owingIn(accountEmail, PimdirSummary.CALENDAR, collection));
+    }
+
+    /**
+     * Drops a calendar its server let go, its entries and the changes never
+     * sent with it ({@link PimdirCollections#drop}).
+     */
+    public void drop(String collection) {
+        collections.drop(collection);
     }
 
     /**
@@ -184,6 +236,7 @@ public final class EventStore {
     /** Drops one account's calendars and their events. */
     public void forget(String accountEmail) {
         collections.replace(accountEmail, PimdirSummary.CALENDAR, List.of());
+        CalendarFacts.keep(context, accounts.idOf(accountEmail), Map.of());
     }
 
     /** One stored calendar, with the account it belongs to. */

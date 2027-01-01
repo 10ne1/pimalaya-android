@@ -28,6 +28,113 @@ public class CalendarClient {
     }
 
     /**
+     * Creates a calendar, answered with no color: its color is a change of
+     * its own ({@link #recolorCalendar}).
+     *
+     * <p>As every change below, one request sent once, which fails with no
+     * status when its answer is lost: whether it landed is then read off a
+     * listing. A backend that cannot answers a 501 ({@link Calendar#rights}).
+     */
+    public Calendar createCalendar(Transport transport, Account account, String name) {
+        JSONObject created = manage(transport, account, change("create", null, "name", name));
+        return Calendar.from(Json.object(created, "calendar"));
+    }
+
+    /** Renames a calendar, for the user alone when it is someone else's. */
+    public void renameCalendar(
+            Transport transport, Account account, String calendarUrl, String name) {
+        manage(transport, account, change("rename", calendarUrl, "name", name));
+    }
+
+    /** Recolors a calendar with a {@code #RRGGBB}. */
+    public void recolorCalendar(
+            Transport transport, Account account, String calendarUrl, String color) {
+        manage(transport, account, change("recolor", calendarUrl, "color", color));
+    }
+
+    /**
+     * Deletes a calendar and its events for everyone; refused on the primary
+     * one and on one the server does not say is the user's.
+     */
+    public void deleteCalendar(Transport transport, Account account, String calendarUrl) {
+        manage(transport, account, change("delete", calendarUrl));
+    }
+
+    /**
+     * Takes someone else's calendar off the user's list, itself untouched;
+     * refused on one of the user's.
+     */
+    public void unlistCalendar(Transport transport, Account account, String calendarUrl) {
+        manage(transport, account, change("unlist", calendarUrl));
+    }
+
+    /**
+     * The people and groups a calendar is shared with, its owner, a whole
+     * domain and everyone left out.
+     */
+    public List<CalendarPerson> listPeople(
+            Transport transport, Account account, String calendarUrl) {
+        JSONArray listed =
+                Json.array(manage(transport, account, change("people", calendarUrl)), "people");
+        List<CalendarPerson> people = new ArrayList<>(listed.length());
+        for (int index = 0; index < listed.length(); index++) {
+            people.add(CalendarPerson.from(Json.object(listed, index)));
+        }
+        return people;
+    }
+
+    /** Shares a calendar with an address, which its server emails. */
+    public void shareCalendar(
+            Transport transport,
+            Account account,
+            String calendarUrl,
+            String address,
+            CalendarRole role) {
+        manage(
+                transport,
+                account,
+                change("share", calendarUrl, "address", address, "role", role.wire()));
+    }
+
+    /** Changes what a person may do, by {@link CalendarPerson#id}. */
+    public void changeRole(
+            Transport transport,
+            Account account,
+            String calendarUrl,
+            String person,
+            CalendarRole role) {
+        manage(
+                transport,
+                account,
+                change("role", calendarUrl, "person", person, "role", role.wire()));
+    }
+
+    /** Takes a person's access away, by {@link CalendarPerson#id}. */
+    public void unshareCalendar(
+            Transport transport, Account account, String calendarUrl, String person) {
+        manage(transport, account, change("unshare", calendarUrl, "person", person));
+    }
+
+    private static JSONObject manage(Transport transport, Account account, JSONObject change) {
+        return Replies.object(
+                Native.manageCalendar(
+                        transport, account.toJson().toString(), change.toString()));
+    }
+
+    /** One change of a calendar, its {@code fields} a key then its value. */
+    private static JSONObject change(String op, String url, String... fields) {
+        try {
+            JSONObject change = new JSONObject().put("op", op).putOpt("url", url);
+            for (int index = 0; index < fields.length; index += 2) {
+                change.put(fields[index], fields[index + 1]);
+            }
+            return change;
+        } catch (JSONException error) {
+            throw new PimalayaException("Unwritable calendar change: " + error.getMessage());
+        }
+    }
+
+    /**
      * Enumerates a calendar from the last pass's cursor: events moved and gone.
      *
      * <p>No bodies, so an unchanged calendar is not re-read: the merge asks

@@ -4,9 +4,10 @@
 //! and the [`Calendars`] router dispatching each operation on its backend.
 //!
 //! [`caldav`], [`msgraph`], [`jmap`] and [`gcal`] add the event verbs to
-//! their backend; [`phone`] maps objects to the phone's calendar rows. The
-//! rest works on iCalendar text alone: [`read`], [`expand`], [`series`],
-//! [`occurrence`], [`zone`], [`edit`] and the merge ([`conflict`]).
+//! their backend; [`manage`] changes the calendars themselves; [`phone`]
+//! maps objects to the phone's calendar rows. The rest works on iCalendar
+//! text alone: [`read`], [`expand`], [`series`], [`occurrence`], [`zone`],
+//! [`edit`] and the merge ([`conflict`]).
 //!
 //! Expansion is civil (RFC 5545): an event at 09:00 recurs at 09:00 on
 //! its start's wall clock. Times cross the bridge with their zone
@@ -22,6 +23,7 @@ pub mod expand;
 pub mod gcal;
 pub mod gtasks;
 mod jmap;
+pub mod manage;
 mod msgraph;
 mod occurrence;
 pub mod phone;
@@ -49,7 +51,7 @@ use serde::Serialize;
 
 use crate::{
     account::{self, Account, Backend},
-    calendar::{gcal::Gcal, gtasks::Gtasks, zone::EventTime},
+    calendar::{gcal::Gcal, gtasks::Gtasks, manage::CalendarRights, zone::EventTime},
     client::{
         Client, Host,
         jmap::Jmap,
@@ -105,6 +107,10 @@ pub struct Calendar {
     /// the backend has no such set (Graph, Google, JMAP).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vtodo: Option<bool>,
+    /// What the user may do with the calendar itself, [`None`] for a task
+    /// list and where the backend manages none (Graph, JMAP, CalDAV).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rights: Option<CalendarRights>,
 }
 
 /// One calendar item surfaced to the Java client, raw.

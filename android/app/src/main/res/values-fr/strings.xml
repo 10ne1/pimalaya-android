@@ -1185,4 +1185,80 @@
     </plurals>
     <string name="again_move">Déplacer</string>
     <string name="grant_wrong_account">Vous vous êtes connecté en tant que %1$s. Ce compte est %2$s : connectez-vous avec lui.</string>
+
+    <!-- A calendar managed in the app: its row in the account's settings
+         (AccountCalendars) and its page (CalendarPage). -->
+    <string name="calendar_new">Nouvel agenda</string>
+    <plurals name="calendar_shared_people">
+        <item quantity="one">Partagé · %1$d personne</item>
+        <item quantity="other">Partagé · %1$d personnes</item>
+    </plurals>
+    <string name="calendar_shared_by">Partagé par %1$s</string>
+    <string name="calendar_shared_with_you">Partagé avec vous</string>
+    <string name="calendar_read_only">Lecture seule</string>
+    <string name="calendar_color">Couleur</string>
+    <string name="hue_coral">Corail</string>
+    <string name="hue_amber">Ambre</string>
+    <string name="hue_olive">Olive</string>
+    <string name="hue_green">Vert</string>
+    <string name="hue_teal">Turquoise</string>
+    <string name="hue_blue">Bleu</string>
+    <string name="hue_violet">Violet</string>
+    <string name="hue_pink">Rose</string>
+    <string name="calendar_people">Partagé avec</string>
+    <string name="calendar_people_reading">Lecture des personnes avec qui il est partagé</string>
+    <string name="calendar_people_unread">Personnes non lues</string>
+    <string name="calendar_people_retry">Touchez pour réessayer</string>
+    <string name="calendar_role_free_busy">Voit les disponibilités</string>
+    <string name="calendar_role_read">Voit les événements</string>
+    <string name="calendar_role_write">Modifie les événements</string>
+    <string name="calendar_role_manage">Modifie et partage</string>
+    <string name="calendar_role_other">Un accès que l\'application laisse tel quel</string>
+    <string name="calendar_person">Personne</string>
+    <string name="calendar_person_spoken">Partager avec une personne</string>
+    <string name="calendar_share_title">Partager avec</string>
+    <string name="calendar_share_free_busy">Voir les disponibilités</string>
+    <string name="calendar_share_read">Voir les événements</string>
+    <string name="calendar_share_write">Modifier les événements</string>
+    <string name="calendar_share_manage">Modifier et partager</string>
+    <string name="calendar_share_note">Google prévient cette personne par e-mail à l\'enregistrement.</string>
+    <string name="calendar_unshare">Retirer</string>
+    <string name="calendar_yours_alone">Ce nom et cette couleur ne valent que pour vous.</string>
+    <string name="calendar_shared_note">Partagé par %1$s. Ce nom et cette couleur ne valent que pour vous.</string>
+    <string name="calendar_delete_confirm">Supprimer %1$s ?</string>
+    <plurals name="calendar_delete_events">
+        <item quantity="one">Son événement (%1$d) est supprimé pour de bon</item>
+        <item quantity="other">Ses %1$d événements sont supprimés pour de bon</item>
+    </plurals>
+    <plurals name="calendar_delete_events_least">
+        <item quantity="one">Au moins %1$d événement est supprimé pour de bon</item>
+        <item quantity="other">Au moins %1$d événements sont supprimés pour de bon</item>
+    </plurals>
+    <string name="calendar_delete_events_unknown">Ses événements sont supprimés pour de bon</string>
+    <string name="calendar_delete_empty">Il est supprimé pour de bon</string>
+    <plurals name="calendar_delete_people">
+        <item quantity="one">%2$s, pour vous et pour la personne avec qui il est partagé.</item>
+        <item quantity="other">%2$s, pour vous et pour les %1$d personnes avec qui il est partagé.</item>
+    </plurals>
+    <string name="calendar_delete_people_unknown">%1$s, pour vous et pour tous ceux avec qui il est partagé.</string>
+    <string name="calendar_delete_alone">%1$s.</string>
+    <plurals name="calendar_delete_unsent">
+        <item quantity="one">%1$d modification pas encore envoyée part avec.</item>
+        <item quantity="other">%1$d modifications pas encore envoyées partent avec.</item>
+    </plurals>
+    <string name="calendar_delete_failed">L\'agenda n\'a pas été supprimé</string>
+    <string name="calendar_unlist">Retirer de la liste</string>
+    <string name="calendar_unlist_confirm">Retirer %1$s de la liste ?</string>
+    <string name="calendar_unlist_message">Il quitte ce téléphone et la liste de votre compte. L\'agenda, ses événements et l\'accès des autres restent tels quels.</string>
+    <string name="calendar_unlist_failed">L\'agenda n\'a pas été retiré de la liste</string>
+    <string name="calendar_unlist_owing">Des modifications de cet agenda ne sont pas encore envoyées. Synchronisez d\'abord, puis retirez-le de la liste.</string>
+    <string name="calendar_offline">Il faut une connexion. Rien n\'a été envoyé.</string>
+    <string name="calendar_save_failed">L\'agenda n\'a pas été enregistré</string>
+    <string name="calendar_save_partly">Enregistré : %1$s.\n\nLe reste ne l\'a pas été : %2$s</string>
+    <string name="calendar_part_created">l\'agenda</string>
+    <string name="calendar_part_name">son nom</string>
+    <string name="calendar_part_color">sa couleur</string>
+    <string name="calendar_part_people">des personnes</string>
+    <string name="calendar_unsure">Aucune réponse n\'est venue : c\'est peut-être passé. Le prochain essai vérifie d\'abord.</string>
+    <string name="calendar_gone">Cet agenda n\'est plus sur le serveur</string>
 </resources>

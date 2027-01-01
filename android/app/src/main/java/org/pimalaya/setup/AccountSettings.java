@@ -84,6 +84,9 @@ public final class AccountSettings {
 
     private final SetupShell shell;
 
+    /** The rows of an account's calendars, where the app manages them. */
+    private final AccountCalendars calendars;
+
     /** The account whose settings screen is open (null outside it). */
     private String settingsEmail;
 
@@ -135,6 +138,12 @@ public final class AccountSettings {
         this.sync = sync;
         this.mailReads = mailReads;
         this.shell = shell;
+        this.calendars = new AccountCalendars(host, parts, sync, shell);
+    }
+
+    /** Has {@code open} show a calendar's page, a null id for a new one. */
+    public void openCalendars(java.util.function.BiConsumer<String, String> open) {
+        calendars.open = open;
     }
 
     /** Wires the shared list header, bar and remove footer once laid out. */
@@ -178,6 +187,10 @@ public final class AccountSettings {
         title.animate().cancel();
         title.setAlpha(!reset && header.scrolled() ? 1f : 0f);
         host.openOverlay(Panels.ACCOUNT);
+        AccountEntry opened = AccountEntry.find(accounts, email);
+        if (opened != null && AccountCalendars.managed(opened)) {
+            calendars.refresh(email, () -> renderIfOpen(email));
+        }
 
         // NOTE: one provider query each, off the main thread.
         host.io.execute(
@@ -389,7 +402,7 @@ public final class AccountSettings {
                     card,
                     PimDomain.CALENDAR.icon,
                     host.getString(PimDomain.CALENDAR.label),
-                    calendarRows(sections, email));
+                    calendarRows(sections, account));
         }
         if (card.getChildCount() == 0) {
             return;
@@ -424,7 +437,10 @@ public final class AccountSettings {
                 line.setBackgroundColor(host.getColor(R.color.divider_light));
                 LinearLayout.LayoutParams lineParams =
                         new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1);
-                lineParams.setMarginStart(host.dp(16));
+                // NOTE: under a calendar's row the line starts at its name.
+                View above = rows.get(index - 1);
+                boolean calendar = above.findViewById(R.id.account_calendar_disc) != null;
+                lineParams.setMarginStart(host.dp(calendar ? 66 : 16));
                 card.addView(line, lineParams);
             }
             card.addView(rows.get(index));
@@ -862,12 +878,14 @@ public final class AccountSettings {
 
     /**
      * Calendar's rows, the setup's: the phone's calendar, one switch for the
-     * account, then which calendars are subscribed, then where tasks go.
+     * account, then its calendars where the app manages them ({@link
+     * AccountCalendars}), else which are subscribed, then where tasks go.
      *
      * <p>The switch reads as off while the calendar permission is missing, and
      * says so when another app fills the phone's calendar already.
      */
-    private List<View> calendarRows(Sections sections, String email) {
+    private List<View> calendarRows(Sections sections, AccountEntry account) {
+        String email = account.email;
         List<View> rows = new ArrayList<>();
         List<String> ids = new ArrayList<>();
         for (PimdirCollections.Stored calendar : sync.passes().collectionsOf(PimDomain.CALENDAR)) {
@@ -890,7 +908,13 @@ public final class AccountSettings {
                                         ? R.string.phone_calendar_elsewhere
                                         : R.string.phone_calendar_note),
                         phone));
-        rows.add(subscribedRow(sections, PimDomain.CALENDAR, R.string.subscribed_calendars, email));
+        if (AccountCalendars.managed(account)) {
+            rows.addAll(calendars.rows(email, this::render));
+        } else {
+            rows.add(
+                    subscribedRow(
+                            sections, PimDomain.CALENDAR, R.string.subscribed_calendars, email));
+        }
         View tasks = tasksRow(sections, email);
         if (tasks != null) {
             rows.add(tasks);

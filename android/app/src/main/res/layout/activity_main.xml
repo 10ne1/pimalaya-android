@@ -1097,6 +1097,10 @@
          open drawer and closing it reveals that drawer again. -->
     <include layout="@layout/panel_account" />
 
+    <!-- A calendar's page: the same treatment, raised from its account's
+         settings and closing back onto them. -->
+    <include layout="@layout/panel_calendar_page" />
+
     <!-- What an account syncs, per domain: the same overlay treatment,
          raised from the account's settings and closing back onto them,
          so it sits above them. -->

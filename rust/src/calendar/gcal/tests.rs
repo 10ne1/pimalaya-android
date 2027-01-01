@@ -21,7 +21,7 @@ use crate::{
 };
 
 fn listed(entry: Value) -> Option<Calendar> {
-    gcal_calendar(from_value(entry).unwrap())
+    gcal_calendar(from_value(entry).unwrap(), Some("jane@example.com"))
 }
 
 /// The primary calendar is the default; a subscribed one is not, and

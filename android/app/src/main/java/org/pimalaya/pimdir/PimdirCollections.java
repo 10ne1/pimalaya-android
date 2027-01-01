@@ -435,6 +435,32 @@ public final class PimdirCollections {
         }
     }
 
+    /** Changes not synced yet in one collection of an account. */
+    public int owingIn(String accountEmail, String kind, String collection) {
+        return owing(accountEmail, kind, "") - owing(accountEmail, kind, collection);
+    }
+
+    /**
+     * Drops one collection its server let go, with what it holds, the changes
+     * never sent among them: the user was told ({@code CalendarChanges}).
+     *
+     * <p>One a queued action is anchored on stays, as in {@link #replace},
+     * until the next roster takes it.
+     */
+    public void drop(String collection) {
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            if (!anchorsQueued(db, collection)) {
+                PimdirDb.exec(
+                        db, "DELETE_COLLECTION", PimdirSql.values("collection", collection));
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+    }
+
     /**
      * Whether a queued action, pending or parked, is anchored on a collection
      * ({@code collection_holds_actions}, which {@code delete_collection} asks

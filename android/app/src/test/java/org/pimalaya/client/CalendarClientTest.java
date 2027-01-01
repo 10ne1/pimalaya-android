@@ -575,13 +575,22 @@ public class CalendarClientTest {
         String raw =
                 "{\"id\":\"work\",\"name\":\"Work\",\"url\":\"https://dav.example.org/cal/work/\","
                         + "\"description\":\"Team\",\"color\":\"#ff0000\",\"role\":\"default\","
-                        + "\"writable\":false,\"vtodo\":false}";
+                        + "\"writable\":false,\"vtodo\":false,\"rights\":"
+                        + "{\"access\":\"writer\",\"primary\":false,\"owned\":false,"
+                        + "\"owner\":\"bruno@example.com\",\"rename\":true,\"recolor\":true,"
+                        + "\"delete\":false,\"unlist\":true,\"share\":false}}";
         assertMirrors(Calendar.class, raw);
+        assertMirrors(CalendarRights.class, field(raw, "rights"));
+        CalendarRights rights =
+                new CalendarRights(
+                        "writer", false, false, "bruno@example.com", true, true, false, true,
+                        false);
         assertEquals(
                 new Calendar(
                         "work", "Work", "https://dav.example.org/cal/work/", "Team", "#ff0000",
-                        Calendar.DEFAULT, false, false),
+                        Calendar.DEFAULT, false, false, rights),
                 Calendar.from(new JSONObject(raw)));
+        assertEquals(rights, CalendarRights.from(rights.toJson()));
 
         // NOTE: what the source does not say is no description or colour,
         // no role, writable, and no component set (vtodo null).
@@ -593,6 +602,52 @@ public class CalendarClientTest {
                                 "{\"id\":\"bare\",\"name\":\"bare\","
                                         + "\"url\":\"https://dav.example.org/cal/bare/\","
                                         + "\"description\":null,\"color\":null}")));
+    }
+
+    @Test
+    public void everyChangeOfACalendarIsReadByTheBridge() {
+        // NOTE: a backend managing none answers a 501 once the change is
+        // read, and before any request goes out.
+        CalendarClient client = new CalendarClient();
+        Account account = new Account("https://dav.example.org/", "jane", "secret");
+        String url = "https://dav.example.org/cal/work/";
+        try (Transport transport = new Transport()) {
+            for (Runnable change :
+                    List.<Runnable>of(
+                            () -> client.createCalendar(transport, account, "Work"),
+                            () -> client.renameCalendar(transport, account, url, "Work"),
+                            () -> client.recolorCalendar(transport, account, url, "#5E75D1"),
+                            () -> client.deleteCalendar(transport, account, url),
+                            () -> client.unlistCalendar(transport, account, url),
+                            () -> client.listPeople(transport, account, url),
+                            () ->
+                                    client.shareCalendar(
+                                            transport, account, url, "ana@example.net",
+                                            CalendarRole.READ),
+                            () ->
+                                    client.changeRole(
+                                            transport, account, url, "user:ana@example.net",
+                                            CalendarRole.WRITE),
+                            () ->
+                                    client.unshareCalendar(
+                                            transport, account, url, "user:ana@example.net"))) {
+                PimalayaException refused = assertThrows(PimalayaException.class, change::run);
+                assertEquals(refused.getMessage(), Integer.valueOf(501), refused.status);
+            }
+        }
+    }
+
+    @Test
+    public void aPersonReadsAsTheBridgeListsThem() throws Exception {
+        String raw =
+                "{\"id\":\"user:ana@example.net\",\"address\":\"ana@example.net\","
+                        + "\"role\":\"reader\",\"fixed\":false}";
+        assertMirrors(CalendarPerson.class, raw);
+        assertEquals(
+                new CalendarPerson("user:ana@example.net", "ana@example.net", "reader", false),
+                CalendarPerson.from(new JSONObject(raw)));
+        assertEquals(CalendarRole.READ, CalendarRole.of("reader"));
+        assertNull(CalendarRole.of("writerWithoutPrivateAccess"));
     }
 
     @Test

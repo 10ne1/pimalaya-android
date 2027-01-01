@@ -43,7 +43,13 @@ public class FakeCalendarProvider extends ContentProvider {
                 Events.ORIGINAL_SYNC_ID, Events.ORIGINAL_INSTANCE_TIME, Events.DIRTY,
                 Events.DELETED, Events.SYNC_DATA1, Events.SYNC_DATA2, Events.SYNC_DATA3,
                 Events.SYNC_DATA4, Events.UID_2445);
-        columns("calendars", CalendarContract.Calendars.CAL_SYNC3);
+        columns("calendars", CalendarContract.Calendars.ACCOUNT_NAME,
+                CalendarContract.Calendars.ACCOUNT_TYPE, CalendarContract.Calendars._SYNC_ID,
+                CalendarContract.Calendars.CAL_SYNC1,
+                CalendarContract.Calendars.CAL_SYNC2, CalendarContract.Calendars.CAL_SYNC3);
+        columns("colors", CalendarContract.Colors.ACCOUNT_NAME,
+                CalendarContract.Colors.ACCOUNT_TYPE, CalendarContract.Colors.COLOR_TYPE,
+                CalendarContract.Colors.COLOR_KEY);
         for (String table : new String[] {"reminders", "attendees", "extendedproperties"}) {
             columns(table, "event_id");
         }

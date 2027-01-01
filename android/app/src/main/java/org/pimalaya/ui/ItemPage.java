@@ -1,8 +1,9 @@
 package org.pimalaya.ui;
 
+import java.util.List;
 import org.pimalaya.R;
 
-/** The page of one contact, entry or task, as its bars read it. */
+/** The page of one contact, entry, task or calendar, as its bars read it. */
 public interface ItemPage {
     /** Whether the item can be deleted, which one being created cannot. */
     boolean deletable();
@@ -25,6 +26,14 @@ public interface ItemPage {
     /** What the page asks before losing it. */
     default int loss() {
         return R.string.item_discard_confirm;
+    }
+
+    /**
+     * The page's own bottom actions, standing as {@code state}, in the place
+     * of Delete and Field; null for those two.
+     */
+    default List<SelectionBar.Action> actions(SelectionBar.State state) {
+        return null;
     }
 
     /** Asks, then deletes the item. */

@@ -48,19 +48,29 @@ public final class Avatar {
      */
     public static void paint(TextView view, String seed, String declared) {
         Context context = view.getContext();
-        int slot = declaredSlot(declared);
-        if (slot < 0) {
-            slot = slotOf(seed);
-        }
+        int slot = slot(seed, declared);
         view.setBackground(disc(context, tone(context, R.array.avatar_fills, slot)));
         view.setTextColor(tone(context, R.array.avatar_inks, slot));
         view.setTypeface(Faces.MEDIUM);
     }
 
+    /** The fill of a slot's disc, in the theme's tones. */
+    static int fill(Context context, int slot) {
+        return tone(context, R.array.avatar_fills, slot);
+    }
+
     /** The ink of the disc {@link #paint(TextView, String, String)} draws. */
     public static int ink(Context context, String seed, String declared) {
+        return tone(context, R.array.avatar_inks, slot(seed, declared));
+    }
+
+    /**
+     * The slot of the eight hues a disc is drawn in: {@code declared}'s where
+     * it is a color with a hue, else {@code seed}'s.
+     */
+    static int slot(String seed, String declared) {
         int slot = declaredSlot(declared);
-        return tone(context, R.array.avatar_inks, slot < 0 ? slotOf(seed) : slot);
+        return slot < 0 ? slotOf(seed) : slot;
     }
 
     /** One slot's colour from an array of the eight, in the theme's tones. */

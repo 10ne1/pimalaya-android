@@ -3,7 +3,7 @@ package org.pimalaya.client;
 import org.json.JSONObject;
 
 /**
- * A calendar listed from the server (rs/calendar.rs {@code Calendar} 77).
+ * A calendar listed from the server (rs/calendar.rs {@code Calendar}).
  *
  * @param id the last non-empty path segment of the collection URL
  * @param name the display name, falling back to the id
@@ -17,6 +17,8 @@ import org.json.JSONObject;
  *     {@code supported-calendar-component-set} names components but not
  *     {@code VTODO}, true when it names {@code VTODO}, null when it states
  *     none or the backend has no such set
+ * @param rights what the user may do with the calendar itself, null for a
+ *     task list and where the app manages none
  */
 public record Calendar(
         String id,
@@ -26,9 +28,23 @@ public record Calendar(
         String color,
         String role,
         boolean writable,
-        Boolean vtodo) {
+        Boolean vtodo,
+        CalendarRights rights) {
     /** The role a source gives the calendar it writes to when none is named. */
     public static final String DEFAULT = "default";
+
+    /** A calendar the app does not manage. */
+    public Calendar(
+            String id,
+            String name,
+            String url,
+            String description,
+            String color,
+            String role,
+            boolean writable,
+            Boolean vtodo) {
+        this(id, name, url, description, color, role, writable, vtodo, null);
+    }
 
     /** A calendar stating no component set. */
     public Calendar(
@@ -51,6 +67,9 @@ public record Calendar(
                 Json.optString(calendar, "color"),
                 calendar.optString("role"),
                 calendar.optBoolean("writable", true),
-                calendar.has("vtodo") ? calendar.optBoolean("vtodo") : null);
+                calendar.has("vtodo") ? calendar.optBoolean("vtodo") : null,
+                calendar.has("rights")
+                        ? CalendarRights.from(Json.object(calendar, "rights"))
+                        : null);
     }
 }

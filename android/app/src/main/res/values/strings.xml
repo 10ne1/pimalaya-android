@@ -1227,4 +1227,80 @@
     </plurals>
     <string name="again_move">Move</string>
     <string name="grant_wrong_account">You signed in as %1$s. This account is %2$s: sign in with it.</string>
+
+    <!-- A calendar managed in the app: its row in the account's settings
+         (AccountCalendars) and its page (CalendarPage). -->
+    <string name="calendar_new">New calendar</string>
+    <plurals name="calendar_shared_people">
+        <item quantity="one">Shared · %1$d person</item>
+        <item quantity="other">Shared · %1$d people</item>
+    </plurals>
+    <string name="calendar_shared_by">Shared by %1$s</string>
+    <string name="calendar_shared_with_you">Shared with you</string>
+    <string name="calendar_read_only">Read only</string>
+    <string name="calendar_color">Color</string>
+    <string name="hue_coral">Coral</string>
+    <string name="hue_amber">Amber</string>
+    <string name="hue_olive">Olive</string>
+    <string name="hue_green">Green</string>
+    <string name="hue_teal">Teal</string>
+    <string name="hue_blue">Blue</string>
+    <string name="hue_violet">Violet</string>
+    <string name="hue_pink">Pink</string>
+    <string name="calendar_people">Shared with</string>
+    <string name="calendar_people_reading">Reading who it is shared with</string>
+    <string name="calendar_people_unread">People not read</string>
+    <string name="calendar_people_retry">Tap to try again</string>
+    <string name="calendar_role_free_busy">Sees free/busy only</string>
+    <string name="calendar_role_read">Sees events</string>
+    <string name="calendar_role_write">Edits events</string>
+    <string name="calendar_role_manage">Edits and shares</string>
+    <string name="calendar_role_other">An access the app leaves as it is</string>
+    <string name="calendar_person">Person</string>
+    <string name="calendar_person_spoken">Share with a person</string>
+    <string name="calendar_share_title">Share with</string>
+    <string name="calendar_share_free_busy">See free/busy only</string>
+    <string name="calendar_share_read">See events</string>
+    <string name="calendar_share_write">Edit events</string>
+    <string name="calendar_share_manage">Edit and share</string>
+    <string name="calendar_share_note">Google emails them once you save.</string>
+    <string name="calendar_unshare">Remove</string>
+    <string name="calendar_yours_alone">This name and color are yours alone.</string>
+    <string name="calendar_shared_note">Shared by %1$s. This name and color are yours alone.</string>
+    <string name="calendar_delete_confirm">Delete %1$s?</string>
+    <plurals name="calendar_delete_events">
+        <item quantity="one">Its %1$d event is deleted for good</item>
+        <item quantity="other">Its %1$d events are deleted for good</item>
+    </plurals>
+    <plurals name="calendar_delete_events_least">
+        <item quantity="one">At least %1$d event is deleted for good</item>
+        <item quantity="other">At least %1$d events are deleted for good</item>
+    </plurals>
+    <string name="calendar_delete_events_unknown">Its events are deleted for good</string>
+    <string name="calendar_delete_empty">It is deleted for good</string>
+    <plurals name="calendar_delete_people">
+        <item quantity="one">%2$s, for you and for the person it is shared with.</item>
+        <item quantity="other">%2$s, for you and for the %1$d people it is shared with.</item>
+    </plurals>
+    <string name="calendar_delete_people_unknown">%1$s, for you and for everyone it is shared with.</string>
+    <string name="calendar_delete_alone">%1$s.</string>
+    <plurals name="calendar_delete_unsent">
+        <item quantity="one">%1$d change not sent yet goes too.</item>
+        <item quantity="other">%1$d changes not sent yet go too.</item>
+    </plurals>
+    <string name="calendar_delete_failed">The calendar was not deleted</string>
+    <string name="calendar_unlist">Remove from list</string>
+    <string name="calendar_unlist_confirm">Remove %1$s from the list?</string>
+    <string name="calendar_unlist_message">It leaves this phone and your account\'s list. The calendar, its events and everyone else\'s access stay as they are.</string>
+    <string name="calendar_unlist_failed">The calendar was not removed from the list</string>
+    <string name="calendar_unlist_owing">Some changes to this calendar are not sent yet. Sync first, then remove it from the list.</string>
+    <string name="calendar_offline">This needs a connection. Nothing was sent.</string>
+    <string name="calendar_save_failed">The calendar was not saved</string>
+    <string name="calendar_save_partly">Saved: %1$s.\n\nThe rest was not: %2$s</string>
+    <string name="calendar_part_created">the calendar</string>
+    <string name="calendar_part_name">its name</string>
+    <string name="calendar_part_color">its color</string>
+    <string name="calendar_part_people">people</string>
+    <string name="calendar_unsure">No answer came, so it may have gone through. The next try looks first.</string>
+    <string name="calendar_gone">This calendar is no longer on the server</string>
 </resources>

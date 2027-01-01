@@ -298,6 +298,7 @@ fn task_list(list: GtasksTaskList) -> Option<Calendar> {
         role: default_role(false),
         writable: true,
         vtodo: Some(true),
+        rights: None,
     })
 }
 

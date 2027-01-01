@@ -13,9 +13,10 @@ import org.pimalaya.R;
  * The actions of an item's page: Save at the end of its top bar, Delete and
  * Field in its bottom one.
  *
- * <p>One for the contact, entry and task pages, so what greys an action, what
- * holds a save back and what is asked before leaving are said once. The page
- * draws them again whenever it draws itself.
+ * <p>One for the contact, entry, task and calendar pages, so what greys an
+ * action, what holds a save back and what is asked before leaving are said
+ * once. A page may name its bottom actions itself ({@link ItemPage#actions}).
+ * It draws them again whenever it draws itself.
  */
 public final class ItemBar {
     private final Host host;
@@ -39,8 +40,16 @@ public final class ItemBar {
     public void draw() {
         drawSave();
 
-        List<SelectionBar.Action> actions = new ArrayList<>();
         SelectionBar.State state = busy ? SelectionBar.State.OFF : SelectionBar.State.ON;
+        List<SelectionBar.Action> own = page.actions(state);
+        List<SelectionBar.Action> actions = own == null ? shared(state) : own;
+        SelectionBar.fill(host, bar, actions);
+        bar.setVisibility(actions.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    /** Delete then Field, as far as the page takes them. */
+    private List<SelectionBar.Action> shared(SelectionBar.State state) {
+        List<SelectionBar.Action> actions = new ArrayList<>();
         if (page.deletable()) {
             actions.add(
                     new SelectionBar.Action(
@@ -55,8 +64,7 @@ public final class ItemBar {
                             state,
                             page::addField));
         }
-        SelectionBar.fill(host, bar, actions);
-        bar.setVisibility(actions.isEmpty() ? View.GONE : View.VISIBLE);
+        return actions;
     }
 
     /**
