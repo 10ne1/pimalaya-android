@@ -1873,6 +1873,36 @@ public class UnsentMessageTest {
         assertEquals("<\"bob lee\"@example.net>", to.value());
     }
 
+    /** An address with a space or an escaped quote in it can be corrected too. */
+    @Test
+    public void anOddAddressTakenBackStaysInTheInput() {
+        MainActivity host = start().get();
+        host.compose.open();
+        ChipField to = host.findViewById(R.id.compose_to);
+        EditText input = (EditText) to.getChildAt(0);
+        android.view.KeyEvent delete =
+                new android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL);
+
+        to.set("Bob <a b@example.org>");
+        input.dispatchKeyEvent(delete);
+        assertEquals("a b@example.org", input.getText().toString());
+        assertEquals("not two recipients", "Bob <a b@example.org>", to.value());
+        input.setText("a b@example.or");
+        assertEquals("still being corrected", 1, to.getChildCount());
+        input.setText("ab@example.org");
+        input.append(" ");
+        assertEquals("ab@example.org", to.value());
+        assertEquals("ended by a space again", 2, to.getChildCount());
+
+        to.set("Bob <\"a \\\" b\"@example.org>");
+        input.dispatchKeyEvent(delete);
+        assertEquals("\"a \\\" b\"@example.org", input.getText().toString());
+        input.append(",");
+        assertEquals("Bob <\"a \\\" b\"@example.org>", to.value());
+        assertEquals(2, to.getChildCount());
+    }
+
     /** A name taken back and let go is not given to a recipient typed later. */
     @Test
     public void aNameLetGoIsForgotten() {
