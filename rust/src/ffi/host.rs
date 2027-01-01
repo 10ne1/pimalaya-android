@@ -109,6 +109,9 @@ impl<'a, 'local> JniHost<'a, 'local> {
     }
 }
 
+/// The most octets one write hands Java at once.
+const WRITE_CHUNK: usize = 1024 * 1024;
+
 impl Host for JniHost<'_, '_> {
     /// Reads into the call's one Java array, at most [`READ_CHUNK`] octets
     /// and `into`'s length, then copies them once into `into`.
@@ -151,22 +154,26 @@ impl Host for JniHost<'_, '_> {
         Ok(n)
     }
 
+    /// Writes in arrays of at most [`WRITE_CHUNK`] octets, each released
+    /// before the next: a message with its files is no single Java array.
     fn write(&mut self, url: &str, bytes: &[u8]) -> Result<(), BridgeError> {
         let transport = self.transport()?;
         let url = self.env.new_string(url).map_err(|err| err.to_string())?;
-        let array = self
-            .env
-            .byte_array_from_slice(bytes)
-            .map_err(|err| err.to_string())?;
-
-        self.env
-            .call_method(
-                transport,
-                jni_str!("write"),
-                jni_sig!("(Ljava/lang/String;[B)V"),
-                &[JValue::Object(&url), JValue::Object(&array)],
-            )
-            .map_err(|err| clear_and_fail(self.env, "transport write", err))?;
+        for chunk in bytes.chunks(WRITE_CHUNK) {
+            let array = self
+                .env
+                .byte_array_from_slice(chunk)
+                .map_err(|err| err.to_string())?;
+            self.env
+                .call_method(
+                    transport,
+                    jni_str!("write"),
+                    jni_sig!("(Ljava/lang/String;[B)V"),
+                    &[JValue::Object(&url), JValue::Object(&array)],
+                )
+                .map_err(|err| clear_and_fail(self.env, "transport write", err))?;
+            self.env.delete_local_ref(array);
+        }
 
         Ok(())
     }
