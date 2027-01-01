@@ -67,6 +67,12 @@ public final class FilterPanel {
 
     private final Map<String, ImageView> chevrons = new HashMap<>();
 
+    /**
+     * The accounts opened or closed by hand, by section then address, until
+     * the panel folds; the others follow {@link #opensFirst}.
+     */
+    private final Map<String, Boolean> accounts = new HashMap<>();
+
     /** The panel of {@code header}'s list, {@code redraw} its render. */
     public FilterPanel(Host host, ListHeader header, Runnable redraw) {
         this.host = host;
@@ -129,11 +135,7 @@ public final class FilterPanel {
         row.addView(shown, new LinearLayout.LayoutParams(0, wrap(), 1f));
         int icon = dimen(R.dimen.item_icon);
         row.addView(chevron, new LinearLayout.LayoutParams(icon, icon));
-        // NOTE: the chevrons stand on the filter button's centre line, the
-        // field above ending in it.
-        View field = (View) button.getParent();
-        int end = field.getPaddingEnd() + button.getLayoutParams().width / 2 - icon / 2;
-        row.setPaddingRelative(row.getPaddingStart(), 0, end, 0);
+        row.setPaddingRelative(row.getPaddingStart(), 0, chevronEnd(), 0);
         row.setOnClickListener(view -> toggle(key));
         panel.addView(row);
 
@@ -287,7 +289,8 @@ public final class FilterPanel {
      * A section of collections under their accounts ({@code byAccount}: an
      * account, then each collection's id and name), {@code on} holding the
      * ones ticked, none meaning any; an account's box ticks or clears them
-     * all. Its value names the ones ticked, each standing as a pill.
+     * all, the rest of its row opening and closing them. Its value names the
+     * ones ticked, each standing as a pill.
      */
     public void collections(
             String key,
@@ -326,25 +329,32 @@ public final class FilterPanel {
                                 ticked == 0
                                         ? Box.OFF
                                         : ticked == ids.size() ? Box.ON : Box.PARTIAL;
-                        check(
-                                list,
-                                account.getKey(),
-                                box,
-                                true,
-                                0,
-                                () -> {
-                                    if (box == Box.ON) {
-                                        on.removeAll(ids);
-                                    } else {
-                                        on.addAll(ids);
-                                    }
-                                    changed.run();
-                                });
+                        LinearLayout under =
+                                account(
+                                        list,
+                                        key,
+                                        account.getKey(),
+                                        box,
+                                        ticked == 0
+                                                ? null
+                                                : host.getString(
+                                                        R.string.filter_count_of,
+                                                        ticked,
+                                                        ids.size()),
+                                        opensFirst(byAccount.size()),
+                                        () -> {
+                                            if (box == Box.ON) {
+                                                on.removeAll(ids);
+                                            } else {
+                                                on.addAll(ids);
+                                            }
+                                            changed.run();
+                                        });
                         for (Map.Entry<String, String> collection :
                                 account.getValue().entrySet()) {
                             String id = collection.getKey();
                             check(
-                                    list,
+                                    under,
                                     collection.getValue(),
                                     on.contains(id) ? Box.ON : Box.OFF,
                                     false,
@@ -369,6 +379,94 @@ public final class FilterPanel {
                         });
             }
         }
+    }
+
+    /** Whether accounts start open: one alone does, several start closed. */
+    private static boolean opensFirst(int accounts) {
+        return accounts == 1;
+    }
+
+    /**
+     * An account's row: its box ticks its collections, the rest of it opens
+     * and closes them; {@code count} stands under the name, or null.
+     *
+     * @return where its collections go
+     */
+    private LinearLayout account(
+            LinearLayout into,
+            String section,
+            String name,
+            Box box,
+            String count,
+            boolean first,
+            Runnable toggle) {
+        String key = section + ":" + name;
+        boolean opened = accounts.getOrDefault(key, first);
+        int icon = dimen(R.dimen.item_icon);
+        int padding = dimen(R.dimen.item_padding);
+
+        ImageView check = glyph(glyphOf(box), box != Box.OFF);
+        check.setScaleType(ImageView.ScaleType.CENTER);
+        check.setContentDescription(host.getString(R.string.filter_tick_all, name));
+        check.setBackgroundResource(
+                host.ui.resolveAttr(android.R.attr.selectableItemBackgroundBorderless));
+        check.setOnClickListener(view -> toggle.run());
+
+        LinearLayout text = new LinearLayout(host);
+        text.setOrientation(LinearLayout.VERTICAL);
+        TextView label = text(name, 16, android.R.attr.textColorPrimary);
+        label.setTypeface(Faces.MEDIUM);
+        text.addView(label);
+        if (count != null) {
+            text.addView(text(count, 13, android.R.attr.textColorSecondary));
+        }
+
+        ImageView chevron = new ImageView(host);
+        chevron.setImageTintList(
+                ColorStateList.valueOf(host.resolveColor(android.R.attr.textColorSecondary)));
+        point(chevron, opened);
+
+        LinearLayout row = row(0);
+        // NOTE: the box takes the row's padding, so a finger has room on it.
+        row.setPaddingRelative(0, 0, chevronEnd(), 0);
+        row.addView(
+                check,
+                new LinearLayout.LayoutParams(padding * 2 + icon, dimen(R.dimen.item_height)));
+        row.addView(text, new LinearLayout.LayoutParams(0, wrap(), 1f));
+        row.addView(chevron, new LinearLayout.LayoutParams(icon, icon));
+        into.addView(row);
+
+        LinearLayout under = new LinearLayout(host);
+        under.setOrientation(LinearLayout.VERTICAL);
+        under.setVisibility(opened ? View.VISIBLE : View.GONE);
+        into.addView(under);
+        row.setOnClickListener(
+                view -> {
+                    if (folding != null) {
+                        return;
+                    }
+                    boolean opening = under.getVisibility() != View.VISIBLE;
+                    accounts.put(key, opening);
+                    point(chevron, opening);
+                    if (opening) {
+                        under.setVisibility(View.VISIBLE);
+                        slide(under, 0, heightOf(under), null);
+                    } else {
+                        slide(
+                                under,
+                                under.getHeight(),
+                                0,
+                                () -> under.setVisibility(View.GONE));
+                    }
+                });
+        return under;
+    }
+
+    /** Points an account's chevron, which says what a tap on it does. */
+    private void point(ImageView chevron, boolean opened) {
+        chevron.setImageResource(opened ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
+        chevron.setContentDescription(
+                host.getString(opened ? R.string.filter_fold : R.string.filter_unfold));
     }
 
     /** A radio row of an open section, {@code count} trailing it or null. */
@@ -407,14 +505,7 @@ public final class FilterPanel {
             int indent,
             Runnable toggle) {
         LinearLayout row =
-                choice(
-                        box == Box.ON
-                                ? R.drawable.ic_check_box
-                                : box == Box.PARTIAL
-                                        ? R.drawable.ic_check_box_partial
-                                        : R.drawable.ic_check_box_blank,
-                        box != Box.OFF,
-                        indent);
+                choice(glyphOf(box), box != Box.OFF, indent);
         TextView name = text(label, 16, android.R.attr.textColorPrimary);
         if (heads) {
             name.setTypeface(Faces.MEDIUM);
@@ -494,6 +585,7 @@ public final class FilterPanel {
                             folding = null;
                             unfolded = false;
                             open = null;
+                            accounts.clear();
                             header.filtersShown(false);
                             redraw.run();
                         });
@@ -542,15 +634,41 @@ public final class FilterPanel {
 
     /** A row of an open section: its glyph, accented while on. */
     private LinearLayout choice(int glyph, boolean on, int indent) {
-        ImageView box = new ImageView(host);
-        box.setImageResource(glyph);
-        box.setImageTintList(
-                ColorStateList.valueOf(
-                        host.getColor(on ? R.color.accent_mark : R.color.divider)));
         LinearLayout row = row(indent);
         int icon = dimen(R.dimen.item_icon);
-        row.addView(box, new LinearLayout.LayoutParams(icon, icon));
+        row.addView(glyph(glyph, on), new LinearLayout.LayoutParams(icon, icon));
         return row;
+    }
+
+    private ImageView glyph(int glyph, boolean on) {
+        ImageView view = new ImageView(host);
+        view.setImageResource(glyph);
+        view.setImageTintList(
+                ColorStateList.valueOf(
+                        host.getColor(on ? R.color.accent_mark : R.color.divider)));
+        return view;
+    }
+
+    private static int glyphOf(Box box) {
+        switch (box) {
+            case ON:
+                return R.drawable.ic_check_box;
+            case PARTIAL:
+                return R.drawable.ic_check_box_partial;
+            default:
+                return R.drawable.ic_check_box_blank;
+        }
+    }
+
+    /**
+     * The end padding putting a row's chevron on the filter button's centre
+     * line, the field above ending in it.
+     */
+    private int chevronEnd() {
+        View field = (View) button.getParent();
+        return field.getPaddingEnd()
+                + button.getLayoutParams().width / 2
+                - dimen(R.dimen.item_icon) / 2;
     }
 
     private LinearLayout row(int indent) {

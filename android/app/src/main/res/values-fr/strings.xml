@@ -271,6 +271,9 @@
     <string name="filter_due_on_pill">Échéance le %1$s</string>
     <string name="filter_due_after_pill">Échéance après le %1$s</string>
     <string name="filter_count_of">%1$d sur %2$d</string>
+    <string name="filter_tick_all">Tout %1$s</string>
+    <string name="filter_unfold">Afficher ses collections</string>
+    <string name="filter_fold">Masquer ses collections</string>
     <string name="filter_remove">Retirer %1$s</string>
     <plurals name="filter_categories_count">
         <item quantity="one">%1$d catégorie</item>
