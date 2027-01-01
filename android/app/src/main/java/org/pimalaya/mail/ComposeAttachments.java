@@ -282,7 +282,8 @@ final class ComposeAttachments {
         String type = resolver.getType(adding.source);
         String mime = type == null ? "" : type;
 
-        File picked = File.createTempFile("attaching", null, context.getCacheDir());
+        File scratch = MailEngine.scratch(context);
+        File picked = new File(scratch, "picked");
         File made = new File(adding.dir, UUID.randomUUID().toString());
         File writing = new File(made.getPath() + ".new");
         try {
@@ -304,14 +305,12 @@ final class ComposeAttachments {
                     out.write(buffer, 0, read);
                 }
             }
-            if (!adding.dir.isDirectory() && !adding.dir.mkdirs()) {
-                throw new IOException("Could not create " + adding.dir);
-            }
+            Files.createDirectories(adding.dir.toPath());
             mail.attach(picked, name, mime, writing);
             Files.move(writing.toPath(), made.toPath());
             return new ComposeFiles.Part(made, name, mime, picked.length());
         } finally {
-            picked.delete();
+            MailEngine.discard(scratch);
             writing.delete();
         }
     }
