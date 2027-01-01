@@ -301,24 +301,33 @@ public final class Outbox {
     }
 
     /** One message waiting to be sent: what the drain hands over. */
-    public static final class Outgoing {
+    public final class Outgoing {
         /** The queue row, which is what acknowledging it addresses. */
         public final long id;
 
         /** The {@code Message-ID} it was stamped with, bare. */
         public final String messageId;
 
-        /** The message itself, as handed over. */
-        public final byte[] source;
+        /** Its body's name in the store. */
+        private final String hash;
 
         /** The {@code submit} payload, whose envelope it is sent with. */
         public final String payload;
 
-        Outgoing(long id, String messageId, byte[] source, String payload) {
+        Outgoing(long id, String messageId, String hash, String payload) {
             this.id = id;
             this.messageId = messageId;
-            this.source = source;
+            this.hash = hash;
             this.payload = payload;
+        }
+
+        /**
+         * The message itself, as handed over; null when its body is gone.
+         *
+         * <p>Read when asked, one at a time, as it may hold many megabytes.
+         */
+        public byte[] source() {
+            return queue.body(hash);
         }
     }
 
@@ -383,15 +392,12 @@ public final class Outbox {
             if (read.has("skipped")) {
                 continue;
             }
-            byte[] source = queue.body(action.objectHash());
-            if (source != null) {
-                waiting.add(
-                        new Outgoing(
-                                action.id(),
-                                submission(action).messageId(),
-                                source,
-                                action.payload()));
-            }
+            waiting.add(
+                    new Outgoing(
+                            action.id(),
+                            submission(action).messageId(),
+                            action.objectHash(),
+                            action.payload()));
         }
         return waiting;
     }

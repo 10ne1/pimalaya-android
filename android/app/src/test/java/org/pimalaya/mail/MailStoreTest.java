@@ -310,7 +310,7 @@ public class MailStoreTest {
         assertEquals(1, waiting.size());
         assertEquals(
                 outgoing("queued@example.org", "Waiting"),
-                new String(waiting.get(0).source, StandardCharsets.UTF_8));
+                new String(waiting.get(0).source(), StandardCharsets.UTF_8));
 
         assertEquals("read back with no network to ask", "Bin", store.policy().trashOf(ONE));
 
@@ -372,7 +372,7 @@ public class MailStoreTest {
         assertEquals("maybe@example.org", waiting.get(0).messageId);
         assertEquals(
                 outgoing("maybe@example.org", "Maybe"),
-                new String(waiting.get(0).source, StandardCharsets.UTF_8));
+                new String(waiting.get(0).source(), StandardCharsets.UTF_8));
         MailStore.StoredMessage again = MailFixtures.merged(store, 10).get(0);
         assertFalse(again.uncertain);
         assertFalse(again.failed);
@@ -442,7 +442,7 @@ public class MailStoreTest {
 
         List<Outbox.Outgoing> waiting = store.outbox().outgoing(ONE);
         assertEquals(1, waiting.size());
-        assertEquals(source, new String(waiting.get(0).source, StandardCharsets.UTF_8));
+        assertEquals(source, new String(waiting.get(0).source(), StandardCharsets.UTF_8));
 
         assertEquals("the item is gone", 0, scalar("SELECT count(*) FROM items"));
         assertEquals("and it is on the queue", 1, MailFixtures.merged(store, 10).size());
