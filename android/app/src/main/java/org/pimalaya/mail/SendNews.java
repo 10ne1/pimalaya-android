@@ -67,11 +67,16 @@ public final class SendNews {
         String id = PimdirSummary.bare(messageId);
         int reason = held.applyAsInt(account);
         if (reason != 0 || !MailNetwork.online(context)) {
-            return () -> show(context.getString(reason != 0 ? reason : R.string.compose_queued));
+            return () -> {
+                if (onScreen.getAsBoolean()) {
+                    show(context.getString(reason != 0 ? reason : R.string.compose_queued));
+                }
+            };
         }
         awaited.add(id);
         return () -> {
-            if (awaited.contains(id)) {
+            if (awaited.contains(id) && onScreen.getAsBoolean()) {
+                settle();
                 sending = show(context.getString(R.string.compose_sending));
             }
         };
@@ -135,14 +140,19 @@ public final class SendNews {
         }
         main.post(
                 () -> {
-                    if (sending != null) {
-                        sending.cancel();
-                        sending = null;
-                    }
+                    settle();
                     if (onScreen.getAsBoolean()) {
                         news.forEach(this::show);
                     }
                 });
+    }
+
+    /** Takes back that a message is on its way. */
+    private void settle() {
+        if (sending != null) {
+            sending.cancel();
+            sending = null;
+        }
     }
 
     private Toast show(String words) {

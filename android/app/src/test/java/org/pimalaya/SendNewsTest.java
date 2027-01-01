@@ -38,7 +38,9 @@ import org.pimalaya.client.OfflineClient;
 import org.pimalaya.client.PimalayaException;
 import org.pimalaya.client.SubmissionRefused;
 import org.pimalaya.client.SubmissionUncertain;
+import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
+import org.pimalaya.mail.SendNews;
 import org.pimalaya.sync.FirstSync;
 import org.pimalaya.sync.SyncPasses;
 import org.robolectric.Robolectric;
@@ -395,8 +397,87 @@ public class SendNewsTest {
                 said());
     }
 
+    @Test
+    public void aMessageQueuedDuringAnUploadIsNotSaidToWait() throws Exception {
+        send("ann");
+        said();
+        java.lang.reflect.Method sending =
+                SendNews.class.getDeclaredMethod("sending", String.class, String.class);
+        sending.setAccessible(true);
+        Runnable say = (Runnable) sending.invoke(SendNews.of(context), JANE, "<m2@example.org>");
+        Server server =
+                new Server() {
+                    @Override
+                    public String submit(MailSession session, byte[] source, String payload) {
+                        MailFixtures.queue(
+                                mail,
+                                JANE,
+                                "m2@example.org",
+                                "Later",
+                                "Mon, 5 Jan 2026 09:00:00 +0000");
+                        return super.submit(session, source, payload);
+                    }
+                };
+        upload(server);
+        assertEquals(List.of(SENT), said());
+        say.run();
+    }
+
+    @Test
+    public void nothingIsSaidOnItsWayOffScreen() throws Exception {
+        MainActivity host = host();
+        host.compose.open();
+        ((org.pimalaya.ui.ChipField) host.findViewById(R.id.compose_to)).set("ann@example.com");
+        java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1);
+        host.io.execute(
+                () -> {
+                    try {
+                        hold.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                    }
+                });
+        host.compose.send();
+        screen.pause().stop();
+        hold.countDown();
+        settled();
+        assertEquals(List.of(), said());
+    }
+
+    @Test
+    public void theNewsTakesThePlaceOfEveryMessageOnItsWay() {
+        send("ann");
+        Toast first = ShadowToast.getLatestToast();
+        send("bob");
+        Toast second = ShadowToast.getLatestToast();
+        said();
+        upload(new Server());
+        assertTrue("second Sending toast cancelled", shadowOf(second).isCancelled());
+        assertTrue("first Sending toast cancelled", shadowOf(first).isCancelled());
+    }
+
+    /** At once each, a server slow to answer holding no other account's news. */
+    @Test
+    public void eachAccountsNewsIsItsOwn() {
+        String bob = "bob@example.org";
+        connect(bob);
+        host();
+        MailFixtures.queue(mail, JANE, "m1@example.org", "One", "Mon, 5 Jan 2026 09:00:00 +0000");
+        MailFixtures.queue(mail, bob, "m2@example.org", "Two", "Mon, 5 Jan 2026 09:00:00 +0000");
+        upload(new Server());
+        assertEquals(List.of(SENT, SENT), said());
+    }
+
+    @Test
+    public void aMessageTheAppStoppedWhileSendingIsSaidToHaveMaybeGone() {
+        send("ann");
+        said();
+        mail.outbox().handing(mail.outbox().outgoing(JANE).get(0).id);
+        upload(new Server());
+        assertEquals(List.of(UNCERTAIN), said());
+    }
+
     /** Takes what it is handed, but for what the recipient's name asks. */
-    private static final class Server extends MailClient {
+    private static class Server extends MailClient {
         boolean reached = true;
 
         @Override
