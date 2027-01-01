@@ -16,7 +16,6 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
 import org.pimalaya.R;
 
 /**
@@ -53,6 +52,12 @@ public final class ChipField extends ViewGroup {
      */
     private Recipient taken;
 
+    /**
+     * How many separators the input holds that end nothing, an address taken
+     * back having come with them; fewer as they are removed.
+     */
+    private int spared;
+
     /** How a chip's remove action is described, its entry the argument. */
     private int removeLabel = R.string.compose_remove_recipient;
 
@@ -85,8 +90,11 @@ public final class ChipField extends ViewGroup {
 
                     @Override
                     public void afterTextChanged(Editable text) {
-                        if (ended(text.toString())) {
+                        int separating = separating(text.toString());
+                        if (separating > spared) {
                             commit(text.toString());
+                        } else {
+                            spared = separating;
                         }
                         changed();
                     }
@@ -109,6 +117,7 @@ public final class ChipField extends ViewGroup {
                     if (!tags) {
                         taken = Recipient.parse(last).get(0);
                         last = taken.address();
+                        spared = separating(last);
                     }
                     input.setText(last);
                     input.setSelection(input.length());
@@ -179,6 +188,9 @@ public final class ChipField extends ViewGroup {
             }
             return all;
         }
+        if (taken != null && text.trim().equals(taken.address())) {
+            return List.of(taken.toString());
+        }
         for (Recipient recipient : Recipient.parse(text)) {
             boolean same =
                     taken != null
@@ -189,10 +201,10 @@ public final class ChipField extends ViewGroup {
         return all;
     }
 
-    /** Whether a text holds what ends an entry, outside an address's quotes. */
-    private boolean ended(String text) {
-        String open = tags ? text : text.replaceAll("\"[^\"]*\"", "");
-        return Pattern.compile(separators).matcher(open).find();
+    /** How many separators a text holds, outside an address's quotes. */
+    private int separating(String text) {
+        String open = tags ? text : text.replaceAll("\"(?:[^\"\\\\]++|\\\\.)*+\"", "");
+        return open.length() - open.replaceAll(separators, "").length();
     }
 
     /** Turns every entry of the text into a chip, leaving the input empty. */
