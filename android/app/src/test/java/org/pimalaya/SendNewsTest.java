@@ -401,8 +401,7 @@ public class SendNewsTest {
         assertEquals(
                 List.of(
                         "Envoyés : 1 ; refusés par le serveur : 1, dans la boîte d'envoi",
-                        "Connexion perdue. Peut-être envoyé, donc pas réessayé :"
-                                + " voir la boîte d'envoi"),
+                        "Connexion perdue. Peut-être envoyé, donc pas réessayé (boîte d'envoi)"),
                 said());
     }
 
