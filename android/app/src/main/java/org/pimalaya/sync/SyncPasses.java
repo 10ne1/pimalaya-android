@@ -822,10 +822,14 @@ public final class SyncPasses {
         news.interrupted(mail.outbox().parkInterrupted(account.email));
         int sent = 0;
         for (Outbox.Outgoing waiting : mail.outbox().outgoing(account.email)) {
+            byte[] source = waiting.source();
+            if (source == null) {
+                continue;
+            }
             String filed;
             mail.outbox().handing(waiting.id);
             try {
-                filed = submit(account, session, waiting);
+                filed = submit(account, session, source, waiting.payload);
             } catch (SubmissionRefused refusal) {
                 Log.w("pimalaya", "submission refused: " + AccountEntry.redacted(account.email), refusal);
                 mail.outbox().parkOutgoing(waiting.id, refusal.getMessage());
@@ -860,10 +864,11 @@ public final class SyncPasses {
      * request shows it, and it may expire with the session open. A sign-in
      * refused took nothing, so the message goes once.
      */
-    private String submit(AccountEntry account, MailSession session, Outbox.Outgoing waiting)
+    private String submit(
+            AccountEntry account, MailSession session, byte[] source, String payload)
             throws Exception {
         try {
-            return clients.mail().submit(session, waiting.source, waiting.payload);
+            return clients.mail().submit(session, source, payload);
         } catch (PimalayaException refused) {
             if (!PimdirEngine.expiredToken(refused)
                     || !account.credential(PimDomain.MAIL).renewable()) {
@@ -871,7 +876,7 @@ public final class SyncPasses {
             }
             Account renewed = refreshed(account, PimDomain.MAIL).server(PimDomain.MAIL);
             try (MailSession again = clients.mail().open(renewed)) {
-                return clients.mail().submit(again, waiting.source, waiting.payload);
+                return clients.mail().submit(again, source, payload);
             }
         }
     }

@@ -351,7 +351,7 @@ public class MailEngineTest {
 
         List<Outbox.Outgoing> waiting = store.outbox().outgoing(EMAIL);
         assertEquals(1, waiting.size());
-        assertEquals(source, new String(waiting.get(0).source, StandardCharsets.UTF_8));
+        assertEquals(source, new String(waiting.get(0).source(), StandardCharsets.UTF_8));
 
         MailStore.StoredMessage row = MailFixtures.merged(store, 10).get(0);
         assertTrue("it says of itself that it has not gone yet", row.pending());
