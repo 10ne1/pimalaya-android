@@ -1652,6 +1652,24 @@ public class UnsentMessageTest {
         assertEquals(List.of(), listed("Drafts"));
     }
 
+    /** A save that ends with its screen gone lets go of that screen. */
+    @Test
+    public void aSaveLetsGoOfAScreenGoneMeanwhile() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        java.lang.reflect.Field saving =
+                org.pimalaya.mail.MessageCompose.class.getDeclaredField("saving");
+        saving.setAccessible(true);
+        synchronized (App.of(context).pimdir().locks().store) {
+            controller.pause().stop();
+            assertNotNull(saving.get(null));
+            controller.destroy();
+        }
+        saved();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNull(saving.get(null));
+    }
+
     /** What was written goes out with the screen it was written on gone. */
     @Test
     public void theScreenGoneMeanwhileHoldsNoUpload() throws Exception {
