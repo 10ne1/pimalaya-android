@@ -18,6 +18,8 @@ import org.pimalaya.contact.CardStore;
 import org.pimalaya.contact.ContactEngine;
 import org.pimalaya.contact.ContactPhonePass;
 import org.pimalaya.mail.MailState;
+import org.pimalaya.mail.MailStore;
+import org.pimalaya.mail.SendNews;
 import org.pimalaya.phone.PhoneQueue;
 import org.pimalaya.pimdir.DeletedItems;
 import org.pimalaya.pimdir.PimdirBlobs;
@@ -35,7 +37,8 @@ public final class App extends Application
                 BackgroundCheck.Owner,
                 MailUpload.Owner,
                 MergedFilter.Owner,
-                MailState.Owner {
+                MailState.Owner,
+                SendNews.Owner {
     /** The stamps the activity, the background check and the adapters share. */
     final AppState state = new AppState();
 
@@ -50,6 +53,13 @@ public final class App extends Application
 
     /** What the process keeps of mail between screens and runs. */
     private final MailState mailState = new MailState();
+
+    /** What the process says of the messages it sends. */
+    private final SendNews sendNews =
+            new SendNews(
+                    this,
+                    () -> state.onScreen,
+                    email -> MailUpload.held(this, new MailStore(this, pimdir()), email));
 
     /** The process's queue, once the app started it. */
     private volatile PhoneQueue phoneQueue;
@@ -171,6 +181,11 @@ public final class App extends Application
     @Override
     public MailState mailState() {
         return mailState;
+    }
+
+    @Override
+    public SendNews sendNews() {
+        return sendNews;
     }
 
     @Override

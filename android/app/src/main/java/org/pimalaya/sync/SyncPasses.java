@@ -47,6 +47,7 @@ import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.MailTally;
 import org.pimalaya.mail.MailWindow;
 import org.pimalaya.mail.Outbox;
+import org.pimalaya.mail.SendNews;
 import org.pimalaya.mail.StepRun;
 import org.pimalaya.phone.PhoneMirror;
 import org.pimalaya.pimdir.DeletedItems;
@@ -569,6 +570,15 @@ public final class SyncPasses {
         return queued;
     }
 
+    /** The {@code Message-ID}s of what waits to be handed over, bare. */
+    Set<String> waiting() {
+        Set<String> waiting = new HashSet<>();
+        for (MailStore.StoredMessage message : mail.outbox().waiting()) {
+            waiting.add(message.id);
+        }
+        return waiting;
+    }
+
     /** Whether a pass listing nothing would have anything to do. */
     boolean owes(SyncScope scope) {
         Set<String> queued = queued(scope);
@@ -770,26 +780,46 @@ public final class SyncPasses {
      *
      * <p>In order, acknowledged once accepted (STORAGE 15.5): at-least-once. A
      * refusal parks it and goes on; no verdict parks it uncertain and stops;
-     * any other failure counts an attempt and stops.
+     * any other failure counts an attempt and stops. What the server answered
+     * is said at the end ({@link SendNews}).
      */
     private int drainOutbox(AccountEntry account, MailSession session) throws Exception {
-        int sent = 0;
+        List<String> sent = new ArrayList<>();
+        List<String> refused = new ArrayList<>();
+        List<String> uncertain = new ArrayList<>();
+        try {
+            drainOutbox(account, session, sent, refused, uncertain);
+        } finally {
+            SendNews.of(context).answered(sent, refused, uncertain);
+        }
+        return sent.size();
+    }
+
+    private void drainOutbox(
+            AccountEntry account,
+            MailSession session,
+            List<String> sent,
+            List<String> refused,
+            List<String> uncertain)
+            throws Exception {
         for (Outbox.Outgoing waiting : mail.outbox().outgoing(account.email)) {
             String filed;
             mail.outbox().handing(waiting.id);
             try {
                 filed = clients.mail().submit(session, waiting.source, waiting.payload);
-            } catch (SubmissionRefused refused) {
-                Log.w("pimalaya", "submission refused: " + AccountEntry.redacted(account.email), refused);
-                mail.outbox().parkOutgoing(waiting.id, refused.getMessage());
+            } catch (SubmissionRefused refusal) {
+                Log.w("pimalaya", "submission refused: " + AccountEntry.redacted(account.email), refusal);
+                mail.outbox().parkOutgoing(waiting.id, refusal.getMessage());
+                refused.add(waiting.messageId);
                 continue;
-            } catch (SubmissionUncertain uncertain) {
+            } catch (SubmissionUncertain unknown) {
                 // NOTE: the message may have gone: parked, never handed
                 // over again unasked, and the drain stops here as for any
                 // failure of the connection.
-                Log.w("pimalaya", "submission uncertain: " + AccountEntry.redacted(account.email), uncertain);
-                mail.outbox().parkUncertain(waiting.id, uncertain.getMessage());
-                throw uncertain;
+                Log.w("pimalaya", "submission uncertain: " + AccountEntry.redacted(account.email), unknown);
+                mail.outbox().parkUncertain(waiting.id, unknown.getMessage());
+                uncertain.add(waiting.messageId);
+                throw unknown;
             } catch (Exception error) {
                 mail.outbox().retryOutgoing(waiting.id);
                 SignInRefusals.note(context, account.email, SignInRefusals.SENDING, error);
@@ -799,10 +829,9 @@ public final class SyncPasses {
                 mail.policy().aliasSentCopy(waiting.messageId, filed);
             }
             mail.outbox().acknowledge(waiting.id);
+            sent.add(waiting.messageId);
             SignInRefusals.note(context, account.email, SignInRefusals.SENDING, null);
-            sent += 1;
         }
-        return sent;
     }
 
     /**

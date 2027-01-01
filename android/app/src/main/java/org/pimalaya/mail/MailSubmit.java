@@ -58,14 +58,10 @@ public final class MailSubmit {
             String references) {}
 
     /**
-     * Queues a draft stamped now under a fresh `Message-ID`.
-     *
-     * <p>Minted here so composition stays a pure function: the device's clock,
-     * an id under the sender's domain (RFC 5322 section 3.6.4). Returns that
-     * id, angle-bracketed.
+     * Queues a draft stamped now under a fresh {@link #messageId}, so
+     * composition stays a pure function.
      */
-    public String queue(Draft draft) throws JSONException {
-        String messageId = messageId(draft.from());
+    void queue(Draft draft, String messageId) throws JSONException {
         queue(
                 new ComposeDraft(
                         draft.from(),
@@ -80,7 +76,6 @@ public final class MailSubmit {
                         messageId,
                         draft.inReplyTo(),
                         draft.references()));
-        return messageId;
     }
 
     /**

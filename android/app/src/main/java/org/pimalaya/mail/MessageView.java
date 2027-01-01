@@ -733,24 +733,29 @@ public final class MessageView implements FilesList.Origins {
      * Queues a message that did not go to be sent again, leaving the reader.
      */
     private void sendAgain(MailStore.StoredMessage message) {
+        SendNews news = SendNews.of(host);
         host.io.execute(
                 () -> {
                     Exception failure = null;
+                    Runnable said = null;
                     try {
+                        said = news.sending(message.accountEmail, message.id);
                         parts.mail().outbox().resendOutgoing(message.queued.id());
                     } catch (Exception error) {
                         Log.w("pimalaya", "send again failed", error);
+                        news.forget(message.id);
                         failure = error;
                     }
                     Exception error = failure;
+                    Runnable say = said;
                     host.postAlive(
                             () -> {
                                 if (error != null) {
                                     host.showError(error, R.string.message_write_failed);
                                     return;
                                 }
+                                say.run();
                                 compose.upload.run();
-                                host.toast(host.getString(R.string.message_sent_again));
                                 mailList.reload();
                                 if (current == message) {
                                     leave();

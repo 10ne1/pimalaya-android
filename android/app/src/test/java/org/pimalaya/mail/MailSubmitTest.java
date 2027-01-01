@@ -55,7 +55,8 @@ public class MailSubmitTest {
                         "the body",
                         false,
                         "<a@example.org>",
-                        "<root@example.org> <a@example.org>"));
+                        "<root@example.org> <a@example.org>"),
+                MailSubmit.messageId(EMAIL));
 
         List<Outbox.Outgoing> waiting = store.outbox().outgoing(EMAIL);
         assertEquals(1, waiting.size());

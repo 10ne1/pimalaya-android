@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added the sender's and the recipients' names in the composer, beside their addresses, the recipients' kept by a reply, a draft and the message sent.
 - Added the recipients on a draft's row, marked *Draft*, in place of the reader's own address.
 - Added sending messages and saved drafts out by themselves, as soon as they are written, on mobile data too.
+- Added saying what became of a message sent, while the app is on screen: sent, refused by the server, maybe sent or still waiting.
 - Added the synced mailboxes in the drawer, one tap showing each alone, the inbox with its unread count, the drafts with their count. The account's settings choose which carry one, of the unread messages or of all.
 - Added keeping the message being written on the phone, moved to the drafts after a crash.
 - Added two-way sync with the phone's own contacts and calendars.

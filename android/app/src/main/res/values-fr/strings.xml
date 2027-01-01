@@ -773,7 +773,17 @@
     <string name="message_send_failed">Refusé par le serveur</string>
     <string name="message_send_uncertain">Peut-être envoyé</string>
     <string name="message_send_again">Renvoyer</string>
-    <string name="message_sent_again">Remis en file d\'envoi</string>
+    <plurals name="message_news_sent">
+        <item quantity="one">Envoyé</item>
+        <item quantity="other">%1$d messages envoyés</item>
+    </plurals>
+    <plurals name="message_news_refused">
+        <item quantity="one">Non envoyé : le serveur l\'a refusé. Il est dans la boîte d\'envoi</item>
+        <item quantity="other">%1$d messages non envoyés : le serveur les a refusés. Ils sont dans la boîte d\'envoi</item>
+    </plurals>
+    <string name="message_news_mixed">Envoyés : %1$d ; refusés par le serveur : %2$d, dans la boîte d\'envoi</string>
+    <string name="message_news_uncertain">Peut-être envoyé : voir la boîte d\'envoi</string>
+    <string name="message_news_waiting">Pas encore envoyé : il attend dans la boîte d\'envoi</string>
 
     <!-- Le compositeur. -->
     <string name="compose_from_title">Envoyer depuis</string>
@@ -884,6 +894,9 @@
     <string name="compose_new">Nouveau message</string>
     <string name="compose_sending">Envoi en cours…</string>
     <string name="compose_queued">Dans la boîte d\'envoi ; il part dès qu\'il y a du réseau</string>
+    <string name="compose_held_off">Dans la boîte d\'envoi ; il ne part pas tant que le compte est désactivé</string>
+    <string name="compose_held_first">Dans la boîte d\'envoi ; il part après la première synchronisation du compte</string>
+    <string name="compose_held_filter">Dans la boîte d\'envoi ; il ne part pas tant que le filtre l\'exclut</string>
     <string name="filter_title">Filtre</string>
     <string name="mail_empty">Aucun message</string>
     <string name="calendar_empty">Aucun événement</string>
