@@ -9,11 +9,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import org.pimalaya.R;
+import org.pimalaya.account.AccountActivation;
 import org.pimalaya.account.AccountEntry;
+import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.account.SyncScope;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.Outbox;
+import org.pimalaya.mail.SendNews;
 
 /**
  * What was written on the phone sent out by itself, on any network.
@@ -83,8 +87,31 @@ public final class MailUpload {
             Context context,
             SyncPasses passes,
             BiConsumer<String, List<MailStore.StoredMessage>> notify) {
-        return BackgroundCheck.mailPass(context, passes, written(context, passes), false, notify)
-                .again;
+        SendNews news = SendNews.of(context);
+        Set<String> awaited = news.awaited();
+        try {
+            return BackgroundCheck.mailPass(
+                            context, passes, written(context, passes), false, notify)
+                    .again;
+        } finally {
+            news.waiting(awaited, passes.waiting());
+        }
+    }
+
+    /**
+     * The words saying why an upload leaves an account's outbox as it is, 0
+     * when it drains it ({@link #written}).
+     */
+    public static int held(Context context, MailStore mail, String email) {
+        if (!AccountActivation.enabled(context, email)) {
+            return R.string.compose_held_off;
+        }
+        if (FirstSync.owing(context, PimDomain.MAIL).contains(email)) {
+            return R.string.compose_held_first;
+        }
+        boolean ticked =
+                MergedFilter.of(context, PimDomain.MAIL).chosen(mail.outbox().outboxOf(email));
+        return ticked ? 0 : R.string.compose_held_filter;
     }
 
     /**

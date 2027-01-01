@@ -386,6 +386,8 @@ The queued actions of an account SHALL be shown as its outbox, above everything 
 
 The waiting messages SHALL be filed under each account's own *Outbox*, which the filter page SHALL offer first among the account's mailboxes, so they can be shown alone or hidden like any mailbox.
 
+Queuing a message, or asking to send one again, SHALL say that it is being sent; with no network, that it goes out once there is one; and where no upload drains its outbox (the account off, its first sync owed, the outbox unticked in the filter), why it stays. Once a server answers, the app SHALL say so in place of that, whatever pass handed the message over, and only while it is on screen, with no notification: sent, meaning that the server took it and not that it was delivered; not sent, refused and in the outbox; or that it may have been sent, never counted with those not sent. One pass's messages SHALL be said together. A message said to be on its way that an upload could not hand over SHALL be said to wait in the outbox, once, its later tries saying only what comes of them.
+
 #### Scenario: Composed with no network
 - GIVEN no network
 - WHEN a message is sent
@@ -395,6 +397,21 @@ The waiting messages SHALL be filed under each account's own *Outbox*, which the
 - GIVEN a mobile network reaching the internet, and mail syncing on Wi-Fi only
 - WHEN a message is sent
 - THEN the composer closes saying it is being sent, not that it waits: the upload takes any network
+
+#### Scenario: Taken by the server
+- GIVEN a message sent a moment ago, the app on screen
+- WHEN the server takes it
+- THEN the app says *Sent*, whichever page is open
+
+#### Scenario: The server out of reach
+- GIVEN a message said to be on its way
+- WHEN the upload finds no server
+- THEN the app says it waits in the outbox, says nothing at the next try that fails, and says *Sent* once it went
+
+#### Scenario: The app left
+- GIVEN a message sent and the app left at once
+- WHEN the server takes it
+- THEN nothing is said, then or on coming back
 
 #### Scenario: A refresh over it
 - GIVEN a message waiting to be sent

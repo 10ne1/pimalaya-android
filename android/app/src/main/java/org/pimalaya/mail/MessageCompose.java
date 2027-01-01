@@ -1080,16 +1080,19 @@ public final class MessageCompose {
         pause();
         Prefill sent = typed();
         busy(true);
+        SendNews news = SendNews.of(host);
+        String id = MailSubmit.messageId(sender.email);
         host.io.execute(
                 () -> {
                     Exception failure = null;
+                    Runnable said = null;
                     try {
-                        String queued =
-                                new MailSubmit(
-                                                parts.clients().mail(),
-                                                parts.mail(),
-                                                new MailStager(parts.pimdir(), parts.clients()))
-                                        .queue(draft);
+                        said = news.sending(sender.email, id);
+                        new MailSubmit(
+                                        parts.clients().mail(),
+                                        parts.mail(),
+                                        new MailStager(parts.pimdir(), parts.clients()))
+                                .queue(draft, id);
                         kept.drop();
                         drafts.remove(sent);
                         if (wait && waiting != null) {
@@ -1097,14 +1100,16 @@ public final class MessageCompose {
                             waiting.sent(
                                     draft.subject(),
                                     to.isEmpty() ? null : to.get(0),
-                                    PimdirSummary.bare(queued));
+                                    PimdirSummary.bare(id));
                         }
                     } catch (Exception error) {
                         Log.w("pimalaya", "compose failed: " + AccountEntry.redacted(sender.email), error);
+                        news.forget(id);
                         failure = error;
                     }
 
                     Exception outcome = failure;
+                    Runnable say = said;
                     ended(
                             () -> {
                                 busy(false);
@@ -1119,12 +1124,8 @@ public final class MessageCompose {
                                     return;
                                 }
                                 owing = false;
+                                say.run();
                                 upload.run();
-                                host.toast(
-                                        host.getString(
-                                                MailNetwork.online(host)
-                                                        ? R.string.compose_sending
-                                                        : R.string.compose_queued));
                                 host.show(Panels.MAIL);
                                 // NOTE: the parent is answered once the
                                 // reply is queued: both go out on the
