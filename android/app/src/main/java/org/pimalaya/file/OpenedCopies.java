@@ -1,7 +1,10 @@
 package org.pimalaya.file;
 
+import android.content.ContentResolver;
 import android.content.Context;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.webkit.MimeTypeMap;
 
 import java.io.File;
@@ -102,6 +105,19 @@ public final class OpenedCopies {
             index += Character.charCount(point);
         }
         return cut.toString();
+    }
+
+    /** The name a picked document goes by, empty when its provider says none. */
+    public static String nameOf(ContentResolver resolver, Uri source) {
+        try (Cursor cursor =
+                resolver.query(
+                        source, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getString(0);
+            }
+        }
+        String last = source.getLastPathSegment();
+        return last == null ? "" : last;
     }
 
     /** A name's extension after its last dot, lowercased; empty for none. */

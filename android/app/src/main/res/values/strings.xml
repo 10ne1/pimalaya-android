@@ -950,7 +950,12 @@
     <string name="compose_draft_no_mailbox">%1$s has no Drafts mailbox</string>
     <string name="compose_draft_delete">Delete draft</string>
     <string name="compose_draft_recovered">The message you were writing is in Drafts</string>
-    <string name="compose_draft_read_only">This draft has attachments or formatting the composer cannot keep: it can only be read here</string>
+    <string name="compose_draft_read_only">This draft has parts or formatting the composer cannot keep: it can only be read here</string>
+    <string name="compose_attach">Attach files</string>
+    <string name="compose_attaching">Adding…</string>
+    <string name="compose_attach_wait">A file is still being added: wait for it, or remove it</string>
+    <string name="compose_attach_too_big">%1$s was not added: the files of a message can be 25 MB together</string>
+    <string name="compose_attach_failed">Could not add %1$s</string>
     <string name="compose_not_kept">Could not keep a copy of this message on the phone: it would be lost if the app stopped</string>
     <string name="event_new">New event</string>
     <string name="event_component_event">Event</string>

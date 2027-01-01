@@ -1,7 +1,6 @@
 package org.pimalaya.client;
 
 import java.io.File;
-import java.util.Base64;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -194,15 +193,32 @@ public class MailClient {
     }
 
     /**
-     * Composes one draft into the RFC 5322 message an outbox holds.
+     * Composes one draft into the RFC 5322 message an outbox holds, written to
+     * {@code target}; answers what the store files of it.
      *
      * <p>No network: queued with the radio off, only {@link #submit} needs
      * one. The bytes keep a {@code Bcc} header (RFC 5322 §3.6.3), which the
      * submission takes out.
      */
-    public byte[] compose(ComposeDraft draft) {
-        JSONObject reply = Replies.object(Native.composeMessage(draft.toJson().toString()));
-        return Base64.getDecoder().decode(reply.optString("source"));
+    public Description compose(ComposeDraft draft, File target) {
+        return Description.from(
+                Replies.object(
+                        Native.composeMessage(draft.toJson().toString(), target.getPath())));
+    }
+
+    /**
+     * Writes the file {@code source} to {@code target} as the part a message
+     * takes it as: under {@code name}, its media type {@code mime} (empty for
+     * none), its bytes unchanged. On the disk once this returns.
+     */
+    public void attach(File source, String name, String mime, File target) {
+        Replies.object(
+                Native.attachFile(source.getPath(), name, mime, target.getPath()));
+    }
+
+    /** Writes the content of the part {@code source} to {@code target}. */
+    public void attached(File source, File target) {
+        Replies.object(Native.attachedContent(source.getPath(), target.getPath()));
     }
 
     /**
@@ -330,11 +346,13 @@ public class MailClient {
     }
 
     /**
-     * One stored draft as the composer's fields; null for one carrying what
-     * the composer cannot hold: an attachment, or HTML it did not write.
+     * One stored draft as the composer's fields, its files written as parts
+     * into {@code dir}; null for one carrying what the composer cannot hold,
+     * such as HTML it did not write.
      */
-    public ReopenedDraft reopen(byte[] source) {
-        return ReopenedDraft.from(Replies.object(Native.reopenDraft(source)));
+    public ReopenedDraft reopen(File source, File dir) {
+        return ReopenedDraft.from(
+                Replies.object(Native.reopenDraft(source.getPath(), dir.getPath())));
     }
 
     /** Appends one message to {@code mailbox}; IMAP only, run once. */

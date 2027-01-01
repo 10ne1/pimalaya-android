@@ -2,6 +2,7 @@ package org.pimalaya.file;
 
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -81,6 +82,17 @@ public final class FileActions {
         return file.name.isEmpty()
                 ? host.getString(R.string.message_attachment_unnamed)
                 : file.name;
+    }
+
+    /** A byte count in the largest unit that keeps it under a thousand. */
+    public static String size(Context context, long bytes) {
+        if (bytes < 1024) {
+            return context.getString(R.string.size_bytes, bytes);
+        }
+        if (bytes < 1024 * 1024) {
+            return context.getString(R.string.size_kilobytes, bytes / 1024);
+        }
+        return context.getString(R.string.size_megabytes, bytes / (1024 * 1024));
     }
 
     /**

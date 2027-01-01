@@ -820,7 +820,12 @@
     <string name="compose_draft_no_mailbox">%1$s n\'a pas de dossier Brouillons</string>
     <string name="compose_draft_delete">Supprimer le brouillon</string>
     <string name="compose_draft_recovered">Le message que vous écriviez est dans les brouillons</string>
-    <string name="compose_draft_read_only">Ce brouillon a des pièces jointes ou une mise en forme que l\'éditeur ne peut pas garder : il peut seulement être lu ici</string>
+    <string name="compose_attach">Joindre des fichiers</string>
+    <string name="compose_attaching">Ajout…</string>
+    <string name="compose_attach_wait">Un fichier est encore en cours d\'ajout : attendez-le ou retirez-le</string>
+    <string name="compose_attach_too_big">%1$s n\'a pas été ajouté : les fichiers d\'un message peuvent faire 25 Mo ensemble</string>
+    <string name="compose_attach_failed">Impossible d\'ajouter %1$s</string>
+    <string name="compose_draft_read_only">Ce brouillon a des parties ou une mise en forme que l\'éditeur ne peut pas garder : il peut seulement être lu ici</string>
     <string name="compose_not_kept">Impossible de garder une copie de ce message sur le téléphone : il serait perdu si l\'application s\'arrêtait</string>
 
     <!-- Les deux verbes autour de l'édition d'une entrée. -->

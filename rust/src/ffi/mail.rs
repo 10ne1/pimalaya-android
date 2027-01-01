@@ -10,7 +10,11 @@
 //!
 //! The backend is told apart once, when the session opens, not per verb.
 
-use std::{fs::File, path::Path};
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::Path,
+};
 
 use io_pimdir::intent::PimdirSubmit;
 use jni::{
@@ -26,11 +30,10 @@ use crate::{
     error::BridgeError,
     ffi::{ErrorReply, error_json, host::JniHost, parse_account, parse_url, read_string},
     mail::{
-        self,
         compose::{self, Draft},
         draft,
         listing::{Floor, MailRequest, Named},
-        markdown, read,
+        markdown, part, read,
         session::{
             FlagWrite, Mail, MailSession, MailStep, MailStepRequest, MessageAppend, MessageFetch,
             MessageTransfer, Refused,
@@ -675,19 +678,73 @@ pub extern "system" fn Java_org_pimalaya_client_Native_fileDraft<'local>(
     .resolve::<ErrorReply>()
 }
 
-/// `Native.reopenDraft`: one stored draft as the composer's fields
-/// ([`draft::reopen`]), or `{}` for one the composer would lose part of.
+/// `Native.reopenDraft`: one stored draft, read from the file `source`, as
+/// the composer's fields ([`draft::reopen`]), its files written as parts into
+/// the directory `dir`; or `{}` for one the composer would lose part of.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_pimalaya_client_Native_reopenDraft<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
-    source: JByteArray<'local>,
+    source: JString<'local>,
+    dir: JString<'local>,
 ) -> JObject<'local> {
     env.with_env(|env| -> Result<JObject<'local>, Error> {
-        let raw = env.convert_byte_array(&source)?;
-        let json = match draft::reopen(&raw) {
-            Some(fields) => to_string(&fields).unwrap_or_else(|err| error_json(err.to_string())),
-            None => String::from("{}"),
+        let source = read_string(env, &source);
+        let dir = read_string(env, &dir);
+        let json = reopen_stored(&source, Path::new(&dir)).unwrap_or_else(error_json);
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
+/// `Native.composeMessage`: one draft to the RFC 5322 message an outbox holds,
+/// written to the file `target`, its files read from the parts it names.
+///
+/// Returns what the store files of it ([`read::describe`]). No transport:
+/// composing reaches for nothing, so a message is written and queued with the
+/// radio off, which is the whole of the outbox.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_composeMessage<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    draft: JString<'local>,
+    target: JString<'local>,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let draft = read_string(env, &draft);
+        let target = read_string(env, &target);
+        let json = compose_to(&draft, Path::new(&target)).unwrap_or_else(error_json);
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
+/// `Native.attachFile`: the file `source` as the part a message takes it as
+/// ([`part::file`]), written to `target` and flushed to the disk. Returns
+/// `{}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_attachFile<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    source: JString<'local>,
+    name: JString<'local>,
+    media_type: JString<'local>,
+    target: JString<'local>,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let source = read_string(env, &source);
+        let name = read_string(env, &name);
+        let media_type = read_string(env, &media_type);
+        let target = read_string(env, &target);
+        let written = fs::read(&source)
+            .map_err(|err| BridgeError::from(err.to_string()))
+            .and_then(|content| part::file(&name, &media_type, content))
+            .and_then(|part| write_synced(Path::new(&target), &part));
+        let json = match written {
+            Ok(()) => String::from("{}"),
+            Err(err) => error_json(err),
         };
 
         Ok(env.new_string(json)?.into())
@@ -695,29 +752,27 @@ pub extern "system" fn Java_org_pimalaya_client_Native_reopenDraft<'local>(
     .resolve::<ErrorReply>()
 }
 
-/// `Native.composeMessage`: one draft to the RFC 5322 message an outbox holds.
-///
-/// Returns `{source}`, the message base64-encoded. No transport: composing
-/// reaches for nothing, so a message is written and queued with the radio
-/// off, which is the whole of the outbox.
+/// `Native.attachedContent`: the decoded content of the part in the file
+/// `source`, written to `target`. Returns `{size}`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_pimalaya_client_Native_composeMessage<'local>(
+pub extern "system" fn Java_org_pimalaya_client_Native_attachedContent<'local>(
     mut env: EnvUnowned<'local>,
     _class: JClass<'local>,
-    draft: JString<'local>,
+    source: JString<'local>,
+    target: JString<'local>,
 ) -> JObject<'local> {
     env.with_env(|env| -> Result<JObject<'local>, Error> {
-        let draft = read_string(env, &draft);
-        let composed = match from_str::<Draft>(&draft) {
-            Ok(draft) => compose::compose(&draft),
-            Err(err) => Err(format!("Invalid draft: {err}").into()),
-        };
-        let json = match composed {
-            Ok(source) => to_string(&SourceReply {
-                source: mail::base64(&source),
-            })
-            .unwrap_or_else(|err| error_json(err.to_string())),
-            Err(err) => error_json(err),
+        let source = read_string(env, &source);
+        let target = read_string(env, &target);
+        let written = fs::read(&source).and_then(|part| {
+            let content = part::content(&part);
+            fs::write(&target, &content).map(|()| content.len())
+        });
+        let json = match written {
+            Ok(size) => {
+                to_string(&SizeReply { size }).unwrap_or_else(|err| error_json(err.to_string()))
+            }
+            Err(err) => error_json(err.to_string()),
         };
 
         Ok(env.new_string(json)?.into())
@@ -900,12 +955,6 @@ struct SizeReply {
     size: usize,
 }
 
-/// The reply of `composeMessage`, the message in base64.
-#[derive(Serialize)]
-struct SourceReply {
-    source: String,
-}
-
 /// The reply of an accepted `submitMessage`, `messageId` null where the
 /// provider stamped none of its own.
 #[derive(Serialize)]
@@ -947,6 +996,47 @@ fn stored(source: &str, hash: &str) -> Result<blobs::Mapped, String> {
     }
 }
 
+/// The reply of `composeMessage`.
+fn compose_to(draft: &str, target: &Path) -> Result<String, BridgeError> {
+    let io = |err: io::Error| BridgeError::from(err.to_string());
+    let draft: Draft =
+        from_str(draft).map_err(|err| BridgeError::from(format!("Invalid draft: {err}")))?;
+    let files = draft
+        .attachments
+        .iter()
+        .map(fs::read)
+        .collect::<io::Result<Vec<_>>>()
+        .map_err(io)?;
+    let message = compose::compose(&draft, &files)?;
+    fs::write(target, &message).map_err(io)?;
+    to_string(&read::describe(&message)).map_err(|err| err.to_string().into())
+}
+
+/// The reply of `reopenDraft`, each file's part under its number in `dir`.
+fn reopen_stored(source: &str, dir: &Path) -> Result<String, BridgeError> {
+    let raw = fs::read(source).map_err(|err| BridgeError::from(err.to_string()))?;
+    let Some(mut fields) = draft::reopen(&raw) else {
+        return Ok(String::from("{}"));
+    };
+    for (number, file) in fields.attachments.iter_mut().enumerate() {
+        let path = dir.join(number.to_string());
+        write_synced(&path, &file.part)?;
+        file.path = path.to_string_lossy().into_owned();
+    }
+    to_string(&fields).map_err(|err| err.to_string().into())
+}
+
+/// Writes a file and flushes it to the disk, so that what names it after
+/// finds it whole whatever stops the phone.
+fn write_synced(target: &Path, bytes: &[u8]) -> Result<(), BridgeError> {
+    File::create(target)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .map_err(|err| err.to_string().into())
+}
+
 /// The reply of `parseMessageFile`.
 fn parse_stored(source: &str, hash: &str) -> String {
     let raw = match stored(source, hash) {
@@ -985,9 +1075,52 @@ mod tests {
     use tempfile::tempdir;
 
     use crate::{
-        ffi::mail::{borrow, drop_handle, parse_stored, write_stored_part},
+        ffi::mail::{
+            borrow, compose_to, drop_handle, parse_stored, reopen_stored, write_stored_part,
+        },
+        mail::part,
         offline::blobs,
     };
+
+    /// A draft composed with a file, read back into a directory, composes to
+    /// the same message from the parts written there.
+    #[test]
+    fn a_draft_and_its_files_round_trip_on_the_disk() {
+        let dir = tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_string_lossy().into_owned();
+        let pdf = part::file("a.pdf", "application/pdf", vec![0, 255]).unwrap();
+        fs::write(path("pdf"), pdf).unwrap();
+        let draft = |file: &str| {
+            format!(
+                r#"{{"from":"a@example.org","to":"","body":"Hi","date":"Mon, 5 Jan 2026 09:00:00 +0000",
+                    "messageId":"<x@example.org>","unfinished":true,"attachments":["{file}"]}}"#
+            )
+        };
+
+        let reply = compose_to(&draft(&path("pdf")), &dir.path().join("one")).unwrap();
+        let described: Value = from_str(&reply).unwrap();
+        let one = fs::read(path("one")).unwrap();
+        assert_eq!(described["hash"], hash::hash(&one).0);
+        assert_eq!(described["size"], one.len());
+        assert_eq!(described["attachments"][0]["name"], "a.pdf");
+
+        fs::create_dir(path("parts")).unwrap();
+        let reply = reopen_stored(&path("one"), &dir.path().join("parts")).unwrap();
+        let fields: Value = from_str(&reply).unwrap();
+        let file = &fields["attachments"][0];
+        assert_eq!(
+            (&file["name"], &file["mime"], &file["size"]),
+            (&"a.pdf".into(), &"application/pdf".into(), &2.into())
+        );
+        compose_to(
+            &draft(file["path"].as_str().unwrap()),
+            &dir.path().join("two"),
+        )
+        .unwrap();
+        assert_eq!(fs::read(path("two")).unwrap(), one);
+
+        assert!(compose_to(&draft(&path("gone")), &dir.path().join("three")).is_err());
+    }
 
     /// A stored message is parsed, and a part of it written out, only once
     /// its bytes hash to the name its row gives it (STORAGE §5, §7): the

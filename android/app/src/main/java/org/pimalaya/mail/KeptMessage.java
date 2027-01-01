@@ -3,6 +3,7 @@ package org.pimalaya.mail;
 import android.content.Context;
 import android.util.Log;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -12,6 +13,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,7 +52,11 @@ public final class KeptMessage {
 
     private final File file;
 
+    /** Where the files of the message kept are. */
+    private final ComposeFiles files;
+
     public KeptMessage(Context context) {
+        files = new ComposeFiles(context);
         file = new File(context.getFilesDir(), FILE);
     }
 
@@ -59,6 +66,7 @@ public final class KeptMessage {
         MessageCompose.Prefill message = kept.read();
         if (message != null && email.equals(message.from)) {
             kept.drop();
+            DISK.execute(() -> ComposeFiles.drop(message.dir));
         }
     }
 
@@ -99,6 +107,7 @@ public final class KeptMessage {
                         typed.savedAt = saved.savedAt;
                         typed.autosaved = saved.autosaved;
                         typed.stored = false;
+                        typed.untouched = false;
                         write(content(typed));
                     } catch (IOException error) {
                         Log.w("pimalaya", "unsent message not kept", error);
@@ -118,12 +127,35 @@ public final class KeptMessage {
                 });
     }
 
+    /**
+     * Deletes the directories in {@code left}, but for the message kept: none
+     * when it cannot be read, as one may be its own.
+     */
+    void sweep(List<File> left) {
+        if (left.isEmpty()) {
+            return;
+        }
+        DISK.execute(
+                () -> {
+                    try {
+                        MessageCompose.Prefill message = load();
+                        for (File dir : left) {
+                            if (message == null || !dir.equals(message.dir)) {
+                                ComposeFiles.drop(dir);
+                            }
+                        }
+                    } catch (IOException | JSONException error) {
+                        Log.w("pimalaya", "unsent message not read", error);
+                    }
+                });
+    }
+
     /** Waits for what was asked so far, as the app may be stopped next. */
     void settle() {
         await(() -> null);
     }
 
-    /** The message kept, {@code resumed} unless a draft holds it; null for none. */
+    /** The message kept, {@code resumed} when it has something to lose; null for none. */
     MessageCompose.Prefill read() {
         return await(this::load);
     }
@@ -136,7 +168,8 @@ public final class KeptMessage {
     /**
      * Hands the message a crash left to {@code saver} and forgets it, telling
      * {@code saved}; one that could not be saved stays kept, for {@code
-     * failed}. Nothing is told when there is none.
+     * failed}. Nothing is told when there is none, or nothing typed in it:
+     * that one was kept for the file picker to come back to.
      *
      * <p>In this file's one turn, so a message begun meanwhile is kept after
      * it, never lost to it.
@@ -157,15 +190,21 @@ public final class KeptMessage {
                     if (message == null) {
                         return;
                     }
+                    boolean nothing = message.untouched && !message.stored;
                     try {
-                        saver.save(message);
+                        if (!nothing) {
+                            saver.save(message);
+                        }
                         Files.deleteIfExists(file.toPath());
+                        ComposeFiles.drop(message.dir);
                     } catch (Exception error) {
                         Log.w("pimalaya", "unsent message not saved as a draft", error);
                         failed.accept(message);
                         return;
                     }
-                    saved.accept(message);
+                    if (!nothing) {
+                        saved.accept(message);
+                    }
                 });
     }
 
@@ -219,7 +258,21 @@ public final class KeptMessage {
                             .put("draftId", message.draftId)
                             .put("savedAt", message.savedAt)
                             .put("autosaved", message.autosaved)
-                            .put("stored", message.stored);
+                            .put("stored", message.stored)
+                            .put("untouched", message.untouched);
+            if (message.dir != null) {
+                content.put("dir", message.dir.getName());
+            }
+            JSONArray attachments = new JSONArray();
+            for (ComposeFiles.Part part : message.attachments) {
+                attachments.put(
+                        new JSONObject()
+                                .put("part", part.part().getName())
+                                .put("name", part.name())
+                                .put("mime", part.mime())
+                                .put("size", part.size()));
+            }
+            content.put("attachments", attachments);
             if (message.parent != null) {
                 content.put("parentCollection", message.parent.collection)
                         .put("parentId", message.parent.id);
@@ -230,11 +283,12 @@ public final class KeptMessage {
         }
     }
 
-    private static MessageCompose.Prefill parse(String content) throws JSONException {
+    private MessageCompose.Prefill parse(String content) throws JSONException {
         JSONObject read = new JSONObject(content);
         MessageCompose.Prefill message = new MessageCompose.Prefill();
         message.stored = read.optBoolean("stored");
-        message.resumed = !message.stored;
+        message.untouched = read.optBoolean("untouched");
+        message.resumed = !message.stored && !message.untouched;
         message.from = read.getString("from");
         message.to = read.getString("to");
         message.cc = read.getString("cc");
@@ -250,6 +304,19 @@ public final class KeptMessage {
         message.autosaved = read.optBoolean("autosaved");
         message.parentCollection = read.optString("parentCollection", "");
         message.parentId = read.optString("parentId", "");
+        message.dir = files.named(read.optString("dir", ""));
+        JSONArray attachments = read.optJSONArray("attachments");
+        List<ComposeFiles.Part> parts = new ArrayList<>();
+        for (int index = 0; attachments != null && index < attachments.length(); index++) {
+            JSONObject part = attachments.getJSONObject(index);
+            parts.add(
+                    new ComposeFiles.Part(
+                            new File(message.dir, new File(part.getString("part")).getName()),
+                            part.getString("name"),
+                            part.getString("mime"),
+                            part.getLong("size")));
+        }
+        message.attachments = List.copyOf(parts);
         return message;
     }
 }

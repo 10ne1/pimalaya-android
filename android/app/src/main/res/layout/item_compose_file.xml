@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One file of the message in the composer: its name, its size or that it is
+     still being added, and what takes it out. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/ripple_control"
+    android:gravity="center_vertical"
+    android:minHeight="50dp"
+    android:orientation="horizontal">
+
+    <TextView
+        android:id="@+id/compose_file_name"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:ellipsize="middle"
+        android:singleLine="true"
+        android:textColor="?android:attr/textColorPrimary"
+        android:textSize="16sp" />
+
+    <TextView
+        android:id="@+id/compose_file_state"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:textColor="?android:attr/textColorSecondary"
+        android:textSize="14sp" />
+
+    <ImageButton
+        android:id="@+id/compose_file_remove"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:background="@drawable/ripple_control"
+        android:src="@drawable/ic_close"
+        android:tint="?android:attr/textColorSecondary" />
+
+</LinearLayout>

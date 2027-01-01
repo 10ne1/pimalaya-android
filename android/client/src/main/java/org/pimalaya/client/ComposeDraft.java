@@ -1,7 +1,10 @@
 package org.pimalaya.client;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+
+import java.util.List;
 
 /**
  * One draft to compose: the composer's fields plus the caller's two stamps.
@@ -26,6 +29,8 @@ import org.json.JSONObject;
  *     separated; empty outside a reply
  * @param unfinished whether it is kept to go on writing rather than sent: it
  *     may name no recipient, and {@link MailClient#reopen} reads it back
+ * @param attachments the files it goes with, each the path of a part {@link
+ *     MailClient#attach} or {@link MailClient#reopen} wrote
  */
 public record ComposeDraft(
         String from,
@@ -40,8 +45,9 @@ public record ComposeDraft(
         String messageId,
         String inReplyTo,
         String references,
-        boolean unfinished) {
-    /** A message to send. */
+        boolean unfinished,
+        List<String> attachments) {
+    /** A message to send, with no file. */
     public ComposeDraft(
             String from,
             String fromName,
@@ -56,7 +62,7 @@ public record ComposeDraft(
             String inReplyTo,
             String references) {
         this(from, fromName, to, cc, bcc, subject, body, markdown, date, messageId, inReplyTo,
-                references, false);
+                references, false, List.of());
     }
 
     JSONObject toJson() {
@@ -74,7 +80,10 @@ public record ComposeDraft(
                     .put("messageId", messageId)
                     .put("inReplyTo", inReplyTo)
                     .put("references", references)
-                    .putOpt("unfinished", unfinished ? true : null);
+                    .putOpt("unfinished", unfinished ? true : null)
+                    .putOpt(
+                            "attachments",
+                            attachments.isEmpty() ? null : new JSONArray(attachments));
         } catch (JSONException error) {
             throw new PimalayaException("Unwritable draft: " + error.getMessage());
         }

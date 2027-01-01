@@ -6,11 +6,16 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.pimalaya.client.Clients;
+import org.pimalaya.client.Description;
 import org.pimalaya.client.Flags;
 import org.pimalaya.client.Mutation;
 import org.pimalaya.client.OfflineDriver;
 import org.pimalaya.client.PimalayaException;
 import org.pimalaya.client.SyncReport;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.List;
 
 /** A driver's storage half: load, lookup and write yields, staged edits. */
 public abstract class Stager implements OfflineDriver {
@@ -466,6 +471,31 @@ public abstract class Stager implements OfflineDriver {
         mutate(
                 collection,
                 Mutation.add(linkId, flags, PimdirHash.of(body), body, summary, sortKey));
+    }
+
+    /**
+     * Stages a local item whose body the bridge wrote to the file {@code body}
+     * and described, moved into the blob store.
+     *
+     * <p>Never read here: a message with its files would not fit the heap as
+     * the text a mutation carries. The file is gone after.
+     */
+    public void mutateAdd(String collection, String linkId, File body, Description described,
+            Flags flags, JSONObject summary, String sortKey) throws IOException {
+        String hash = described.hash();
+        // NOTE: pinned before it is moved in and until the write naming it has
+        // returned, so no collector unlinks it meanwhile; one no row names
+        // then (the write failed) is an orphan to unlink.
+        PimdirItems.pin(pimdir, hash);
+        try {
+            new PimdirBlobs(pimdir.blobs()).adopt(hash, body);
+            mutate(
+                    collection,
+                    Mutation.filed(linkId, flags, hash, described.size(), summary, sortKey));
+        } finally {
+            PimdirItems.unpin(pimdir, hash);
+            PimdirItems.deferUnlink(pimdir, List.of(hash));
+        }
     }
 
     /** Stages one mutation through the engine, then tells the driver. */

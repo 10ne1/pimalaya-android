@@ -41,6 +41,10 @@ const MAX_ENCODED_WORD: usize = 45;
 /// encoded or a soft break, never followed by `_` (RFC 2045 section 6.7).
 const BOUNDARY: &str = "=_pimalaya_alternative";
 
+/// What the boundary around a message's files starts with; a number no file
+/// holds it with follows ([`mixed_boundary`]).
+const MIXED: &str = "=_pimalaya_mixed_";
+
 /// What the composer hands over: the envelope, the headers a reader
 /// sees, and the text.
 #[derive(Deserialize)]
@@ -87,6 +91,10 @@ pub struct Draft {
     /// recipient yet, and reads back as written ([`crate::mail::draft`]).
     #[serde(default)]
     pub unfinished: bool,
+    /// The files it goes with, each the path of a part [`crate::mail::part`]
+    /// wrote; read by the bridge, so composing stays a pure function.
+    #[serde(default)]
+    pub attachments: Vec<String>,
 }
 
 /// One message about to be handed over: its bytes and its envelope.
@@ -108,7 +116,9 @@ pub struct Composed {
 /// It keeps its `Bcc` header, as RFC 5322 section 3.6.3 allows a message
 /// prepared for sending, so the outbox holds one self-contained document;
 /// [`envelope`] strips it at submission.
-pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
+///
+/// `files` are the parts [`Draft::attachments`] names, taken as they are.
+pub fn compose(draft: &Draft, files: &[Vec<u8>]) -> Result<Vec<u8>, BridgeError> {
     let sender = Recipient::parse(&draft.from)
         .into_iter()
         .next()
@@ -122,7 +132,10 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
         return Err("The message has no recipient".into());
     }
     if !draft.unfinished
-        && let Some(other) = [&to, &cc, &bcc].into_iter().flatten().find(|one| !one.kept())
+        && let Some(other) = [&to, &cc, &bcc]
+            .into_iter()
+            .flatten()
+            .find(|one| !one.kept())
     {
         return Err(format!("`{}` is not an email address", other.address).into());
     }
@@ -153,6 +166,13 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
     headers.push_str("MIME-Version: 1.0\r\n");
 
     let mut message = headers;
+    let mixed = (!files.is_empty()).then(|| mixed_boundary(files));
+    if let Some(boundary) = &mixed {
+        let _ = write!(
+            message,
+            "Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n\r\n--{boundary}\r\n"
+        );
+    }
     if draft.markdown && states_markdown(draft) {
         let _ = write!(
             message,
@@ -170,7 +190,34 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
         message.push_str(&text_part("plain", &draft.body));
     }
 
-    Ok(message.into_bytes())
+    // NOTE: the text ends with the line break that opens the next delimiter
+    // (RFC 2046 section 5.1.1); a file ends with none.
+    let mut message = message.into_bytes();
+    if let Some(boundary) = &mixed {
+        message.reserve(files.iter().map(|file| file.len() + 64).sum());
+        for file in files {
+            message.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+            message.extend_from_slice(file);
+            message.extend_from_slice(b"\r\n");
+        }
+        message.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    }
+    Ok(message)
+}
+
+/// A boundary no line of the files opens with, as an attached message may
+/// hold files of its own sent by this composer.
+fn mixed_boundary(files: &[Vec<u8>]) -> String {
+    (0..)
+        .map(|number| format!("{MIXED}{number}"))
+        .find(|boundary| {
+            !files
+                .iter()
+                .flat_map(|file| file.split(|byte| *byte == b'\n'))
+                .filter_map(|line| line.strip_prefix(b"--"))
+                .any(|line| line.starts_with(boundary.as_bytes()))
+        })
+        .unwrap_or_default()
 }
 
 /// Whether a rich draft goes with its HTML: it uses formatting, or, while
@@ -467,7 +514,7 @@ fn quoted_printable(body: &str) -> String {
 mod tests {
     use mime::{header::marker::SUBJECT, tree::cst::MimeCst};
 
-    use crate::mail::{compose::*, unbase64};
+    use crate::mail::{compose::*, part, unbase64};
 
     fn draft() -> Draft {
         Draft {
@@ -484,11 +531,12 @@ mod tests {
             in_reply_to: String::new(),
             references: String::new(),
             unfinished: false,
+            attachments: Vec::new(),
         }
     }
 
     fn text(draft: &Draft) -> String {
-        String::from_utf8(compose(draft).unwrap()).unwrap()
+        String::from_utf8(compose(draft, &[]).unwrap()).unwrap()
     }
 
     /// The value of one header, unfolded back into one line.
@@ -527,6 +575,53 @@ mod tests {
         let composed = envelope(message.as_bytes()).unwrap();
         assert_eq!(composed.sender, "ada@example.org");
         assert_eq!(composed.recipients, ["bob@example.com"]);
+    }
+
+    /// Read by the parser a recipient's client stands for, its text apart.
+    #[test]
+    fn files_follow_the_text_plain_or_rich() {
+        let pdf = part::file("a.pdf", "application/pdf", vec![0, 1, 2]).unwrap();
+        let empty = part::file("empty", "", Vec::new()).unwrap();
+        for (body, markdown) in [("Hi there", false), ("Hi **there**", true), ("", true)] {
+            let mut draft = draft();
+            draft.body = body.into();
+            draft.markdown = markdown;
+            draft.bcc = "hidden@example.com".into();
+
+            let message = compose(&draft, &[pdf.clone(), empty.clone()]).unwrap();
+            let sent = envelope(&message).unwrap();
+            assert_eq!(sent.recipients, ["bob@example.com", "hidden@example.com"]);
+            let text = String::from_utf8(sent.message.clone()).unwrap();
+            assert!(!text.contains("hidden"));
+            assert!(text.contains("Content-Type: multipart/mixed; boundary="));
+
+            let cst = MimeCst::parse(&sent.message);
+            let parts = &cst.root.body.multipart().unwrap().parts;
+            assert_eq!(parts.len(), 3);
+            assert_eq!(part::content(&parts[1].entity.to_bytes()), [0, 1, 2]);
+            assert_eq!(part::content(&parts[2].entity.to_bytes()), b"");
+            let read = crate::mail::read::parse(&sent.message).unwrap();
+            assert_eq!(read.attachments.len(), 2);
+            assert_eq!(read.attachments[0].name, "a.pdf");
+            assert_eq!(read.kind, if body.contains('*') { "html" } else { "plain" });
+        }
+    }
+
+    #[test]
+    fn a_file_holding_the_boundary_moves_it() {
+        let inner = compose(&draft(), &[part::file("a", "", vec![1]).unwrap()]).unwrap();
+        let mut attached = b"Content-Type: message/rfc822\r\n\r\n".to_vec();
+        attached.extend_from_slice(&inner);
+        let message = compose(&draft(), &[attached.clone()]).unwrap();
+        assert!(text_of(&message).contains("boundary=\"=_pimalaya_mixed_1\""));
+        let cst = MimeCst::parse(&message);
+        let parts = &cst.root.body.multipart().unwrap().parts;
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[1].entity.to_bytes(), attached);
+    }
+
+    fn text_of(message: &[u8]) -> String {
+        String::from_utf8(message.to_vec()).unwrap()
     }
 
     #[test]
@@ -818,17 +913,20 @@ mod tests {
             ("<ann lee@example.com>", "ann lee@example.com"),
             ("Ann <ann lee@example.com>", "ann lee@example.com"),
             ("bob@example.com, ann@example.com:", "ann@example.com:"),
-            ("bob@example.com, ann(lee)@example.com", "ann(lee)@example.com"),
+            (
+                "bob@example.com, ann(lee)@example.com",
+                "ann(lee)@example.com",
+            ),
         ] {
             let mut draft = draft();
             draft.to = to.into();
-            let refused = compose(&draft).err().expect(to);
+            let refused = compose(&draft, &[]).expect_err(to);
             assert_eq!(
                 refused.message,
                 format!("`{typed}` is not an email address")
             );
             draft.unfinished = true;
-            assert!(compose(&draft).is_ok(), "{to}");
+            assert!(compose(&draft, &[]).is_ok(), "{to}");
         }
         let mut draft = draft();
         draft.to = "\"ann lee\"@example.com, \"a@b\"@example.com, Bob <\"b, c\"@example.com>, \
@@ -853,7 +951,7 @@ mod tests {
         let mut draft = draft();
         draft.to = "  ,  ".into();
 
-        assert!(compose(&draft).is_err());
+        assert!(compose(&draft, &[]).is_err());
     }
 
     #[test]
@@ -861,7 +959,7 @@ mod tests {
         let mut draft = draft();
         draft.markdown = true;
         draft.body = "See **this** [page](https://example.org)".into();
-        let raw = compose(&draft).unwrap();
+        let raw = compose(&draft, &[]).unwrap();
 
         let cst = MimeCst::parse(&raw);
         let lists = cst.root.body_lists();
@@ -945,7 +1043,7 @@ mod tests {
         assert!(err.message.contains("jösé@example.com"), "{}", err.message);
 
         to_bad.unfinished = true;
-        assert!(compose(&to_bad).is_ok(), "a draft may still be saved");
+        assert!(compose(&to_bad, &[]).is_ok(), "a draft may still be saved");
     }
 
     #[test]
@@ -981,7 +1079,7 @@ mod tests {
         ] {
             let mut d = draft();
             d.body = body.clone();
-            let raw = compose(&d).unwrap();
+            let raw = compose(&d, &[]).unwrap();
             let wire = String::from_utf8(raw.clone()).unwrap();
             let (_, body_wire) = wire.split_once("\r\n\r\n").unwrap();
             for line in body_wire.lines() {
