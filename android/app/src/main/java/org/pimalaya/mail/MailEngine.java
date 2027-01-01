@@ -41,8 +41,8 @@ import org.pimalaya.pimdir.PimdirEngine;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -1696,7 +1696,8 @@ public final class MailEngine extends PimdirEngine {
                     new JSONObject()
                             .put("op", "storeObject")
                             .put("hash", hash)
-                            .put("bodyBase64", Base64.getEncoder().encodeToString(source));
+                            .put("size", source.length)
+                            .put("persisted", true);
             JSONObject placement =
                     new JSONObject()
                             .put("collection", collection)
@@ -1709,10 +1710,24 @@ public final class MailEngine extends PimdirEngine {
                             .put("summary", derived.summary())
                             .put("sortKey", derived.sortKey())
                             .put("base", new JSONObject());
-            offline.applyWrites(
-                    new JSONArray()
-                            .put(object)
-                            .put(new JSONObject().put("op", "upsert").put("placement", placement)));
+            // NOTE: filed as a file, its base64 not fitting the heap with its
+            // attachments; pinned until the rows naming it are written.
+            PimdirItems.pin(pimdir, hash);
+            try {
+                new PimdirBlobs(pimdir.blobs()).put(hash, source);
+                offline.applyWrites(
+                        new JSONArray()
+                                .put(object)
+                                .put(
+                                        new JSONObject()
+                                                .put("op", "upsert")
+                                                .put("placement", placement)));
+            } catch (IOException error) {
+                throw new UncheckedIOException(error);
+            } finally {
+                PimdirItems.unpin(pimdir, hash);
+                PimdirItems.deferUnlink(pimdir, List.of(hash));
+            }
             return null;
         }
     }
