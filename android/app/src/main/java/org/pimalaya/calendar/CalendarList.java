@@ -214,7 +214,7 @@ public final class CalendarList implements SelectionBar.Owner {
                 .setOnClickListener(view -> moveWeek(weekOffset + 1));
         header.view.findViewById(R.id.header_week_number).setOnClickListener(view -> moveWeek(0));
         header.search(
-                R.string.calendar_search,
+                R.string.search,
                 settled -> {
                     query = settled;
                     render();
@@ -222,8 +222,7 @@ public final class CalendarList implements SelectionBar.Owner {
         filter = new ListFilter(host, "calendar", CALENDARS, WHEN, TIME, HAS, TIMEFRAME);
         panel = new FilterPanel(host, header, this::render);
         listing = host.getSharedPreferences(MODE_PREFERENCES, 0).getBoolean(MODE_LIST, true);
-        host.findViewById(R.id.calendar_mode_list).setOnClickListener(view -> setListing(true));
-        host.findViewById(R.id.calendar_mode_week).setOnClickListener(view -> setListing(false));
+        host.findViewById(R.id.calendar_mode).setOnClickListener(view -> setListing(!listing));
         list.setAdapter(adapter);
         list.setOnItemClickListener(
                 (parent, view, position, id) -> {
@@ -781,21 +780,13 @@ public final class CalendarList implements SelectionBar.Owner {
         list.setSelection(0);
     }
 
-    /** The bar's two modes, the one on drawn on the grey of what is picked. */
+    /** The bar's mode button, showing the mode a tap goes to. */
     private void drawModes() {
-        int[] buttons = {R.id.calendar_mode_list, R.id.calendar_mode_week};
-        for (int index = 0; index < buttons.length; index++) {
-            boolean on = (index == 0) == listing;
-            ImageView button = host.findViewById(buttons[index]);
-            button.setBackgroundResource(on ? R.drawable.tool_on : R.drawable.ripple_control);
-            button.setImageTintList(
-                    ColorStateList.valueOf(
-                            host.ui.resolveColor(
-                                    on
-                                            ? android.R.attr.textColorPrimary
-                                            : android.R.attr.textColorSecondary)));
-            button.setSelected(on);
-        }
+        ImageView button = host.findViewById(R.id.calendar_mode);
+        button.setImageResource(
+                listing ? R.drawable.ic_calendar_view_week : R.drawable.ic_view_agenda);
+        button.setContentDescription(
+                host.getString(listing ? R.string.calendar_mode_week : R.string.calendar_mode_list));
     }
 
     /** When: a first day and a last, each a date or none, each a pill. */
@@ -1358,7 +1349,7 @@ public final class CalendarList implements SelectionBar.Owner {
     }
 
     /** What a component is called. */
-    static int componentName(String component) {
+    private static int componentName(String component) {
         if ("VTODO".equals(component)) {
             return R.string.event_component_todo;
         }

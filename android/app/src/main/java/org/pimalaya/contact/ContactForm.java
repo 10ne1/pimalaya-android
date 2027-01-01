@@ -1,14 +1,12 @@
 package org.pimalaya.contact;
 
 import android.app.Activity;
-import android.content.res.ColorStateList;
 import android.text.InputType;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -66,22 +64,20 @@ public final class ContactForm {
                     InputType.TYPE_CLASS_TEXT);
 
     /**
-     * One addable field of the catalog: key, section, label, icon and dialog.
+     * One addable field of the catalog: key, label, icon and dialog.
      *
      * <p>A list is always offerable (one entry per pick), a single field only
      * while absent.
      */
     private final class Field {
         final String key;
-        final int category;
         final int label;
         final int icon;
         final boolean list;
         final Runnable open;
 
-        Field(String key, int category, int label, int icon, boolean list, Runnable open) {
+        Field(String key, int label, int icon, boolean list, Runnable open) {
             this.key = key;
-            this.category = category;
             this.label = label;
             this.icon = icon;
             this.list = list;
@@ -125,6 +121,9 @@ public final class ContactForm {
      */
     private final Map<String, Integer> loadedCounts = new HashMap<>();
 
+    /** The model as loaded, to tell what changed since. */
+    private ContactFields loaded;
+
     /** The row a just-opened dialog resolves on OK; null when none. */
     private String pendingResolveKey;
 
@@ -161,7 +160,7 @@ public final class ContactForm {
         this.dialogs = new ContactFieldDialogs(this);
         this.scroll = activity.findViewById(R.id.contact_scroll);
         this.container = activity.findViewById(R.id.contact_form);
-        this.sections = new Sections(activity, container);
+        this.sections = Sections.lines(activity, container);
     }
 
     /**
@@ -173,6 +172,7 @@ public final class ContactForm {
     public void load(
             ContactFields model, Map<String, List<String>> alternatives, List<String> changed) {
         this.model = model != null ? new ContactFields.Builder(model) : new ContactFields.Builder();
+        this.loaded = plain(this.model);
         this.alternatives = alternatives;
         this.changedLists = null;
         this.revealed.clear();
@@ -206,6 +206,43 @@ public final class ContactForm {
     /** Sets the post-render hook (the host's save-gate refresh). */
     public void setOnRender(Runnable onRender) {
         this.onRender = onRender;
+    }
+
+    /** Whether a value moved since the load, or a diverged row was reviewed. */
+    boolean touched() {
+        return !resolved.isEmpty() || !plain(model).equals(loaded);
+    }
+
+    /**
+     * A model with its empty values as absent ones, so a field filled then
+     * emptied again reads as it was.
+     */
+    private static ContactFields plain(ContactFields.Builder model) {
+        ContactFields.Builder plain = new ContactFields.Builder(model.build());
+        plain.displayName = orNull(plain.displayName);
+        plain.birthday = orNull(plain.birthday);
+        plain.anniversary = orNull(plain.anniversary);
+        plain.title = orNull(plain.title);
+        plain.role = orNull(plain.role);
+        if (new ContactName("", "", "", "", "").equals(plain.name)) {
+            plain.name = null;
+        }
+        if (new ContactOrganization("", "").equals(plain.organization)) {
+            plain.organization = null;
+        }
+        return plain.build();
+    }
+
+    private static String orNull(String text) {
+        return text == null || text.trim().isEmpty() ? null : text;
+    }
+
+    /** What the page adds beside the card's own fields (a link). */
+    private java.util.function.Supplier<List<FieldChooser.Choice>> offered = List::of;
+
+    /** Sets what Add field offers beside the card's own fields. */
+    public void setOffered(java.util.function.Supplier<List<FieldChooser.Choice>> offered) {
+        this.offered = offered;
     }
 
     /** What a render adds after the card's own sections (the Linked card). */
@@ -328,68 +365,66 @@ public final class ContactForm {
         }
     }
 
-    /** The full field catalog: category, label, icon and edit dialog each. */
+    /** The full field catalog: label, icon and edit dialog each. */
     private List<Field> catalog() {
         int person = R.drawable.ic_section_person;
-        int identity = R.string.section_identity;
         List<Field> fields = new ArrayList<>();
 
-        fields.add(new Field("displayName", identity, R.string.hint_display_name,
+        fields.add(new Field("displayName", R.string.hint_display_name,
                 R.drawable.ic_display_name, false, dialogs::displayNameDialog));
-        fields.add(new Field("name.prefix", identity, R.string.hint_prefix,
+        fields.add(new Field("name.prefix", R.string.hint_prefix,
                 R.drawable.ic_prefix, false,
                 () -> dialogs.namePartDialog("prefix", R.string.hint_prefix)));
-        fields.add(new Field("name.given", identity, R.string.hint_given, person, false,
+        fields.add(new Field("name.given", R.string.hint_given, person, false,
                 () -> dialogs.namePartDialog("given", R.string.hint_given)));
-        fields.add(new Field("name.middle", identity, R.string.hint_middle, person, false,
+        fields.add(new Field("name.middle", R.string.hint_middle, person, false,
                 () -> dialogs.namePartDialog("middle", R.string.hint_middle)));
-        fields.add(new Field("name.family", identity, R.string.hint_family, person, false,
+        fields.add(new Field("name.family", R.string.hint_family, person, false,
                 () -> dialogs.namePartDialog("family", R.string.hint_family)));
-        fields.add(new Field("name.suffix", identity, R.string.hint_suffix,
+        fields.add(new Field("name.suffix", R.string.hint_suffix,
                 R.drawable.ic_suffix, false,
                 () -> dialogs.namePartDialog("suffix", R.string.hint_suffix)));
-        fields.add(new Field("gender", identity, R.string.item_gender,
+        fields.add(new Field("gender", R.string.item_gender,
                 R.drawable.ic_gender, false, dialogs::genderDialog));
-        fields.add(new Field("birthday", identity, R.string.hint_birthday,
+        fields.add(new Field("birthday", R.string.hint_birthday,
                 R.drawable.ic_birthday, false, () -> dialogs.pickDate("birthday")));
-        fields.add(new Field("anniversary", identity, R.string.item_anniversary,
+        fields.add(new Field("anniversary", R.string.item_anniversary,
                 R.drawable.ic_anniversary, false, () -> dialogs.pickDate("anniversary")));
 
-        int work = R.string.tab_work;
-        fields.add(new Field("organization.company", work, R.string.hint_company,
+        fields.add(new Field("organization.company", R.string.hint_company,
                 R.drawable.ic_company, false,
                 () -> dialogs.organizationPartDialog("company", R.string.hint_company)));
-        fields.add(new Field("organization.department", work, R.string.hint_department,
+        fields.add(new Field("organization.department", R.string.hint_department,
                 R.drawable.ic_section_work, false,
                 () -> dialogs.organizationPartDialog("department", R.string.hint_department)));
-        fields.add(new Field("title", work, R.string.hint_job_title,
+        fields.add(new Field("title", R.string.hint_job_title,
                 R.drawable.ic_title, false,
                 () -> dialogs.simpleFieldDialog("title", R.string.hint_job_title)));
-        fields.add(new Field("role", work, R.string.hint_role,
+        fields.add(new Field("role", R.string.hint_role,
                 R.drawable.ic_role, false,
                 () -> dialogs.simpleFieldDialog("role", R.string.hint_role)));
 
-        fields.add(new Field("nicknames", R.string.section_nicknames, R.string.item_nickname,
+        fields.add(new Field("nicknames", R.string.item_nickname,
                 R.drawable.ic_section_label, true,
                 () -> dialogs.stringDialog(NICKNAMES, -1)));
-        fields.add(new Field("relations", R.string.section_relations, R.string.item_relation,
+        fields.add(new Field("relations", R.string.item_relation,
                 R.drawable.ic_section_group, true, () -> dialogs.relationDialog(-1)));
-        fields.add(new Field("phones", R.string.section_phones, R.string.item_phone,
+        fields.add(new Field("phones", R.string.item_phone,
                 R.drawable.ic_section_call, true, () -> dialogs.phoneDialog(-1)));
-        fields.add(new Field("emails", R.string.section_emails, R.string.item_email,
+        fields.add(new Field("emails", R.string.item_email,
                 R.drawable.ic_section_mail, true, () -> dialogs.emailDialog(-1)));
-        fields.add(new Field("impps", R.string.section_impps, R.string.item_impp,
+        fields.add(new Field("impps", R.string.item_impp,
                 R.drawable.ic_section_chat, true,
                 () -> dialogs.stringDialog(IMPPS, -1)));
-        fields.add(new Field("addresses", R.string.section_addresses, R.string.item_address,
+        fields.add(new Field("addresses", R.string.item_address,
                 R.drawable.ic_section_location_on, true, () -> dialogs.addressDialog(-1)));
-        fields.add(new Field("websites", R.string.section_websites, R.string.item_website,
+        fields.add(new Field("websites", R.string.item_website,
                 R.drawable.ic_section_language, true,
                 () -> dialogs.stringDialog(WEBSITES, -1)));
-        fields.add(new Field("languages", R.string.section_languages, R.string.item_language,
+        fields.add(new Field("languages", R.string.item_language,
                 R.drawable.ic_section_translate, true,
                 () -> dialogs.stringDialog(LANGUAGES, -1)));
-        fields.add(new Field("notes", R.string.section_notes, R.string.item_note,
+        fields.add(new Field("notes", R.string.item_note,
                 R.drawable.ic_section_notes, true, () -> dialogs.noteDialog(-1)));
 
         return fields;
@@ -402,39 +437,15 @@ public final class ContactForm {
         return field.list || !shown(field.key, filled(field.key));
     }
 
-    /** The main add action (FAB): every field that can still be added. */
+    /** Offers every field that can still be added, its dialog opened. */
     public void addField() {
-        List<Field> offer = new ArrayList<>();
+        List<FieldChooser.Choice> choices = new ArrayList<>();
         for (Field field : catalog()) {
             if (offerable(field)) {
-                offer.add(field);
+                choices.add(new FieldChooser.Choice(field.icon, field.label, field.open));
             }
         }
-        showChooser(offer);
-    }
-
-    /** A section's add action: the chooser filtered to that section. */
-    private void addToSection(int category) {
-        List<Field> offer = new ArrayList<>();
-        for (Field field : catalog()) {
-            if (field.category == category && offerable(field)) {
-                offer.add(field);
-            }
-        }
-        showChooser(offer);
-    }
-
-    /**
-     * Presents the field chooser; a picked field opens its edit dialog.
-     *
-     * <p>A lone option opens straight away; an empty set says everything is
-     * already on the page.
-     */
-    private void showChooser(List<Field> fields) {
-        List<FieldChooser.Choice> choices = new ArrayList<>();
-        for (Field field : fields) {
-            choices.add(new FieldChooser.Choice(field.icon, field.label, field.open));
-        }
+        choices.addAll(offered.get());
         FieldChooser.show(activity, ui, choices);
     }
 
@@ -582,9 +593,10 @@ public final class ContactForm {
                                 divergedItem("phones", at),
                                 () -> dialogs.phoneDialog(at)));
             }
-            // NOTE: keepEmpty renders the section as a bare header (with its
-            // add control) for a fresh contact, no blank placeholder row.
-            section(R.string.section_phones, R.drawable.ic_section_call, items, true);
+            if (items.isEmpty()) {
+                items.add(blankItem(R.string.item_phone, () -> dialogs.phoneDialog(-1)));
+            }
+            section(R.string.section_phones, R.drawable.ic_section_call, items);
         }
 
         if (shown("emails", filled("emails")) || unreviewedList("emails")) {
@@ -600,7 +612,10 @@ public final class ContactForm {
                                 divergedItem("emails", at),
                                 () -> dialogs.emailDialog(at)));
             }
-            section(R.string.section_emails, R.drawable.ic_section_mail, items, true);
+            if (items.isEmpty()) {
+                items.add(blankItem(R.string.item_email, () -> dialogs.emailDialog(-1)));
+            }
+            section(R.string.section_emails, R.drawable.ic_section_mail, items);
         }
 
         if (shown("impps", filled("impps")) || unreviewedList("impps")) {
@@ -747,35 +762,17 @@ public final class ContactForm {
         return false;
     }
 
-    /**
-     * Adds a section: icon, label, an add icon filtered to it, then its items.
-     *
-     * <p>An empty section vanishes.
-     */
+    /** Adds a section: its icon, then its items; an empty one vanishes. */
     private void section(int title, int icon, List<View> items) {
-        section(title, icon, items, false);
+        sections.section(title, icon, items, null, false);
     }
 
-    private void section(int title, int icon, List<View> items, boolean keepEmpty) {
-        sections.section(
-                title,
-                icon,
-                items,
-                addIcon(R.string.contact_add_field, () -> addToSection(title)),
-                keepEmpty);
-    }
-
-    /** The right-aligned add action of a section header. */
-    private View addIcon(int label, Runnable onClick) {
-        ImageView icon = new ImageView(activity);
-        icon.setImageResource(R.drawable.ic_add_entry);
-        icon.setImageTintList(
-                ColorStateList.valueOf(ui.resolveColor(android.R.attr.textColorSecondary)));
-        icon.setContentDescription(getS(label));
-        icon.setBackgroundResource(resolveAttr(android.R.attr.selectableItemBackgroundBorderless));
-        icon.setPadding(ui.dp(6), ui.dp(6), ui.dp(6), ui.dp(6));
-        icon.setOnClickListener(view -> onClick.run());
-        return icon;
+    /**
+     * The row a list shown while it holds nothing stands on, on a new
+     * contact: its name alone, as a name part not filled in yet.
+     */
+    private View blankItem(int title, Runnable onClick) {
+        return entryItem(getS(title), "", null, onClick);
     }
 
     /**
@@ -794,8 +791,6 @@ public final class ContactForm {
             pending.add(key);
             warn = new ImageView(activity);
             warn.setImageResource(R.drawable.ic_diverged);
-            // NOTE: 24dp (not the list's 32dp) so the glyph centres on the
-            // section headers' add-icon column instead of reading off-axis.
             warn.setImageTintList(
                     android.content.res.ColorStateList.valueOf(
                             ui.resolveColor(android.R.attr.colorError)));

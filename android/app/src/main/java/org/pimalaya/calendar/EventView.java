@@ -23,6 +23,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 
 import org.pimalaya.R;
+import org.pimalaya.account.AccountActivation;
 import org.pimalaya.account.LocalBook;
 import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
@@ -48,8 +49,11 @@ import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.ui.Dates;
 import org.pimalaya.ui.FieldChooser;
 import org.pimalaya.ui.Host;
+import org.pimalaya.ui.ItemBar;
+import org.pimalaya.ui.ItemPage;
 import org.pimalaya.ui.Linked;
 import org.pimalaya.ui.Panels;
+import org.pimalaya.ui.Picker;
 import org.pimalaya.ui.Sections;
 
 import java.time.LocalDateTime;
@@ -74,7 +78,7 @@ import java.util.function.Consumer;
  * delete ask the scope: override and {@code EXDATE}, split, or series. In
  * conflict mode both sides show as chips or rows, none dropped unseen.
  */
-public final class EventView {
+public final class EventView implements ItemPage {
     /** What an event's STATUS may be (RFC 5545 3.8.1.11). */
     private static final String[] EVENT_STATUS = {"", "TENTATIVE", "CONFIRMED", "CANCELLED"};
 
@@ -138,13 +142,22 @@ public final class EventView {
     private static final String[] DATES = {"start", "end", "due", "completed"};
 
     /**
-     * Every property the page can edit, in section order: When's, every one
-     * shown, then Details', the title shown and the rest once set or added.
+     * Every property the page can edit, in section order: the title and When's,
+     * every one shown, then Details', each once set or added.
      *
      * <p>The placing date and all-day switch are not here: they are what a
      * component is, so they always show.
      */
     private static final Field[] CATALOG = {
+        new Field(
+                "summary",
+                R.string.event_field_summary,
+                R.string.event_field_summary,
+                R.drawable.ic_field_title,
+                Kind.TEXT,
+                EVENT,
+                TODO,
+                JOURNAL),
         new Field(
                 "end",
                 R.string.event_section_when,
@@ -159,15 +172,6 @@ public final class EventView {
                 R.drawable.ic_field_schedule,
                 Kind.DATE,
                 TODO),
-        new Field(
-                "summary",
-                R.string.event_section_details,
-                R.string.event_field_summary,
-                R.drawable.ic_title,
-                Kind.TEXT,
-                EVENT,
-                TODO,
-                JOURNAL),
         new Field(
                 "description",
                 R.string.event_section_details,
@@ -246,6 +250,7 @@ public final class EventView {
     CalendarList list;
 
     private final Sections sections;
+    private final ItemBar bar;
 
     /** The panel the page goes back to: the agenda, else the tasks. */
     private int back = Panels.CALENDAR;
@@ -331,16 +336,18 @@ public final class EventView {
         this.host = host;
         this.parts = parts;
         this.linked = linked;
-        this.sections =
-                new Sections(host, (LinearLayout) host.findViewById(R.id.event_view_page));
+        this.sections = Sections.lines(host, host.findViewById(R.id.event_view_page));
+        this.bar =
+                new ItemBar(
+                        host,
+                        host.findViewById(R.id.event_save),
+                        host.findViewById(R.id.event_actions),
+                        this);
     }
 
-    /** What the bar calls the entry: its summary, else its kind. */
-    public String title() {
-        String summary = value(EventEdit.Field.SUMMARY);
-        return summary.isEmpty()
-                ? host.getString(CalendarList.componentName(component()))
-                : summary;
+    /** The page's bar, which asks before the page is left. */
+    public ItemBar bar() {
+        return bar;
     }
 
     /**
@@ -390,7 +397,7 @@ public final class EventView {
 
     /**
      * Starts an entry in the default calendar of the account in view, else
-     * the first writable one; the form switches it when there are several.
+     * asks which one; the form switches it when there are several.
      *
      * <p>A read-only calendar is never offered.
      */
@@ -418,21 +425,34 @@ public final class EventView {
                         PimdirSummary.CALENDAR,
                         collections,
                         MergedFilter.of(host, PimDomain.CALENDAR)::accepts);
+        // NOTE: the page's calendar row switches among every calendar taking
+        // events, a default taken without asking included.
         List<EventStore.StoredCalendar> targets = new ArrayList<>();
-        if (choice.direct != null) {
-            targets.add(byId.get(choice.direct.id));
-        } else {
-            for (PimdirCollections.Stored collection : choice.offered) {
+        for (PimdirCollections.Stored collection : DefaultCollection.writable(collections)) {
+            if (AccountActivation.enabled(host, collection.accountEmail)) {
                 targets.add(byId.get(collection.id));
             }
         }
         targets.removeIf(Objects::isNull);
-        if (targets.isEmpty()) {
+        if (choice.direct != null && byId.containsKey(choice.direct.id)) {
+            compose(byId.get(choice.direct.id), targets);
+            return;
+        }
+        List<EventStore.StoredCalendar> offered = new ArrayList<>();
+        for (PimdirCollections.Stored collection : choice.offered) {
+            offered.add(byId.get(collection.id));
+        }
+        offered.removeIf(Objects::isNull);
+        if (offered.isEmpty()) {
             host.toast(host.getString(R.string.event_no_calendar));
             return;
         }
-        int preselected = choice.direct == null ? Math.max(0, choice.preselected) : 0;
-        compose(targets.get(Math.min(preselected, targets.size() - 1)), targets);
+        Picker.one(
+                host,
+                R.string.calendar_target_title,
+                offered,
+                calendar -> host.ui.twoLine(calendar.name, calendar.accountEmail),
+                calendar -> compose(calendar, targets));
     }
 
     /** Opens the page on an agenda row, in conflict mode if conflicted. */
@@ -680,6 +700,7 @@ public final class EventView {
         alarms = alarmsOf(event);
         openedAlarms = alarms == null ? null : List.copyOf(alarms);
 
+        bar.busy(false);
         render();
         host.show(Panels.EVENT_VIEW);
     }
@@ -749,14 +770,52 @@ public final class EventView {
         return detail != null;
     }
 
-    /** Whether the page is on an entry the server has never seen. */
-    public boolean creating() {
-        return creating;
+    /** Whether the page may write back: read, on a writable calendar. */
+    @Override
+    public boolean writable() {
+        return readable() && writes();
     }
 
-    /** Whether the page may write back: read, on a writable calendar. */
-    public boolean editable() {
-        return readable() && writes();
+    @Override
+    public boolean deletable() {
+        return writable() && !creating;
+    }
+
+    /** Whether something can be added: a field, or a link once it is stored. */
+    @Override
+    public boolean extensible() {
+        return readable() && (writes() || !creating);
+    }
+
+    /** Whether nothing awaits review. */
+    @Override
+    public boolean settled() {
+        return merge == null || reviewed.size() == merge.conflicts().size();
+    }
+
+    /** A conflict's resolution is one even with nothing edited beside it. */
+    @Override
+    public boolean savable() {
+        return merge != null || changed() || alarmsChanged();
+    }
+
+    @Override
+    public boolean unsaved() {
+        return writable()
+                && (staleWrite() || !reviewed.isEmpty() || changed() || alarmsChanged());
+    }
+
+    /**
+     * Whether the page settles a write a sync made stale ({@link #openStale}),
+     * an edit only the page holds.
+     */
+    private boolean staleWrite() {
+        return conflict != null && conflict.ifMatch != null;
+    }
+
+    @Override
+    public int loss() {
+        return staleWrite() ? R.string.event_discard_confirm : R.string.item_discard_confirm;
     }
 
     /** Whether the calendar takes event writes: every remote one does. */
@@ -781,33 +840,22 @@ public final class EventView {
                     R.drawable.ic_section_notes,
                     rows,
                     null,
-                    true);
+                    false);
+            bar.draw();
             return;
         }
 
+        titleSection();
         conflicts();
         when();
-        section(R.string.event_section_details, R.drawable.ic_section_notes);
+        details();
         alarmSection();
         people();
         if (!creating) {
             linked.section(sections, EventStore.endpointOf(event), this::render);
         }
 
-        host.updateBarTitle(title());
-        if (host.screen == Panels.EVENT_VIEW) {
-            gate();
-        }
-    }
-
-    /** Gates the save: in conflict mode, until every conflict is reviewed. */
-    public void gate() {
-        host.gateSave(settled(), R.drawable.ic_check, R.string.event_save);
-    }
-
-    /** Whether nothing awaits review. */
-    private boolean settled() {
-        return merge == null || reviewed.size() == merge.conflicts().size();
+        bar.draw();
     }
 
     /**
@@ -894,16 +942,30 @@ public final class EventView {
 
         sections.section(
                 R.string.event_section_when,
-                CalendarList.glyphOf(component()),
+                R.drawable.ic_field_schedule,
                 rows,
                 null,
-                true);
+                false);
     }
 
-    /** One catalog section: its set (or revealed) fields, and its add. */
-    private void section(int title, int icon) {
-        List<View> rows = rowsOf(title);
-        sections.section(title, icon, rows, addIcon(title), false);
+    /** The title, under the calendar as the name is under a contact's book. */
+    private void titleSection() {
+        sections.section(
+                R.string.event_field_summary,
+                R.drawable.ic_field_title,
+                rowsOf(R.string.event_field_summary),
+                null,
+                false);
+    }
+
+    /** What else describes the entry, each once set or revealed. */
+    private void details() {
+        sections.section(
+                R.string.event_section_details,
+                R.drawable.ic_section_notes,
+                rowsOf(R.string.event_section_details),
+                null,
+                false);
     }
 
     /** The rows of one section: set fields, plus those added this session. */
@@ -962,7 +1024,7 @@ public final class EventView {
     }
 
     /**
-     * The first card: the entry's calendar and account, a dropdown naming
+     * The first section: the entry's calendar and account, a dropdown naming
      * each calendar with its account while a new entry may go to several.
      */
     private void calendarSection() {
@@ -984,24 +1046,16 @@ public final class EventView {
 
     /** Asks which calendar a new entry goes to. */
     private void pickCalendar() {
-        CharSequence[] labels = new CharSequence[targets.size()];
-        for (int index = 0; index < targets.size(); index++) {
-            EventStore.StoredCalendar target = targets.get(index);
-            labels[index] = host.ui.twoLine(target.name, target.accountEmail);
-        }
-        new android.app.AlertDialog.Builder(host)
-                .setTitle(R.string.event_field_calendar)
-                .setSingleChoiceItems(
-                        labels,
-                        Math.max(0, targets.indexOf(calendar)),
-                        (dialog, which) -> {
-                            dialog.dismiss();
-                            if (targets.get(which) != calendar) {
-                                switchCalendar(targets.get(which));
-                            }
-                        })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        Picker.one(
+                host,
+                R.string.calendar_target_title,
+                targets,
+                target -> host.ui.twoLine(target.name, target.accountEmail),
+                target -> {
+                    if (target != calendar) {
+                        switchCalendar(target);
+                    }
+                });
     }
 
     /**
@@ -1037,8 +1091,8 @@ public final class EventView {
 
     /**
      * The alarms, each a row saying its type and when it rings over its
-     * message, recipients and repeats, and an add button; none where the
-     * page does not edit them ({@link #alarmsOf}).
+     * message, recipients and repeats; none where the page does not edit
+     * them ({@link #alarmsOf}).
      */
     private void alarmSection() {
         if (alarms == null) {
@@ -1062,8 +1116,8 @@ public final class EventView {
                 R.string.event_section_alarms,
                 R.drawable.ic_section_alarm,
                 rows,
-                addButton(() -> alarmForm(-1)),
-                true);
+                null,
+                false);
     }
 
     /**
@@ -1633,31 +1687,12 @@ public final class EventView {
                 : R.string.event_field_start;
     }
 
-    /** A section header's add action, filtered to that section. */
-    private View addIcon(int section) {
-        return addButton(() -> addField(section));
-    }
-
-    /** A section header's add button, running {@code onAdd}. */
-    private View addButton(Runnable onAdd) {
-        ImageView icon = new ImageView(host);
-        icon.setImageResource(R.drawable.ic_add_entry);
-        icon.setImageTintList(ColorStateList.valueOf(
-                        host.ui.resolveColor(android.R.attr.textColorSecondary)));
-        icon.setContentDescription(host.getString(R.string.contact_add_field));
-        icon.setBackgroundResource(
-                host.ui.resolveAttr(android.R.attr.selectableItemBackgroundBorderless));
-        icon.setPadding(host.dp(6), host.dp(6), host.dp(6), host.dp(6));
-        icon.setOnClickListener(view -> onAdd.run());
-        return icon;
-    }
-
-    /** The same, filtered to one section when a header asked. */
-    private void addField(int section) {
+    /** Offers the fields not shown yet, an alarm and a link. */
+    @Override
+    public void addField() {
         List<FieldChooser.Choice> choices = new ArrayList<>();
         for (Field field : CATALOG) {
-            boolean mine = section == 0 || field.section == section;
-            if (mine && field.of(component()) && !shown(field)) {
+            if (writes() && field.of(component()) && !shown(field)) {
                 choices.add(
                         new FieldChooser.Choice(
                                 field.icon,
@@ -1668,6 +1703,16 @@ public final class EventView {
                                     edit(field);
                                 }));
             }
+        }
+        if (alarms != null) {
+            choices.add(
+                    new FieldChooser.Choice(
+                            R.drawable.ic_section_alarm,
+                            R.string.event_field_alarm,
+                            () -> alarmForm(-1)));
+        }
+        if (!creating) {
+            choices.add(linked.choice(EventStore.endpointOf(event), this::render));
         }
         FieldChooser.show(host, host.ui, choices);
     }
@@ -2339,6 +2384,7 @@ public final class EventView {
      * {@code If-None-Match}, an edit by the ETag it was read at, not whatever
      * arrived since. On a series occurrence it first asks the scope.
      */
+    @Override
     public void save() {
         if (detail == null) {
             host.toast(host.getString(R.string.event_unreadable));
@@ -2411,7 +2457,7 @@ public final class EventView {
         Map<Integer, EventSide> chosen = new HashMap<>(picks);
         List<EventAlarm> alarmed = alarmsChanged() ? List.copyOf(alarms) : null;
 
-        host.setAuthLoading(R.id.fab, R.id.fab_progress, true);
+        bar.busy(true);
         host.io.execute(
                 () -> {
                     CalendarStager stager = new CalendarStager(parts.pimdir(), parts.clients());
@@ -2469,7 +2515,7 @@ public final class EventView {
                     EventStore.StoredEvent left = fresh;
                     host.postAlive(
                             () -> {
-                                host.setAuthLoading(R.id.fab, R.id.fab_progress, false);
+                                bar.busy(false);
                                 if (outcome != null) {
                                     host.showError(outcome, R.string.event_save_failed);
                                     return;
@@ -2500,20 +2546,11 @@ public final class EventView {
     }
 
     /**
-     * Leaves the page by its back, where it came from; on a write a sync
-     * made stale ({@link #openStale}), whose edit only the page holds, it
-     * asks first.
+     * Leaves the page by its back, where it came from, asking first when
+     * something changed.
      */
     public void leave() {
-        if (conflict == null || conflict.ifMatch == null) {
-            host.showBack(back);
-            return;
-        }
-        new AlertDialog.Builder(host)
-                .setMessage(R.string.event_discard_confirm)
-                .setPositiveButton(R.string.compose_discard, (dialog, which) -> host.showBack(back))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        bar.leave(() -> host.show(back));
     }
 
     /** After a write landed: the lists reloaded, back where the page was. */
@@ -2522,7 +2559,7 @@ public final class EventView {
         if (afterWrite != null) {
             afterWrite.run();
         }
-        host.showBack(back);
+        host.show(back);
     }
 
     /**
@@ -2550,7 +2587,8 @@ public final class EventView {
      *
      * <p>On a series occurrence, the question is which occurrences.
      */
-    public void confirmDelete() {
+    @Override
+    public void delete() {
         if (!writes()) {
             host.toast(host.getString(R.string.event_read_only));
             return;
@@ -2597,7 +2635,7 @@ public final class EventView {
      */
     private void delete(EventScope scope) {
         if (creating) {
-            host.showBack(Panels.CALENDAR);
+            host.show(Panels.CALENDAR);
             return;
         }
         if (scope != EventScope.ALL && !settled()) {
@@ -2612,7 +2650,7 @@ public final class EventView {
         EventStore.StoredConflict settling = conflict;
         Map<Integer, EventSide> chosen = new HashMap<>(picks);
 
-        host.setAuthLoading(R.id.fab, R.id.fab_progress, true);
+        bar.busy(true);
         host.io.execute(
                 () -> {
                     Exception failure = null;
@@ -2643,7 +2681,7 @@ public final class EventView {
                     EventStore.StoredEvent left = fresh;
                     host.postAlive(
                             () -> {
-                                host.setAuthLoading(R.id.fab, R.id.fab_progress, false);
+                                bar.busy(false);
                                 if (outcome != null) {
                                     host.showError(outcome, R.string.event_delete_failed);
                                     return;

@@ -317,9 +317,12 @@ public class WritesAfterAPassTest {
                         "BEGIN:VALARM\r\nACTION:DISPLAY\r\nDESCRIPTION:Lunch\r\n"
                                 + "TRIGGER:-PT1H\r\nEND:VALARM\r\nEND:VEVENT"));
         sync(calendar, "https://dav.example.com/");
-        View add = actionOf(host.findViewById(R.id.event_view_page), R.string.event_section_alarms);
-        assertNotNull("the alarms card has an add button", add);
-        add.performClick();
+        host.eventView.addField();
+        clickable(
+                        ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView(),
+                        host.getString(R.string.event_field_alarm))
+                .performClick();
+        shadowOf(Looper.getMainLooper()).idle();
         AlertDialog form = ShadowAlertDialog.getLatestAlertDialog();
         form.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         shadowOf(Looper.getMainLooper()).idle();
@@ -439,7 +442,7 @@ public class WritesAfterAPassTest {
 
         serveEntry(LUNCH.replace("SUMMARY:Lunch\r\n", "SUMMARY:Lunch\r\nLOCATION:Room 4\r\n"));
         sync(calendar, "https://dav.example.com/");
-        host.eventView.confirmDelete();
+        host.eventView.delete();
         ShadowAlertDialog.getLatestAlertDialog()
                 .getButton(AlertDialog.BUTTON_POSITIVE)
                 .performClick();
@@ -528,13 +531,10 @@ public class WritesAfterAPassTest {
             shadowOf(Looper.getMainLooper()).idle();
         }
         rowOf(page, host.getString(R.string.task_section_calendar)).performClick();
-        AlertDialog calendars = ShadowAlertDialog.getLatestAlertDialog();
-        CharSequence[] offered = shadowOf(calendars).getItems();
-        for (int index = 0; index < offered.length; index++) {
-            if (offered[index].toString().contains("Errands")) {
-                shadowOf(calendars).clickOnItem(index);
-            }
-        }
+        clickable(
+                        ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.picker_rows),
+                        "Errands\n" + EMAIL)
+                .performClick();
         shadowOf(Looper.getMainLooper()).idle();
         clickable(page, host.getString(R.string.clarify_save_next)).performClick();
         settle();
@@ -708,30 +708,6 @@ public class WritesAfterAPassTest {
         first(dialog.getWindow().getDecorView()).setText(value);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-    }
-
-    /** The action of the card headed {@code title}, null when none. */
-    private View actionOf(View view, int title) {
-        if (view instanceof TextView
-                && host.getString(title).contentEquals(((TextView) view).getText())) {
-            ViewGroup header = (ViewGroup) view.getParent();
-            for (int index = 0; index < header.getChildCount(); index++) {
-                if (header.getChildAt(index).hasOnClickListeners()) {
-                    return header.getChildAt(index);
-                }
-            }
-            return null;
-        }
-        if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int index = 0; index < group.getChildCount(); index++) {
-                View found = actionOf(group.getChildAt(index), title);
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
     }
 
     /** The nearest clickable holder of a text reading {@code text}. */

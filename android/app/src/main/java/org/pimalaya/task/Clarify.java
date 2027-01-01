@@ -19,6 +19,7 @@ import org.pimalaya.client.TaskEdit;
 import org.pimalaya.ui.Faces;
 import org.pimalaya.ui.Host;
 import org.pimalaya.ui.Panels;
+import org.pimalaya.ui.Picker;
 import org.pimalaya.ui.Sections;
 
 import java.util.ArrayList;
@@ -98,7 +99,7 @@ public final class Clarify {
                             () -> {
                                 targets = read;
                                 begin();
-                                host.showInstant(Panels.CLARIFY);
+                                host.show(Panels.CLARIFY);
                             });
                 });
     }
@@ -385,20 +386,15 @@ public final class Clarify {
     }
 
     private void pickTarget() {
-        CharSequence[] labels = new CharSequence[targets.size()];
-        int checked = 0;
-        for (int index = 0; index < targets.size(); index++) {
-            EventStore.StoredCalendar target = targets.get(index);
-            labels[index] =
-                    host.getString(R.string.capture_target_item, target.name, target.accountEmail);
-            if (target.id.equals(answer.target.id)) {
-                checked = index;
-            }
-        }
-        TaskDialogs.pick(host, R.string.task_section_calendar, labels, checked, picked -> {
-            answer.target = targets.get(picked);
-            render();
-        });
+        Picker.one(
+                host,
+                R.string.calendar_target_title,
+                targets,
+                target -> host.ui.twoLine(target.name, target.accountEmail),
+                picked -> {
+                    answer.target = picked;
+                    render();
+                });
     }
 
     /** Leaves the item first in line for the next pass, and moves on. */
@@ -577,7 +573,7 @@ public final class Clarify {
     private void next() {
         if (queue.isEmpty()) {
             list.reload();
-            host.showInstant(Panels.TASKS);
+            host.show(Panels.TASKS);
             return;
         }
         begin();

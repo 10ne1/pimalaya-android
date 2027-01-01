@@ -357,12 +357,13 @@ public class ContactFormTest {
         return activity.findViewById(R.id.contact_form);
     }
 
-    /** The section card headed so. */
-    private View card(int section) {
+    /** The section whose icon is described so. */
+    private View section(int section) {
         String title = activity.getString(section);
         ViewGroup container = (ViewGroup) container();
         for (int index = 0; index < container.getChildCount(); index++) {
-            if (title.equals(firstText(container.getChildAt(index)))) {
+            ImageView glyph = find(container.getChildAt(index), ImageView.class);
+            if (glyph != null && title.contentEquals(glyph.getContentDescription())) {
                 return container.getChildAt(index);
             }
         }
@@ -372,7 +373,7 @@ public class ContactFormTest {
     /** Taps the section's row titled so, then records the dialog it opens. */
     private void openTitled(int section, int title) {
         String text = activity.getString(title);
-        for (View row : rows(card(section))) {
+        for (View row : rows(section(section))) {
             if (text.equals(firstText(row))) {
                 tap(text, row);
                 return;
@@ -383,7 +384,7 @@ public class ContactFormTest {
 
     /** Taps the section's nth row, then records the dialog it opens. */
     private void openAt(int section, int index) {
-        tap(activity.getString(section) + " " + index, rows(card(section)).get(index));
+        tap(activity.getString(section) + " " + index, rows(section(section)).get(index));
     }
 
     private void tap(String what, View row) {
@@ -521,7 +522,7 @@ public class ContactFormTest {
         shadowOf(Looper.getMainLooper()).idle();
     }
 
-    /** Records the page: section headers, rows and their glyphs, in order. */
+    /** Records the page: each section's icon, its rows and glyphs, in order. */
     private void page() {
         StringBuilder line = new StringBuilder("  page");
         dump(container(), line);
@@ -563,6 +564,10 @@ public class ContactFormTest {
                             : shadowOf(image.getDrawable()).getCreatedFromResId();
             line.append(" i:")
                     .append(id > 0 ? activity.getResources().getResourceEntryName(id) : "?")
+                    .append(
+                            image.getContentDescription() == null
+                                    ? ""
+                                    : "(" + image.getContentDescription() + ")")
                     .append(image.hasOnClickListeners() ? "+" : "");
             return;
         }

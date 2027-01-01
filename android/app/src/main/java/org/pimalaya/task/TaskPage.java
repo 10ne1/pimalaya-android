@@ -22,7 +22,10 @@ import org.pimalaya.client.Task;
 import org.pimalaya.client.TaskEdit;
 import org.pimalaya.ui.FieldChooser;
 import org.pimalaya.ui.Host;
+import org.pimalaya.ui.ItemBar;
+import org.pimalaya.ui.ItemPage;
 import org.pimalaya.ui.Panels;
+import org.pimalaya.ui.Picker;
 import org.pimalaya.ui.Sections;
 
 import java.util.ArrayList;
@@ -32,6 +35,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * A task's page, on the entry page's shape (EventView): its details, when it
@@ -40,11 +44,11 @@ import java.util.function.BiConsumer;
  * empty, its calendar picked among those taking tasks, saved as one create.
  *
  * <p>Each row opens a dialog; a field the task has not got stays hidden until
- * its section's add button reveals it. The working values start as opened; a
+ * the page's Add field reveals it. The working values start as opened; a
  * save sends only what moved, so what another client set and this page does
  * not show survives (the bridge patches the object, never rebuilds it).
  */
-public final class TaskPage {
+public final class TaskPage implements ItemPage {
     /**
      * Opens the entry page on a task write a sync made stale whose merge asks
      * something, going back to {@code back}, {@code then} run once it is
@@ -91,7 +95,7 @@ public final class TaskPage {
         R.string.task_priority_low,
     };
 
-    /** The fields a section's add button reveals, by key. */
+    /** The fields the page can show, by key. */
     private static final String NOTES = "notes";
 
     private static final String PRIORITY = "priority";
@@ -104,6 +108,7 @@ public final class TaskPage {
     private final TasksList list;
     private final TaskWrites writes;
     private final Sections sections;
+    private final ItemBar bar;
 
     /** Opens a mail by its collection and link id. */
     private final BiConsumer<String, String> openMail;
@@ -133,8 +138,24 @@ public final class TaskPage {
     private String contactName;
     private String contactAddress;
 
-    /** The empty fields an add button revealed since the page opened. */
+    /** The empty fields Add field revealed since the page opened. */
     private final Set<String> revealed = new HashSet<>();
+
+    /** What the page holds, which a save writes. */
+    private record Values(
+            String summary,
+            String description,
+            String status,
+            String listed,
+            List<String> categories,
+            String parent,
+            String due,
+            String priority,
+            String contactName,
+            String contactAddress) {}
+
+    /** What the page held when it opened, to tell what changed since. */
+    private Values asOpened;
 
     /**
      * The page over {@code list}'s load; {@code openMail} opens a source,
@@ -152,35 +173,102 @@ public final class TaskPage {
         this.writes = new TaskWrites(parts);
         this.openMail = openMail;
         this.conflicted = conflicted;
-        this.sections = new Sections(host, (LinearLayout) host.findViewById(R.id.task_page));
+        this.sections = Sections.lines(host, host.findViewById(R.id.task_page));
+        this.bar =
+                new ItemBar(
+                        host,
+                        host.findViewById(R.id.task_save),
+                        host.findViewById(R.id.task_actions),
+                        this);
     }
 
-    /** The panel the page goes back to. */
-    public int back() {
-        return back;
+    /** The page's bar, which asks before the page is left. */
+    public ItemBar bar() {
+        return bar;
     }
 
-    /** What the bar calls the page: the task's title, New task while unnamed. */
-    public String title() {
-        if (summary == null || summary.isEmpty()) {
-            return host.getString(opened == null ? R.string.task_new : R.string.event_untitled);
-        }
-        return summary;
+    /** Leaves the page by its back, to where it was opened from. */
+    public void leave() {
+        bar.leave(() -> host.show(back));
+    }
+
+    private Values values() {
+        return new Values(
+                summary,
+                description,
+                status,
+                listed,
+                List.copyOf(categories),
+                parent,
+                due,
+                priority,
+                contactName,
+                contactAddress);
+    }
+
+    @Override
+    public boolean deletable() {
+        return opened != null;
+    }
+
+    @Override
+    public boolean extensible() {
+        return true;
+    }
+
+    @Override
+    public boolean writable() {
+        return true;
+    }
+
+    @Override
+    public boolean settled() {
+        return true;
+    }
+
+    @Override
+    public boolean savable() {
+        return !values().equals(asOpened);
+    }
+
+    @Override
+    public boolean unsaved() {
+        return savable();
     }
 
     /**
-     * Opens the page on a new task, going back to {@code from}: empty, in the
-     * calendar the last one went to.
+     * Opens the page on a new task, going back to {@code from}, once its
+     * calendar is picked when several take tasks.
      */
     public void openNew(int from) {
-        openNew(from, Task.NEXT);
+        targets(
+                found -> {
+                    if (found.size() == 1) {
+                        openNew(from, Task.NEXT, found, found.get(0));
+                        return;
+                    }
+                    Picker.one(
+                            host,
+                            R.string.calendar_target_title,
+                            found,
+                            this::label,
+                            picked -> openNew(from, Task.NEXT, found, picked));
+                });
     }
 
     /**
-     * Opens the page on a new task in {@code state}, Inbox for a capture
-     * (the widget, the launcher shortcut), {@link Task#NEXT} for none.
+     * Opens the page on a capture (the widget, the launcher shortcut): a new
+     * task in the Inbox, in the calendar the last one went to, nothing asked.
      */
-    public void openNew(int from, String state) {
+    public void openCapture(int from) {
+        targets(found -> openNew(from, Task.INBOX, found, found.get(0)));
+    }
+
+    /**
+     * Reads the calendars taking tasks, the one the last task went to first,
+     * for {@code then}; says so when there is none.
+     */
+    private void targets(Consumer<List<EventStore.StoredCalendar>> then) {
         host.io.execute(
                 () -> {
                     List<EventStore.StoredCalendar> found = list.store().targets(host);
@@ -190,25 +278,37 @@ public final class TaskPage {
                                     host.toast(host.getString(R.string.capture_no_calendar));
                                     return;
                                 }
-                                opened = null;
-                                targets = found;
-                                target = found.get(0);
-                                back = from;
-                                summary = "";
-                                description = "";
-                                status = STATUSES[0];
-                                listed = state;
-                                categories = new ArrayList<>();
-                                parent = "";
-                                due = "";
-                                priority = "";
-                                contactName = "";
-                                contactAddress = "";
-                                revealed.clear();
-                                render();
-                                host.show(Panels.TASK);
+                                then.accept(found);
                             });
                 });
+    }
+
+    /** A calendar as the dialogs name it, over its account. */
+    private CharSequence label(EventStore.StoredCalendar calendar) {
+        return host.ui.twoLine(calendar.name, calendar.accountEmail);
+    }
+
+    private void openNew(
+            int from,
+            String state,
+            List<EventStore.StoredCalendar> found,
+            EventStore.StoredCalendar picked) {
+        opened = null;
+        targets = found;
+        target = picked;
+        back = from;
+        summary = "";
+        description = "";
+        status = STATUSES[0];
+        listed = state;
+        categories = new ArrayList<>();
+        parent = "";
+        due = "";
+        priority = "";
+        contactName = "";
+        contactAddress = "";
+        start();
+        host.show(Panels.TASK);
     }
 
     /** Opens the page on a task, from the Tasks tab. */
@@ -234,9 +334,16 @@ public final class TaskPage {
         priority = priorityOf(task);
         contactName = task.contactName();
         contactAddress = task.contactAddress();
-        revealed.clear();
-        render();
+        start();
         host.show(Panels.TASK);
+    }
+
+    /** Draws the page on the values just read, nothing changed yet. */
+    private void start() {
+        revealed.clear();
+        asOpened = values();
+        bar.busy(false);
+        render();
     }
 
     /** A task's parent {@code UID} as the page holds it, empty for none. */
@@ -264,7 +371,7 @@ public final class TaskPage {
         return STATUSES[0];
     }
 
-    /** Whether a field shows: it holds a value, or an add button revealed it. */
+    /** Whether a field shows: it holds a value, or Add field revealed it. */
     private boolean shows(String field) {
         if (revealed.contains(field)) {
             return true;
@@ -290,12 +397,14 @@ public final class TaskPage {
     }
 
     /**
-     * The page as the entry page lays it: the calendar first, then how the
-     * task is organised, its details, its progress, the mail it came from.
+     * The page as the entry page lays it: the calendar first, the title, then
+     * how the task is organised, its details, its progress, the mail it came
+     * from.
      */
     private void render() {
         sections.clear();
         calendar();
+        titleSection();
         organise();
         details();
         progress();
@@ -311,6 +420,7 @@ public final class TaskPage {
             sections.section(
                     R.string.task_section_from, R.drawable.ic_section_mail, source, null, false);
         }
+        bar.draw();
     }
 
     /** Its calendar; a new task picks it here. */
@@ -328,13 +438,9 @@ public final class TaskPage {
                 R.string.task_section_calendar, R.drawable.ic_domain_calendar, where, null, false);
     }
 
-    /**
-     * The title, then the notes, the priority and the due date once set or
-     * revealed.
-     */
-    private void details() {
-        List<View> rows = new ArrayList<>();
-        rows.add(
+    /** The title, under the calendar as the name is under a contact's book. */
+    private void titleSection() {
+        View row =
                 sections.row(
                         host.getString(R.string.event_field_summary),
                         summary.isEmpty() ? host.getString(R.string.event_unset) : summary,
@@ -343,8 +449,14 @@ public final class TaskPage {
                                 host, R.string.event_field_summary, summary, false, value -> {
                                     summary = value;
                                     render();
-                                    host.updateBarTitle(title());
-                                })));
+                                }));
+        sections.section(
+                R.string.event_field_summary, R.drawable.ic_field_title, List.of(row), null, false);
+    }
+
+    /** The notes, the priority and the due date, each once set or revealed. */
+    private void details() {
+        List<View> rows = new ArrayList<>();
         if (shows(NOTES)) {
             rows.add(
                     sections.row(
@@ -375,8 +487,8 @@ public final class TaskPage {
                 R.string.event_section_details,
                 R.drawable.ic_section_notes,
                 rows,
-                addIcon(NOTES, PRIORITY, DUE),
-                true);
+                null,
+                false);
     }
 
     /** The status: to do, in progress, done or cancelled ({@code STATUS}). */
@@ -388,7 +500,7 @@ public final class TaskPage {
                         host.getString(STATUS_LABELS[indexOf(STATUSES, status)]),
                         null,
                         this::pickStatus));
-        sections.section(R.string.event_section_progress, R.drawable.ic_check, rows, null, true);
+        sections.section(R.string.event_section_progress, R.drawable.ic_check, rows, null, false);
     }
 
     /**
@@ -452,8 +564,8 @@ public final class TaskPage {
                 R.string.task_section_organise,
                 R.drawable.ic_folder_open,
                 rows,
-                addIcon(CONTACT, PARENT),
-                true);
+                null,
+                false);
     }
 
     /** {@code value}, or the unset placeholder when empty. */
@@ -470,26 +582,11 @@ public final class TaskPage {
         return 0;
     }
 
-    /**
-     * A section header's add action: the fields of {@code fields} not shown
-     * yet, the one picked revealed and opened.
-     */
-    private View addIcon(String... fields) {
-        ImageView icon = new ImageView(host);
-        icon.setImageResource(R.drawable.ic_add_entry);
-        icon.setImageTintList(ColorStateList.valueOf(
-                        host.ui.resolveColor(android.R.attr.textColorSecondary)));
-        icon.setContentDescription(host.getString(R.string.contact_add_field));
-        icon.setBackgroundResource(
-                host.ui.resolveAttr(android.R.attr.selectableItemBackgroundBorderless));
-        icon.setPadding(host.dp(6), host.dp(6), host.dp(6), host.dp(6));
-        icon.setOnClickListener(view -> addField(fields));
-        return icon;
-    }
-
-    private void addField(String... fields) {
+    /** Offers the fields not shown yet, the one picked revealed and opened. */
+    @Override
+    public void addField() {
         List<FieldChooser.Choice> choices = new ArrayList<>();
-        for (String field : fields) {
+        for (String field : new String[] {NOTES, PRIORITY, DUE, CONTACT, PARENT}) {
             if (!shows(field)) {
                 choices.add(
                         new FieldChooser.Choice(
@@ -724,7 +821,10 @@ public final class TaskPage {
     }
 
     private void openSource() {
-        String source = opened.task.source();
+        bar.leave(() -> openMailOf(opened.task.source()));
+    }
+
+    private void openMailOf(String source) {
         host.io.execute(
                 () -> {
                     String[] found = list.store().mailOf(source);
@@ -757,19 +857,15 @@ public final class TaskPage {
 
     /** Picks the calendar a new task goes to, among those taking tasks. */
     private void pickTarget() {
-        CharSequence[] labels = new CharSequence[targets.size()];
-        int checked = 0;
-        for (int index = 0; index < targets.size(); index++) {
-            EventStore.StoredCalendar calendar = targets.get(index);
-            labels[index] = host.ui.twoLine(calendar.name, calendar.accountEmail);
-            if (calendar.id.equals(target.id)) {
-                checked = index;
-            }
-        }
-        TaskDialogs.pick(host, R.string.task_section_calendar, labels, checked, picked -> {
-            target = targets.get(picked);
-            render();
-        });
+        Picker.one(
+                host,
+                R.string.calendar_target_title,
+                targets,
+                this::label,
+                picked -> {
+                    target = picked;
+                    render();
+                });
     }
 
     /**
@@ -781,7 +877,6 @@ public final class TaskPage {
             TaskDialogs.text(host, R.string.event_field_summary, summary, false, value -> {
                 summary = value;
                 render();
-                host.updateBarTitle(title());
             });
             return;
         }
@@ -814,6 +909,7 @@ public final class TaskPage {
     }
 
     /** Saves what moved since the page opened, or files a new task. */
+    @Override
     public void save() {
         if (opened == null) {
             create();
@@ -856,7 +952,7 @@ public final class TaskPage {
      */
     private void write(TaskEdit edit) {
         TaskStore.Stored stored = opened;
-        host.setAuthLoading(R.id.fab, R.id.fab_progress, true);
+        bar.busy(true);
         host.io.execute(
                 () -> {
                     Exception failure = null;
@@ -879,7 +975,7 @@ public final class TaskPage {
                     StaleEdit merged = stale;
                     host.postAlive(
                             () -> {
-                                host.setAuthLoading(R.id.fab, R.id.fab_progress, false);
+                                bar.busy(false);
                                 if (outcome != null) {
                                     host.showError(outcome, R.string.task_save_failed);
                                     return;
@@ -894,9 +990,24 @@ public final class TaskPage {
                                     host.toast(host.getString(R.string.conflict_auto_resolved));
                                 }
                                 list.reload();
-                                host.showBack(back);
+                                host.show(back);
                             });
                 });
+    }
+
+    /** Asks, then deletes the task as the list's selection does. */
+    @Override
+    public void delete() {
+        TaskStore.Stored stored = opened;
+        new AlertDialog.Builder(host)
+                .setMessage(
+                        host.getResources()
+                                .getQuantityString(R.plurals.task_batch_delete_confirm, 1, 1))
+                .setPositiveButton(
+                        R.string.action_delete,
+                        (dialog, which) -> run(() -> writes.remove(stored), stored.event.id))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     /** A write the page waits on: off the main thread, then back on success. */
@@ -904,27 +1015,40 @@ public final class TaskPage {
         void run() throws Exception;
     }
 
+    /**
+     * Runs a write, then goes back. One a sync made stale (a delete, which
+     * no merge carries) goes back too, the list reading the task as the sync
+     * left it, for the person to delete what they then see.
+     */
     private void run(Write write, String what) {
-        host.setAuthLoading(R.id.fab, R.id.fab_progress, true);
+        bar.busy(true);
         host.io.execute(
                 () -> {
                     Exception failure = null;
+                    boolean stale = false;
                     try {
                         write.run();
+                    } catch (BodyReplaced replaced) {
+                        Log.i("pimalaya", "task write made stale: " + what);
+                        stale = true;
                     } catch (Exception error) {
                         Log.w("pimalaya", "task save failed: " + what, error);
                         failure = error;
                     }
                     Exception outcome = failure;
+                    boolean replaced = stale;
                     host.postAlive(
                             () -> {
-                                host.setAuthLoading(R.id.fab, R.id.fab_progress, false);
+                                bar.busy(false);
                                 if (outcome != null) {
                                     host.showError(outcome, R.string.task_save_failed);
                                     return;
                                 }
+                                if (replaced) {
+                                    host.toast(host.getString(R.string.changed_meanwhile));
+                                }
                                 list.reload();
-                                host.showBack(back);
+                                host.show(back);
                             });
                 });
     }

@@ -1,54 +1,114 @@
 package org.pimalaya.ui;
 
 import android.app.AlertDialog;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.CheckedTextView;
+import android.widget.TextView;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import org.pimalaya.R;
 
-/** The dialog a new item picks its target collection in. */
+/**
+ * The dialog a person picks an account, a calendar or an address book in.
+ *
+ * <p>One for every domain, so where an item goes is asked the same way
+ * everywhere: a tap picks and closes, or ticks where several can be taken.
+ */
 public final class Picker {
     private Picker() {}
 
-    /**
-     * Opens {@code direct}, else says {@code none}, else lets the user pick.
-     *
-     * <p>The pick is among {@code offered}, {@code preselected} checked, then
-     * opened.
-     */
-    public static <T> void choose(
+    /** Asks for one of {@code offered}, handed to {@code picked} at a tap. */
+    public static <T> void one(
             Host host,
             int title,
-            int none,
-            T direct,
             List<T> offered,
-            int preselected,
             Function<T, CharSequence> label,
-            Consumer<T> open) {
-        if (direct != null) {
-            open.accept(direct);
-            return;
+            Consumer<T> picked) {
+        View view = View.inflate(host, R.layout.picker, null);
+        ViewGroup rows = view.findViewById(R.id.picker_rows);
+        AlertDialog dialog =
+                new AlertDialog.Builder(host)
+                        .setTitle(title)
+                        .setView(view)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .create();
+        for (T choice : offered) {
+            TextView row = row(host, rows, R.layout.picker_row, label.apply(choice));
+            row.setOnClickListener(
+                    tapped -> {
+                        dialog.dismiss();
+                        picked.accept(choice);
+                    });
         }
-        if (offered.isEmpty()) {
-            host.toast(host.getString(none));
-            return;
-        }
+        dialog.show();
+    }
 
-        CharSequence[] labels = new CharSequence[offered.size()];
-        for (int index = 0; index < labels.length; index++) {
-            labels[index] = label.apply(offered.get(index));
+    /**
+     * Asks which of {@code offered} to take, {@code checked} ticked first,
+     * handed to {@code picked} on OK.
+     *
+     * @param none whether taking none is an answer; OK is greyed if not
+     */
+    public static <T> void several(
+            Host host,
+            int title,
+            List<T> offered,
+            boolean[] checked,
+            boolean none,
+            Function<T, CharSequence> label,
+            Consumer<boolean[]> picked) {
+        View view = View.inflate(host, R.layout.picker, null);
+        ViewGroup rows = view.findViewById(R.id.picker_rows);
+        List<CheckedTextView> ticks = new ArrayList<>();
+        AlertDialog dialog =
+                new AlertDialog.Builder(host)
+                        .setTitle(title)
+                        .setView(view)
+                        .setPositiveButton(
+                                android.R.string.ok,
+                                (shown, which) -> picked.accept(ticked(ticks)))
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .create();
+        for (int index = 0; index < offered.size(); index++) {
+            CheckedTextView row =
+                    (CheckedTextView)
+                            row(
+                                    host,
+                                    rows,
+                                    R.layout.picker_check,
+                                    label.apply(offered.get(index)));
+            row.setChecked(checked[index]);
+            row.setOnClickListener(
+                    tapped -> {
+                        row.toggle();
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                                .setEnabled(none || any(ticks));
+                    });
+            ticks.add(row);
         }
-        int[] picked = {preselected};
-        new AlertDialog.Builder(host)
-                .setTitle(title)
-                .setSingleChoiceItems(labels, preselected, (dialog, which) -> picked[0] = which)
-                .setPositiveButton(
-                        android.R.string.ok,
-                        (dialog, which) -> {
-                            if (picked[0] >= 0) {
-                                open.accept(offered.get(picked[0]));
-                            }
-                        })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(none || any(ticks));
+    }
+
+    private static TextView row(Host host, ViewGroup rows, int layout, CharSequence label) {
+        TextView row = (TextView) host.getLayoutInflater().inflate(layout, rows, false);
+        row.setText(label);
+        rows.addView(row);
+        return row;
+    }
+
+    private static boolean[] ticked(List<CheckedTextView> ticks) {
+        boolean[] ticked = new boolean[ticks.size()];
+        for (int index = 0; index < ticked.length; index++) {
+            ticked[index] = ticks.get(index).isChecked();
+        }
+        return ticked;
+    }
+
+    private static boolean any(List<CheckedTextView> ticks) {
+        return ticks.stream().anyMatch(CheckedTextView::isChecked);
     }
 }

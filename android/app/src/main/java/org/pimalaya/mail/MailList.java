@@ -228,7 +228,7 @@ public final class MailList implements SelectionBar.Owner {
         header = new ListHeader(host, list, Panels.MAIL);
         header.empty(host.findViewById(R.id.mail_empty));
         header.search(
-                R.string.mail_search,
+                R.string.search,
                 settled -> {
                     query = settled;
                     reload();
@@ -1322,17 +1322,17 @@ public final class MailList implements SelectionBar.Owner {
                 allSelected && excluded.isEmpty(),
                 List.of(
                         new SelectionBar.Action(
-                                anyUnread ? R.drawable.ic_check : R.drawable.ic_visibility_off,
+                                R.drawable.ic_delete_bar,
+                                R.string.action_delete,
+                                this::deleteSelected),
+                        new SelectionBar.Action(
+                                anyUnread ? R.drawable.ic_check : R.drawable.ic_mark_unread,
                                 anyUnread ? R.string.action_read : R.string.action_unread,
                                 this::markSelected),
                         new SelectionBar.Action(
                                 anyPlain ? R.drawable.ic_star : R.drawable.ic_star_filled,
                                 anyPlain ? R.string.action_important : R.string.action_unimportant,
-                                this::flagSelected),
-                        new SelectionBar.Action(
-                                R.drawable.ic_delete_bar,
-                                R.string.action_delete,
-                                this::deleteSelected)));
+                                this::flagSelected)));
     }
 
     /** Marks the selection read, or unread when it all already is. */

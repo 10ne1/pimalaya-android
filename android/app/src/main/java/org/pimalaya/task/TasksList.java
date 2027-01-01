@@ -247,7 +247,7 @@ public final class TasksList implements SelectionBar.Owner {
         header = new ListHeader(host, list, Panels.TASKS);
         header.empty(host.findViewById(R.id.tasks_empty));
         header.search(
-                R.string.tasks_search,
+                R.string.search,
                 settled -> {
                     query = settled;
                     render();
@@ -337,7 +337,7 @@ public final class TasksList implements SelectionBar.Owner {
 
     /**
      * The chrome while a selection runs: the cross, the count and select-all
-     * in the bar; the six batch actions in the navigation's place.
+     * in the bar; the batch actions in the navigation's place.
      */
     public void updateSelectionUi() {
         if (host.screen != Panels.TASKS) {
@@ -352,18 +352,30 @@ public final class TasksList implements SelectionBar.Owner {
                 selected.size(),
                 selected.size() == rowsOf().size(),
                 List.of(
+                        SelectionBar.more(
+                                host,
+                                List.of(
+                                        action(
+                                                R.drawable.ic_move_item,
+                                                R.string.task_batch_move,
+                                                batch::move),
+                                        action(
+                                                R.drawable.ic_content_copy,
+                                                R.string.task_batch_copy,
+                                                batch::copy))),
+                        action(
+                                R.drawable.ic_delete_bar,
+                                R.string.task_batch_delete,
+                                batch::delete),
                         action(
                                 R.drawable.ic_section_label,
                                 R.string.task_batch_category,
                                 batch::category),
-                        action(R.drawable.ic_task_done, R.string.task_field_status, batch::status),
                         action(R.drawable.ic_domain_calendar, R.string.task_field_due, batch::due),
-                        action(R.drawable.ic_move_item, R.string.task_batch_move, batch::move),
-                        action(R.drawable.ic_content_copy, R.string.task_batch_copy, batch::copy),
                         action(
-                                R.drawable.ic_delete_bar,
-                                R.string.task_batch_delete,
-                                batch::delete)));
+                                R.drawable.ic_task_done,
+                                R.string.task_field_status,
+                                batch::status)));
     }
 
     /** One batch action, handed the selection as it stands when tapped. */

@@ -120,12 +120,17 @@ The weekly review SHALL list the Inbox left, the calendar, the open next actions
 - THEN its header carries no review line
 
 ### Requirement: Captures go to the calendar last picked
-The task sheet SHALL offer the task calendars as a dropdown, each named with its account, the one the last task went to preselected, else the first; the dropdown SHALL be hidden when one calendar takes tasks. There SHALL be no default calendar to set elsewhere.
+The widget and the launcher's shortcut SHALL open a new task in the calendar the last one went to, else the first, nothing asked. The Tasks list's add button SHALL ask for the calendar when several take tasks (One dialog asks where an item goes), the last one first, and a new task's page SHALL switch it in the same dialog. The sheet adding a mail to the tasks SHALL offer the task calendars as a dropdown, each named with its account, the last one preselected, hidden when one calendar takes tasks. There SHALL be no default calendar to set elsewhere.
 
-#### Scenario: Picked in the sheet
-- GIVEN two CalDAV calendars, Work and Home, and a task saved into Home
-- WHEN the task sheet opens again
-- THEN its dropdown has Home preselected
+#### Scenario: A new task among several calendars
+- GIVEN two calendars taking tasks, Work and Home, and a task saved into Home
+- WHEN the Tasks list's add button is tapped
+- THEN the dialog lists Home first, and the page opens on the one tapped
+
+#### Scenario: A capture from the widget
+- GIVEN the same two calendars
+- WHEN the widget's capture is tapped
+- THEN the page of a new task opens in Home at once
 
 ### Requirement: An account says whether it takes tasks
 Account settings SHALL carry a Tasks card for an account holding calendars: each calendar taking tasks, and each read-only one as events only. An account none of whose calendars take tasks SHALL get the line saying so, naming Microsoft's or Google's own service when it is theirs. Onboarding SHALL say it in one line under a calendar option that is not CalDAV.
@@ -267,7 +272,7 @@ In progress SHALL list the open tasks carrying `STATUS:IN-PROCESS` (RFC 5545 3.8
 - THEN the tab lists it, and with no chip on its row says In progress
 
 ### Requirement: A task opens on its page
-Tapping a task's row SHALL open its page, an open Inbox item opening the clarify flow instead. The row SHALL lead with the task's own avatar: its title's initial on a hue derived from the title, so the tasks of one list tell apart. A tap on the avatar SHALL close the task, or reopen a closed one; an open Inbox item under the Inbox chip SHALL carry the Inbox glyph in the letter's place, and a tap on it SHALL open the clarify flow on it. A done task's avatar SHALL keep its hue and show a check in the letter's place, a cancelled one's a cross, the row stepping back; a picked row's avatar SHALL be the ink disc and its check, as in every list. The page SHALL take the entry page's shape: Details (the title, the notes, the priority), When (the due date), Progress (the status, To do, In progress, Done or Cancelled, and who a Waiting For item waits on), Organise (the GTD list, none, Inbox, Waiting or Someday; the categories; the task it sits under), the mail it came from, and its calendar. Each row SHALL open a dialog; a field the task has not got SHALL be hidden until its section's add button reveals it; a save SHALL write what moved as one edit, the status included: Done writing `STATUS:COMPLETED` and its `COMPLETED` time, Cancelled `STATUS:CANCELLED`, To do and In progress `NEEDS-ACTION` and `IN-PROCESS`, clearing `COMPLETED` and `PERCENT-COMPLETE` from a closed task.
+Tapping a task's row SHALL open its page, an open Inbox item opening the clarify flow instead. The row SHALL lead with the task's own avatar: its title's initial on a hue derived from the title, so the tasks of one list tell apart. A tap on the avatar SHALL close the task, or reopen a closed one; an open Inbox item under the Inbox chip SHALL carry the Inbox glyph in the letter's place, and a tap on it SHALL open the clarify flow on it. A done task's avatar SHALL keep its hue and show a check in the letter's place, a cancelled one's a cross, the row stepping back; a picked row's avatar SHALL be the ink disc and its check, as in every list. The page SHALL take the entry page's shape: its calendar, the title, Organise (the GTD list, none, Inbox, Waiting or Someday; the categories; who a Waiting For item waits on; the task it sits under), Details (the notes, the priority, the due date), Progress (the status, To do, In progress, Done or Cancelled), and the mail it came from. Each row SHALL open a dialog; a field the task has not got SHALL be hidden until the page's Add field reveals it; a save SHALL write what moved as one edit, the status included: Done writing `STATUS:COMPLETED` and its `COMPLETED` time, Cancelled `STATUS:CANCELLED`, To do and In progress `NEEDS-ACTION` and `IN-PROCESS`, clearing `COMPLETED` and `PERCENT-COMPLETE` from a closed task.
 
 #### Scenario: A tap on a next action
 - GIVEN a next action listed with no chip on
@@ -283,7 +288,6 @@ Tapping a task's row SHALL open its page, an open Inbox item opening the clarify
 - GIVEN a task's page
 - WHEN its status is set to Done and the page saved
 - THEN the task carries `STATUS:COMPLETED` and a `COMPLETED` time, and Done lists it
-
 
 ### Requirement: A Google task whose create was lost is filed once
 On a Google Tasks list, a listed task the store binds to nothing SHALL be named after a pending create of that list reading the same in title, notes, due date and completion, so the create lands on it rather than being pushed again. A task the store holds SHALL never be claimed by a create.

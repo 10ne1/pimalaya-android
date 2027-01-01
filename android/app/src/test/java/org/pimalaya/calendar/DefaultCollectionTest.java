@@ -123,7 +123,6 @@ public class DefaultCollectionTest {
         DefaultCollection.Choice asked = choice();
         assertNull(asked.direct);
         assertEquals(List.of("home", "work"), names(asked.offered));
-        assertEquals(-1, asked.preselected);
 
         PimdirCollections.Stored work = asked.offered.get(1);
         assertTrue(DefaultCollection.choosable(work, calendars()));
@@ -152,7 +151,22 @@ public class DefaultCollectionTest {
         DefaultCollection.Choice choice = choice();
         assertNull(choice.direct);
         assertEquals(Set.of("a", "b"), new HashSet<>(names(choice.offered)));
-        assertTrue(choice.preselected >= 0);
+    }
+
+    /** With nothing ticked ahead in the dialog, a default leads the list. */
+    @Test
+    public void aDefaultIsOfferedFirst() {
+        events.replaceCalendars(
+                JANE, List.of(calendar("home", "", true), calendar("work", "", true)));
+        events.replaceCalendars(
+                JOHN,
+                List.of(calendar("team", "", true), calendar("john", Calendar.DEFAULT, true)));
+
+        DefaultCollection.Choice choice = choice();
+
+        assertNull(choice.direct);
+        assertEquals("john", choice.offered.get(0).name);
+        assertEquals(4, choice.offered.size());
     }
 
     /** The accounts in view are those the filter shows. */

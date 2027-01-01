@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The calendar entry reader's content: the same settings-style page
-     the contact editor is drawn on (accent section headers over
-     full-bleed rows), read-only, with the sections the component
-     carrying it actually has. Its bar elements live in the persistent
-     chrome (activity_main.xml). -->
+<!-- A calendar entry's page, on the contact's (panel_contact.xml), with
+     the sections its component has; its bars are in activity_main.xml. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">

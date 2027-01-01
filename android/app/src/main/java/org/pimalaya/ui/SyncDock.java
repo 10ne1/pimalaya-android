@@ -248,7 +248,7 @@ public final class SyncDock {
             if (was) {
                 dock.setVisibility(View.GONE);
                 host.dockShown = false;
-                host.refreshFab();
+                host.refreshAdd();
             }
             return;
         }
@@ -270,10 +270,9 @@ public final class SyncDock {
         if (!was) {
             keepEnd();
             dock.setVisibility(View.VISIBLE);
-            // NOTE: the add button goes while the dock shows, rather than
-            // riding over it.
+            // NOTE: the add button is greyed out while the dock shows.
             host.dockShown = true;
-            host.refreshFab();
+            host.refreshAdd();
         }
         if (sheet != null) {
             renderSheet();

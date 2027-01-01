@@ -177,7 +177,7 @@ public final class FilesList implements SelectionBar.Owner {
         header = new ListHeader(host, list, Panels.FILES);
         header.empty(host.findViewById(R.id.files_empty));
         header.search(
-                R.string.files_search,
+                R.string.search,
                 words -> {
                     query = words;
                     render();
@@ -587,7 +587,7 @@ public final class FilesList implements SelectionBar.Owner {
         actions.add(() -> fileActions.export(file, bytes));
         if (row.origin != null) {
             labels.add(host.getString(R.string.files_show_message));
-            actions.add(() -> origins.openOrigin(row.origin));
+            actions.add(() -> host.leavePage(() -> origins.openOrigin(row.origin)));
         }
         labels.add(host.getString(R.string.linked_title));
         actions.add(

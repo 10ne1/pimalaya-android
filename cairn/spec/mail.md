@@ -17,7 +17,7 @@ Four backends answer, told apart by the account's base URL: an IMAP session behi
 The reader can write three things back, all of them into the store: the markers, whether the message has been read, and where it is filed. A fourth thing, a message of their own, does not go into the store at all: it is an action on the store's queue, pimdir's write door for what a process wants done somewhere else, with a mail submission as the standard's own worked example. The outbox is that queue read back.
 
 ### Requirement: A row's trailing marks sit on the line they describe
-A message row SHALL carry a dot in the gutter before its avatar while unread, lead the sender's line with the replied mark and end it with the time; end the subject's line with its marks read from the edge inwards (a paperclip while it carries an attachment, a star shown only while it is important); and name the mailbox and account on the third line. The star SHALL be a mark, filled in yellow whatever the theme's accent and edged in ochre on the light theme, not a button. A row whose body is not on the phone SHALL step back, its sender and subject in the secondary tone and its avatar at 70%. A hairline SHALL part the rows of one card.
+A message row SHALL carry a badge on its avatar's top right corner while unread, in the accent's mark tone inside a ring of the row's own tone, its sender and subject in bold; lead the sender's line with the replied mark and end it with the time; end the subject's line with its marks read from the edge inwards (a paperclip while it carries an attachment, a star shown only while it is important); and name the mailbox and account on the third line. The badge SHALL stay on the check that stands in the avatar's place while the row is picked. The star SHALL be a mark, filled in yellow whatever the theme's accent and edged in ochre on the light theme, not a button. A row whose body is not on the phone SHALL step back, its sender and subject in the secondary tone and its avatar at 70%, its badge whole. A hairline SHALL part the rows of one section.
 
 #### Scenario: A row with a long subject
 - GIVEN a subject wider than the row
@@ -27,7 +27,12 @@ A message row SHALL carry a dot in the gutter before its avatar while unread, le
 #### Scenario: A row with markers
 - GIVEN an unread message that was replied to, marked important and carrying an attachment
 - WHEN it is drawn
-- THEN the dot stands in the gutter before the avatar, the sender's line opens with the replied mark and ends with the time, and the subject's line ends with the yellow star and the paperclip
+- THEN the badge stands on the avatar's top right corner, the sender's line opens with the replied mark and ends with the time, and the subject's line ends with the yellow star and the paperclip
+
+#### Scenario: Picking an unread message
+- GIVEN an unread message
+- WHEN it is long pressed
+- THEN its avatar turns into a check, the badge still on it, ringed in the grey of the picked row
 
 ### Requirement: A mailbox with a role is shown under the role's name
 Wherever a mailbox is named to the reader (a row, the reader, the filter page, deleted items), a mailbox whose source states a role a chip names (inbox, sent, drafts, trash, junk, archive) SHALL be shown under that chip's name in the reader's language, and any other under its own name. Servers name those mailboxes in their own words, IMAP's `INBOX` and Gmail's system labels `SENT`, `DRAFT`, `TRASH` and `SPAM` among them. The name the server knows the mailbox by stays its address.
@@ -51,7 +56,7 @@ The mail list SHALL list every stored message of every mailbox the filter lets t
 - THEN nothing syncs, and the list shows what the phone holds in it
 
 ### Requirement: The mail list selects
-A long press on a message SHALL start a selection holding it, and while one runs a tap SHALL add or remove a message rather than open it. The bar SHALL then carry the count, read or unread, star or unstar, delete after asking, and select-all, each over the whole selection, a toggle going the way that changes something. The selection SHALL be keyed by store id, and select-all SHALL select what the list's query lets through, read whole only when the bar acts on it. Back SHALL clear the selection.
+A long press on a message SHALL start a selection holding it, and while one runs a tap SHALL add or remove a message rather than open it. The top bar SHALL then carry the count and select-all, and the bar in the navigation's place delete after asking, read or unread, and star or unstar, each over the whole selection, a toggle going the way that changes something. The selection SHALL be keyed by store id, and select-all SHALL select what the list's query lets through, read whole only when the bar acts on it. Back SHALL clear the selection.
 
 #### Scenario: Starring three messages
 - GIVEN three messages, one of them starred
@@ -241,9 +246,7 @@ The reader SHALL offer Reply and Forward in its bar (The reader leaves the page 
 - THEN the composer goes to Ada and Bob, copies Carol, and the account's own address is on neither line
 
 ### Requirement: The reader leaves the page to the message
-The reader SHALL give the page to the message: the subject on at most two lines with no star beside it, the mailbox and account under it, then a sender card folded by default to the avatar, the sender and how long ago it was sent. A tap on the card SHALL unfold the recipients, the exact date and the Linked badge, and another fold them away. Only the card's text SHALL scroll sideways when an address runs past it, the avatar staying put. Every action on the message SHALL sit as an icon in the bar, from left to right: delete, move, copy, flags, forward and reply, the flags icon in the star's ochre, yellow on the dark theme, while the message is important. A message in the outbox SHALL offer delete alone, and reply standing for *Send again* when its submission may have gone.
-
-The flags icon SHALL open a dialog ticking the markers the message carries, read and important, and answered where the backend keeps that marker, each change staged as a marker write (A message's markers can be written).
+The reader SHALL give the page to the message: the subject on at most two lines with no star beside it, the mailbox and account under it, then a sender card folded by default to the avatar, the sender and how long ago it was sent. A tap on the card SHALL unfold the recipients, the exact date and the Linked badge, and another fold them away. Only the card's text SHALL scroll sideways when an address runs past it, the avatar staying put. Every action on the message SHALL sit in the bar at the bottom, from left to right: More, Important, Unread, Forward and Reply, the top of the page holding the back arrow alone. More SHALL offer Delete, Move, Copy to another mailbox and Add to tasks, in that order (A bottom bar holds five actions at most). Important SHALL turn the message's `\Flagged` marker, staged as a marker write (A message's markers can be written): its star is outlined, then filled in the star's own colour once the message is important, its label unchanged, a screen reader told which way a tap goes. A message in the outbox SHALL offer Delete, and Send again when its submission may have gone, both in the bar itself. The reader SHALL offer no way to set `\Answered` by hand: a reply sets it (The reader replies and forwards).
 
 An HTML body SHALL fit the screen's width, reflowed where its layout allows and shrunk to fit where it does not, so it never scrolls sideways, and SHALL zoom on a pinch. A plain body SHALL wrap to the width, and a pinch SHALL scale its text.
 
@@ -251,6 +254,24 @@ An HTML body SHALL fit the screen's width, reflowed where its layout allows and 
 - GIVEN an HTML message laid out 800 pixels wide
 - WHEN the reader opens it
 - THEN it shows whole across the width, scrolls only up and down, and a pinch zooms into it
+
+#### Scenario: Marking a message important
+- GIVEN an open message carrying no `\Flagged`
+- WHEN Important is pressed
+- THEN the star is filled, the stored placement carries `\Flagged`, and a screen reader says Unmark important
+
+#### Scenario: A message in the outbox
+- GIVEN a message of the outbox whose submission may have gone
+- WHEN it is opened
+- THEN the bar holds Delete and Send again, and no More
+
+### Requirement: A message is marked unread from the reader
+Unread SHALL stage the message's `\Seen` marker off (A message's markers can be written) and go back to the list. The message SHALL stay unread when its body lands after that, until it is opened again.
+
+#### Scenario: The body still on its way
+- GIVEN an unread message just opened, its body still being fetched
+- WHEN Unread is pressed and the body lands after
+- THEN the list shows the message unread, and no write marks it read
 
 ### Requirement: A message is moved or copied
 Move and copy SHALL list the message's account's mailboxes under the names the list shows, all but the one it is in, the outbox and Gmail's All Mail, and SHALL stage, in the store alone, a move or a copy into the one picked. A move SHALL show the message in its new mailbox at once and leave the reader; a copy SHALL keep it where it is and show it in both. The next sync SHALL carry a move out as deleting into the trash does (A message is deleted into the account's trash), and a copy as a server-side copy with no body uploaded: IMAP `UID COPY`, a Graph `copy`, a Gmail label added, a JMAP mailbox added to `mailboxIds`. Gmail takes no label change naming its `SENT` or `DRAFT` (400 "Invalid label", any `messages.modify` naming either): a move into or out of either, but a move out into the trash, and a copy into either SHALL be refused before any request, with a reason naming Gmail, and held as a refused push is (A mail push refused as it stands is held); a move out of either into the trash, and a removal from either, SHALL go through `messages.trash`. A copy out of either adds the target label alone and is carried out.

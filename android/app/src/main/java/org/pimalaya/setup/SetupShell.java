@@ -11,7 +11,7 @@ import org.pimalaya.phone.PhoneMirror;
  * <p>The auth flow's steps, the permission prompts, and the lists to reload.
  */
 public interface SetupShell {
-    /** Navigates the auth flow forward: the step slides in from the right. */
+    /** Shows a step of the auth flow, going forward. */
     void showAuth(int step);
 
     /** The auth flow's displayed step. */

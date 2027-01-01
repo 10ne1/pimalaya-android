@@ -81,7 +81,7 @@
     <!-- The onboarding's full-width call to action, in the accent. -->
     <style name="PrimaryButton">
         <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">56dp</item>
+        <item name="android:layout_height">48dp</item>
         <item name="android:background">@drawable/button_primary</item>
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:stateListAnimator">@null</item>
@@ -128,6 +128,34 @@
         <item name="android:paddingEnd">@dimen/app_bar_padding</item>
     </style>
 
+    <!-- A screen's main action, last in its top bar, its end on the rows'
+         margin: what a list adds, a page's Save, the composer's Send. -->
+    <style name="BarAction">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:background">@drawable/button_primary</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:drawableTint">@color/on_accent</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">12dp</item>
+        <item name="android:textColor">@color/on_accent</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+
+    <!-- An icon at a bar's end, bare, on the burger's shape. -->
+    <style name="BarTool">
+        <item name="android:layout_width">40dp</item>
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_margin">4dp</item>
+        <item name="android:background">@drawable/ripple_control</item>
+        <item name="android:tint">?android:attr/textColorPrimary</item>
+    </style>
+
     <!-- The platform's widgets with their DeviceDefault shapes, in the
          palette: a box or a radio in the accent's mark once ticked. A switch
          is drawn in code (Switches), its DeviceDefault style being private. -->
@@ -157,6 +185,21 @@
 
     <style name="AppAutoComplete" parent="@android:style/Widget.DeviceDefault.AutoCompleteTextView">
         <item name="android:popupBackground">@drawable/menu_window</item>
+    </style>
+
+    <!-- A line of a choice dialog, its start on the dialog's title. -->
+    <style name="PickerRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">?android:attr/selectableItemBackground</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">24dp</item>
+        <item name="android:paddingTop">10dp</item>
+        <item name="android:paddingEnd">24dp</item>
+        <item name="android:paddingBottom">10dp</item>
+        <item name="android:textColor">?android:attr/textColorPrimary</item>
+        <item name="android:textSize">16sp</item>
     </style>
 
     <!-- A dialog's title, one line, which the platform shrinks and wraps

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The calendar agenda content; its bar elements and FAB live in the
+<!-- The calendar agenda content; its bar elements live in the
      persistent chrome (activity_main.xml). Same shape as
      panel_contacts: a pull-to-refresh list over a centred empty state,
      so the merged view reads identically across the three domains. -->
@@ -26,7 +26,7 @@
                 android:divider="@null"
                 android:listSelector="@android:color/transparent"
                 android:dividerHeight="0dp"
-                android:paddingBottom="88dp"
+                android:paddingBottom="@dimen/list_end"
                 android:scrollbars="none" />
 
         </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

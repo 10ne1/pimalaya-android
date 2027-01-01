@@ -55,7 +55,7 @@ public final class WeeklyReview {
     /** Opens the checklist, the steps ticked since the last Finish kept. */
     public void open() {
         render();
-        host.showInstant(Panels.REVIEW);
+        host.show(Panels.REVIEW);
     }
 
     /** Draws the checklist again on return from a step. */
@@ -221,7 +221,7 @@ public final class WeeklyReview {
 
     private void showList(String target) {
         list.show(target);
-        host.showInstant(Panels.TASKS);
+        host.show(Panels.TASKS);
     }
 
     private void finish() {
@@ -231,6 +231,6 @@ public final class WeeklyReview {
                 .putLong(TasksList.REVIEWED, System.currentTimeMillis())
                 .apply();
         list.reload();
-        host.showInstant(Panels.TASKS);
+        host.show(Panels.TASKS);
     }
 }

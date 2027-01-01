@@ -35,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added Deleted items, restoring what the phone still keeps.
 - Added a merged contact view, with duplicates found, merged or linked.
 - Added a vCard 4.0 editor keeping the properties it does not show.
+- Added deleting a contact or a task from its own page.
+- Added a question before leaving a contact, an entry or a task with unsaved changes.
 - Added vCard import and export.
 - Added a calendar by week or as a list, repeating events and time zones included.
 - Added a Tasks tab with the Getting Things Done lists, a capture from mail and a weekly review.
@@ -53,6 +55,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ### Changed
 
+- Changed the pages of a contact, an entry and a task to the lists' own look, in no card, Save in the top bar, Delete and Field in one bar at the bottom.
+
+  Field adds one, in place of each section's button. The book or the calendar comes first, then the name or title, which the top bar no longer repeats.
+- Changed each list's floating button to a labelled button at the end of its top bar: Message, Contact, Event, Task or Folder.
+
+  The bar no longer repeats the list's title once scrolled, and still counts a selection.
+- Changed the choice of an account, a calendar or an address book to one dialog in every list, where a tap picks.
+
+  A new task now asks for its calendar, and a long address scrolls instead of wrapping.
+- Changed a new contact to go to several address books at once.
+- Changed the composer's cross to an arrow.
+- Changed the hint of every search field to Search.
+- Removed the transition of the pages opened from a list.
+- Changed the navigation bar, the action bars and the main buttons to be less tall, and the top bar's icons to stand on no box.
+- Changed the calendar's List and Week buttons to one icon showing the other view.
+- Changed a message's actions to one bar at the bottom: More, Important, Unread, Forward and Reply.
+
+  More holds Delete, Move, Copy to another mailbox and Add to tasks. The flags dialog is gone; a reply still marks its message as answered.
+- Changed every bar of actions to hold five at most, the others under More, and to start with More or else with Delete.
 - Changed the protocol libraries to their io-free versions, the app answering their network requests through its own sockets.
 - Changed the text of a failed request's error to the libraries' chain of causes, one level per message; its status and whether it is refused for good stay as they were.
 - Changed a redirect of a request that is not safe, a JMAP upload, to fail rather than be followed on its own server.

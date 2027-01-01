@@ -206,6 +206,19 @@ public class ContactEngineJmapBooksTest {
         assertEquals(List.of(), server.calls);
     }
 
+    /** As the editor saves a new contact with both books ticked. */
+    @Test
+    public void aContactCreatedInTwoBooksIsOneCard() throws Exception {
+        contacts.save(B1, new Card("uuid-3", null, null, vcard("uuid-3", "Ann")));
+        contacts.stageMembership(B1, B2, "uuid-3", true);
+        pass(B2, B1);
+        pass(B2, B1);
+
+        assertEquals(server.calls.toString(), 3, server.bodies.size());
+        assertEquals(Set.of("b1", "b2"), server.books.get("j3"));
+        assertSettled();
+    }
+
     @Test
     public void twoEditsInOneRoundAreNamedByTheServer() throws Exception {
         contacts.save(B1, new Card(JANE, null, null, vcard(JANE, "Jane Edit")));

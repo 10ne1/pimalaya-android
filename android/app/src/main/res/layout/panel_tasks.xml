@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Tasks list; its bar elements and FAB live in the persistent
+<!-- The Tasks list; its bar elements live in the persistent
      chrome (activity_main.xml). The agenda's shape: the to-dos are the
      calendars', so its pull syncs the calendars, as the agenda's does. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -19,7 +19,7 @@
             android:divider="@null"
             android:dividerHeight="0dp"
             android:listSelector="@android:color/transparent"
-            android:paddingBottom="88dp"
+            android:paddingBottom="@dimen/list_end"
             android:scrollbars="none" />
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

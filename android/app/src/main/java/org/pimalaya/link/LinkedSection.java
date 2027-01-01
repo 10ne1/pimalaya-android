@@ -248,9 +248,10 @@ public final class LinkedSection implements Linked<ItemLinks.Endpoint> {
      *
      * <p>A tap links the item to the result, as the person's.
      */
-    private void pick(ItemLinks.Endpoint self, Runnable refresh) {
+    @Override
+    public void pick(ItemLinks.Endpoint self, Runnable refresh) {
         EditText field = new EditText(host);
-        field.setHint(R.string.linked_search);
+        field.setHint(R.string.search);
         field.setSingleLine(true);
         LinearLayout results = new LinearLayout(host);
         results.setOrientation(LinearLayout.VERTICAL);

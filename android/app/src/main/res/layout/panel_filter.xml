@@ -52,7 +52,7 @@
                 android:textAppearance="@style/Title.Bar"
                 android:textColor="?android:attr/textColorPrimary" />
 
-            <!-- The toolbox's shape, holding a word rather than icons. -->
+            <!-- A box holding a word rather than an icon. -->
             <Button
                 android:id="@+id/filter_reset"
                 android:layout_width="wrap_content"

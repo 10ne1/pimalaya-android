@@ -159,7 +159,7 @@ public final class ContactsList implements SelectionBar.Owner {
         header = new ListHeader(host, list, Panels.CONTACTS);
         header.empty(host.findViewById(R.id.contacts_empty));
         header.search(
-                R.string.contacts_search,
+                R.string.search,
                 query -> {
                     searchQuery = query;
                     search();
@@ -739,17 +739,17 @@ public final class ContactsList implements SelectionBar.Owner {
         }
 
         List<SelectionBar.Action> actions = new ArrayList<>();
+        actions.add(
+                new SelectionBar.Action(
+                        R.drawable.ic_delete_bar,
+                        R.string.action_delete,
+                        this::confirmDeleteSelected));
         // NOTE: merging needs at least two physical cards.
         if (parts.pool().distinctRefs(selectedReplicas()).size() > 1) {
             actions.add(
                     new SelectionBar.Action(
                             R.drawable.ic_merge, R.string.action_merge, this::mergeSelected));
         }
-        actions.add(
-                new SelectionBar.Action(
-                        R.drawable.ic_delete_bar,
-                        R.string.action_delete,
-                        this::confirmDeleteSelected));
         SelectionBar.show(host, selectedKeys.size(), allSelected(), actions);
     }
 
@@ -763,13 +763,9 @@ public final class ContactsList implements SelectionBar.Owner {
     }
 
     private void deleteSelected() {
-        // NOTE: deleting a merged row deletes every replica behind it, each
-        // against its own account.
         for (Group group : sortedContacts) {
             if (selectedKeys.contains(group.key)) {
-                for (Entry entry : group.replicas) {
-                    parts.contacts().stageDelete(entry.book.url(), entry.id);
-                }
+                parts.stageDelete(group.replicas);
             }
         }
         selectionMode = false;

@@ -19,9 +19,8 @@ import org.pimalaya.R;
 /**
  * A list's large title: the domain's name over a line, scrolling with rows.
  *
- * <p>Filters sit under it (list_header.xml). It owns the list's scroll: the
- * bar's title fades in once this one scrolls away, and the extended add button
- * folds while scrolling down.
+ * <p>Filters sit under it (list_header.xml). It tells once it has scrolled
+ * away, for the page whose bar then takes the title (the account's).
  */
 public final class ListHeader {
     private final Host host;
@@ -35,13 +34,8 @@ public final class ListHeader {
 
     private final Rect titleBounds = new Rect();
 
-    /** Whether the filter panel shows, the FAB kept away meanwhile. */
+    /** Whether the filter panel shows, the add button away meanwhile. */
     private boolean filtersShown;
-
-    /** Where the list last stood, to tell the scroll's direction. */
-    private int lastFirst;
-
-    private int lastTop;
 
     /** Debounced search, so typing does not re-render per keystroke. */
     private Runnable pendingSearch;
@@ -121,7 +115,7 @@ public final class ListHeader {
         list.scrollListBy(by);
     }
 
-    /** Whether the bar should carry the title, the large one being gone. */
+    /** Whether the large title is gone, a page's bar then carrying it. */
     public boolean scrolled() {
         return scrolled;
     }
@@ -182,15 +176,15 @@ public final class ListHeader {
         return view.findViewById(R.id.header_filter);
     }
 
-    /** The filter panel shown or folded: the FAB goes or comes back. */
+    /** The filter panel shown or folded: the add button greyed out or back. */
     void filtersShown(boolean shown) {
         filtersShown = shown;
         if (host.screen == panel) {
-            host.refreshFab();
+            host.refreshAdd();
         }
     }
 
-    /** Whether the filter panel shows, the list's FAB kept away. */
+    /** Whether the filter panel shows, the list's add button kept away. */
     public boolean filtersShown() {
         return filtersShown;
     }
@@ -224,9 +218,6 @@ public final class ListHeader {
     }
 
     private void onScrolled(int first) {
-        View top = list.getChildAt(0);
-        int offset = top == null ? 0 : top.getTop();
-
         // NOTE: gone once the title's baseline has passed under the bar,
         // which is when the bar's copy stops repeating it. A list scrolls
         // once before its first layout, the title then measuring nothing,
@@ -241,19 +232,6 @@ public final class ListHeader {
             if (host.screen == panel) {
                 host.showBarTitle(gone);
             }
-        }
-
-        // NOTE: a few pixels of slack, so a finger resting on the list
-        // does not flap the label.
-        boolean down = first > lastFirst || (first == lastFirst && offset < lastTop - 8);
-        boolean up = first < lastFirst || (first == lastFirst && offset > lastTop + 8);
-        boolean atTop = first == 0 && offset >= 0;
-        if (host.screen == panel && (down || up || atTop)) {
-            host.foldFab(down && !atTop);
-        }
-        if (down || up) {
-            lastFirst = first;
-            lastTop = offset;
         }
     }
 }

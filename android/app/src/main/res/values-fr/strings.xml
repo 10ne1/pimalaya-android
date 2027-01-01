@@ -180,7 +180,6 @@
         <item quantity="one">%1$s, %2$d série incomplète</item>
         <item quantity="other">%1$s, %2$d séries incomplètes</item>
     </plurals>
-    <string name="mail_search">Rechercher dans les e-mails</string>
     <string name="date_unknown">Sans date</string>
     <string name="mail_more_load">Charger plus</string>
     <string name="mail_more_loading">Chargement en cours</string>
@@ -236,7 +235,6 @@
     <string name="filter_role">Rôle</string>
     <string name="filter_flags">Indicateurs</string>
     <string name="filter_read">Lus</string>
-    <string name="calendar_search">Rechercher des événements</string>
     <string name="calendar_past_day">Passé · %1$s</string>
     <string name="calendar_mode_list">Liste</string>
     <string name="calendar_mode_week">Semaine</string>
@@ -318,7 +316,6 @@
     <string name="attachment_failed">Impossible de lire la pièce jointe</string>
     <string name="files_title">Fichiers</string>
     <string name="domain_files">Fichiers</string>
-    <string name="files_search">Rechercher fichiers et expéditeurs</string>
     <string name="files_empty">Aucun fichier pour l\'instant</string>
     <string name="files_folder_empty">Dossier vide</string>
     <string name="files_attachments">Pièces jointes</string>
@@ -356,7 +353,6 @@
         <item quantity="other">%1$d éléments liés</item>
     </plurals>
     <string name="linked_link_to">Lier à</string>
-    <string name="linked_search">Rechercher messages, contacts, événements, fichiers</string>
     <string name="linked_unlink">Délier</string>
     <string name="linked_unlink_confirm">Délier ces deux éléments ?</string>
     <string name="linked_unlink_automatic">Ce lien a été créé automatiquement : il peut revenir tant que ce qui l\'a créé reste vrai.</string>
@@ -408,6 +404,13 @@
     <string name="action_important">Important</string>
     <string name="action_unimportant">Pas important</string>
     <string name="action_merge">Fusionner</string>
+    <string name="bar_add_message">Message</string>
+    <string name="bar_add_contact">Contact</string>
+    <string name="bar_add_event">Événement</string>
+    <string name="bar_add_task">Tâche</string>
+    <string name="bar_add_folder">Dossier</string>
+    <string name="bar_add_field">Champ</string>
+    <string name="action_more">Plus</string>
     <string name="action_delete">Supprimer</string>
     <plurals name="messages_deleted">
         <item quantity="one">%d message supprimé</item>
@@ -597,26 +600,25 @@
     <string name="export_done">%1$d contact(s) exporté(s)</string>
     <string name="export_failed">Impossible d\'exporter les contacts</string>
     <string name="export_empty">Aucun contact à exporter</string>
-    <string name="contacts_search">Rechercher</string>
+    <string name="search">Rechercher</string>
     <string name="contact_diverged">Divergent</string>
     <string name="save_target_title">Ajouter au carnet d\'adresses</string>
     <string name="merge_selected">Fusionner les contacts sélectionnés en un seul</string>
     <string name="merge_target_title">Conserver la copie de quel carnet d\'adresses ?</string>
     <string name="merge_done">Contacts fusionnés ; les modifications seront envoyées à la prochaine synchronisation</string>
-    <string name="manage_books_title">Carnets d\'adresses de ce contact</string>
+    <string name="manage_books_title">Carnets d\'adresses</string>
     <string name="contact_open_failed">Impossible d\'ouvrir le contact</string>
     <string name="empty_title">Aucun contact trouvé</string>
     <string name="no_account">Aucun compte trouvé</string>
 
     <string name="back">Retour</string>
-    <string name="close">Fermer</string>
     <string name="delete_selected">Supprimer les contacts sélectionnés</string>
     <string name="cancel_selection">Annuler la sélection</string>
     <string name="select_all">Tout sélectionner</string>
     <string name="selected_count">%1$d sélectionné(s)</string>
     <string name="delete_selected_confirm">Supprimer les contacts sélectionnés ?</string>
-    <string name="contact_new">Nouveau contact</string>
-    <string name="contact_save">Enregistrer</string>
+    <string name="item_save">Enregistrer</string>
+    <string name="item_discard_confirm">Abandonner vos modifications ?</string>
     <string name="contact_add_field">Ajouter un champ</string>
     <string name="add_field_none">Tous les champs sont affichés</string>
     <string name="contact_delete">Supprimer</string>
@@ -730,19 +732,15 @@
 
     <!-- Ce que le lecteur fait du message qu'il a ouvert. -->
     <string name="message_mark_unread">Marquer comme non lu</string>
-    <string name="message_mark_read">Marquer comme lu</string>
     <string name="message_flag">Marquer comme important</string>
     <string name="message_unflag">Ne plus marquer comme important</string>
     <string name="message_move">Déplacer</string>
-    <string name="message_copy">Copier</string>
+    <string name="message_copy">Copier vers une autre boîte</string>
     <string name="message_move_to">Déplacer vers</string>
     <string name="message_copy_to">Copier vers</string>
     <string name="message_moved">Déplacé vers %s</string>
     <string name="message_copied">Copié vers %s</string>
     <string name="message_no_other_mailbox">Ce compte n\'a pas d\'autre boîte aux lettres</string>
-    <string name="message_flags">Indicateurs</string>
-    <string name="message_flag_seen">Lu</string>
-    <string name="message_flag_answered">Répondu</string>
     <string name="message_details">Détails</string>
     <string name="message_delete">Supprimer</string>
     <string name="message_delete_unrestorable">Ce message n\'est pas sur ce téléphone : il ne pourra pas être restauré une fois supprimé. L\'ouvrir permet de le restaurer.</string>
@@ -903,7 +901,6 @@
     <string name="message_delete_no_trash">Ce compte n\'indique aucune corbeille, et JMAP n\'a pas de marqueur pour supprimer un message sur place</string>
 
     <string name="event_new">Nouvel événement</string>
-    <string name="event_save">Enregistrer</string>
     <string name="event_save_failed">Impossible d\'enregistrer l\'entrée</string>
     <string name="event_unreadable">Cette entrée n\'a pas pu être lue</string>
     <string name="event_untitled">(Sans titre)</string>
@@ -924,6 +921,7 @@
     <string name="event_section_people">Personnes</string>
     <string name="event_section_progress">Avancement</string>
     <string name="event_section_alarms">Alarmes</string>
+    <string name="event_field_alarm">Alarme</string>
     <string name="event_alarm_add">Ajouter une alarme</string>
     <string name="event_alarm">Alarme</string>
     <string name="event_alarm_remove">Retirer</string>
@@ -1026,6 +1024,7 @@
     <string name="event_field_progress">Réalisé</string>
     <string name="event_field_priority">Priorité</string>
     <string name="event_field_calendar">Agenda</string>
+    <string name="calendar_target_title">Ajouter à l\'agenda</string>
     <string name="event_scope_save">Enregistrer quelles occurrences ?</string>
     <string name="event_scope_delete">Supprimer quelles occurrences ?</string>
     <string name="event_scope_this">Cette occurrence</string>
@@ -1035,7 +1034,6 @@
     <!-- Tâches, à la GTD (cairn/changes/gtd). -->
     <string name="domain_tasks">Tâches</string>
     <string name="tasks_title">Tâches</string>
-    <string name="tasks_search">Rechercher des tâches</string>
     <plurals name="tasks_meta">
         <item quantity="one">%1$d tâche</item>
         <item quantity="other">%1$d tâches</item>

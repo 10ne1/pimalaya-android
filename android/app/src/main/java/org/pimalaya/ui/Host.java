@@ -39,36 +39,29 @@ public abstract class Host extends Activity {
     /** The screen currently shown: a flipper panel, or an overlay. */
     public int screen;
 
-    /** Fades the bar's title in or out as a large title leaves or returns. */
+    /**
+     * Fades the account page's title in or out of its bar as its large one
+     * leaves or returns; a list's bar has none.
+     */
     public abstract void showBarTitle(boolean shown);
 
     /** The large title heading one list. */
     public abstract ListHeader headerOf(int panel);
 
-    /** Folds the extended FAB to its square glyph, or unfolds its label. */
-    public abstract void foldFab(boolean folded);
-
-    /** Whether the sync dock shows over a list, the FAB away meanwhile. */
+    /** Whether the sync dock shows over a list, its add button away meanwhile. */
     public boolean dockShown;
 
     /**
-     * Brings the extended FAB in line with what covers its list: away while
-     * the list's filters or the sync dock show, over what they leave to read,
-     * else back.
+     * Brings the bar's add button in line with its list: greyed out while
+     * the list's filters or the sync dock show, else in use.
      */
-    public abstract void refreshFab();
+    public abstract void refreshAdd();
 
     /** The name of a list domain's panel, a string resource. */
     public abstract int titleOf(int panel);
 
-    /** Navigates forward: the panels slide in from the right. */
+    /** Shows a screen in place of the current one, at once. */
     public abstract void show(int panel);
-
-    /** Navigates back: the panels slide in from the left. */
-    public abstract void showBack(int panel);
-
-    /** Swaps the screen in place, no slide. */
-    public abstract void showInstant(int panel);
 
     /** Raises a whole-frame overlay over the current screen. */
     public abstract void openOverlay(int panel);
@@ -76,28 +69,26 @@ public abstract class Host extends Activity {
     /** Fades an overlay back out, then hides it. */
     public abstract void closeOverlay(int panel);
 
-    /** Configures the persistent app bar and FAB for a screen. */
+    /** Configures the persistent app bar for a screen. */
     public abstract void applyChrome(int panel);
 
     /** Dismisses the soft keyboard, e.g. when leaving the edit form. */
     public abstract void hideKeyboard();
 
+    /**
+     * Runs {@code go}, which leaves the screen, an item's page with changes
+     * on it asking first ({@link ItemBar#leave}).
+     */
+    public abstract void leavePage(Runnable go);
+
     /** Raises the soft keyboard for the focused field. */
     public abstract void showKeyboard();
 
-    /** Enables or disables an auth continue FAB, dimming its disc. */
+    /** Enables or disables a setup step's button, dimming it. */
     public abstract void setFabEnabled(int id, boolean enabled);
 
-    /** Toggles an auth continue FAB between its arrow and an on-disc loader. */
+    /** Toggles a setup step's button between its label and its loader. */
     public abstract void setAuthLoading(int buttonId, int progressId, boolean loading);
-
-    /** Gates a conflict form's save FAB: saves once nothing awaits review. */
-    public abstract void gateSave(boolean ready, int icon, int description);
-
-    /**
-     * Titles the bar with a list domain's name once its title scrolled away.
-     */
-    public abstract void showDomainTitle(int panel);
 
     /** Retitles the bar, for a page whose own edits change its title. */
     public abstract void updateBarTitle(String title);

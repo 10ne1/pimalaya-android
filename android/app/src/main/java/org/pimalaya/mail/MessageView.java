@@ -15,7 +15,6 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
-import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -76,6 +75,9 @@ public final class MessageView implements FilesList.Origins {
     /** The composer replies and forwards open; set by it once built. */
     MessageCompose compose;
 
+    /** Adds the open message to the tasks; set by the activity once built. */
+    public Runnable addToTasks;
+
     /** The row the reader opened, and what the header is drawn from. */
     private MailStore.StoredMessage current;
 
@@ -95,7 +97,11 @@ public final class MessageView implements FilesList.Origins {
 
     private boolean flagged;
 
-    private boolean answered;
+    /**
+     * Whether the open message was marked unread here: a body still on its
+     * way then leaves it so.
+     */
+    private boolean keptUnread;
 
     /** Whether the header card shows the recipients, the date and links. */
     private boolean unfolded;
@@ -129,7 +135,7 @@ public final class MessageView implements FilesList.Origins {
         loaded = null;
         seen = message.seen();
         flagged = message.flagged();
-        answered = message.answered();
+        keptUnread = false;
         unfolded = false;
         links = -1;
         stamp = message.stamp;
@@ -274,7 +280,7 @@ public final class MessageView implements FilesList.Origins {
                                 // fetch asks for BODY.PEEK[], so a read that
                                 // failed leaves the message unread, which is
                                 // the honest answer: nothing was read.
-                                if (!seen) {
+                                if (!seen && !keptUnread) {
                                     write(Flags.Marker.SEEN, true);
                                 }
                             });
@@ -457,118 +463,91 @@ public final class MessageView implements FilesList.Origins {
                 });
     }
 
-    /** The message's actions: copy and flags on top, the rest at the bottom. */
-    private void actions() {
-        // NOTE: a message still in the outbox has no markers to move and is
-        // filed nowhere. It has never been anywhere that keeps any, and
-        // offering them would promise a state nothing would remember.
-        boolean pending = current != null && current.pending();
-        // NOTE: a waiting message has nothing to answer yet; one that may
-        // have gone is sent again only when the user says so.
-        boolean uncertain = current != null && current.uncertain;
-
-        View copy = host.findViewById(R.id.message_view_copy);
-        copy.setVisibility(pending ? View.GONE : View.VISIBLE);
-        copy.setOnClickListener(view -> chooseMailbox(true));
-
-        ImageButton flags = host.findViewById(R.id.message_view_flags);
-        flags.setVisibility(pending ? View.GONE : View.VISIBLE);
-        flags.setImageTintList(
-                android.content.res.ColorStateList.valueOf(
-                        host.getColor(flagged ? R.color.star_line : R.color.ink)));
-        flags.setOnClickListener(view -> chooseFlags());
-
-        List<SelectionBar.Action> bottom = new ArrayList<>();
-        if (uncertain) {
-            bottom.add(
-                    new SelectionBar.Action(
-                            R.drawable.ic_send,
-                            R.string.message_send_again,
-                            () -> sendAgain(current)));
-        } else if (!pending) {
-            bottom.add(
-                    new SelectionBar.Action(
-                            R.drawable.ic_reply,
-                            R.string.message_reply,
-                            () -> compose.open(reply(current, loaded))));
-        }
-        if (!pending) {
-            bottom.add(
-                    new SelectionBar.Action(
-                            R.drawable.ic_forward,
-                            R.string.message_forward,
-                            () -> compose.open(forward(current, loaded))));
-            bottom.add(
-                    new SelectionBar.Action(
-                            R.drawable.ic_move_item,
-                            R.string.message_move,
-                            () -> chooseMailbox(false)));
-        }
-        bottom.add(
-                new SelectionBar.Action(
-                        R.drawable.ic_delete_bar, R.string.message_delete, this::confirmDelete));
-        SelectionBar.fill(host, host.findViewById(R.id.message_bottom), bottom);
-    }
-
     /**
-     * Asks which markers the open message carries, then stages the changes.
-     *
-     * <p>Read, important, and answered where the backend keeps it.
+     * The message's actions, all in the bar at the bottom: the ones a reader
+     * reaches for, the others under More.
      */
-    private void chooseFlags() {
-        MailStore.StoredMessage message = current;
-        AccountEntry account = accountOf(message.accountEmail);
-        boolean keepsAnswered =
-                account != null
-                        && account.server(PimDomain.MAIL) != null
-                        && account.server(PimDomain.MAIL).info().keepsAnswered();
-
-        List<Flags.Marker> markers = new ArrayList<>(List.of(Flags.Marker.SEEN, Flags.Marker.FLAGGED));
-        List<CharSequence> labels =
-                new ArrayList<>(
-                        List.of(
-                                host.getString(R.string.message_flag_seen),
-                                host.getString(R.string.message_flagged)));
-        if (keepsAnswered) {
-            markers.add(Flags.Marker.ANSWERED);
-            labels.add(host.getString(R.string.message_flag_answered));
+    private void actions() {
+        SelectionBar.Action delete =
+                new SelectionBar.Action(
+                        R.drawable.ic_delete_bar, R.string.message_delete, this::confirmDelete);
+        List<SelectionBar.Action> bar;
+        if (current.pending()) {
+            // NOTE: a message still in the outbox has no markers to move, is
+            // filed nowhere and has nothing to answer yet; one that may have
+            // gone is sent again only when the user says so.
+            bar = new ArrayList<>(List.of(delete));
+            if (current.uncertain) {
+                bar.add(
+                        new SelectionBar.Action(
+                                R.drawable.ic_send,
+                                R.string.message_send_again,
+                                () -> sendAgain(current)));
+            }
+        } else {
+            bar =
+                    List.of(
+                            SelectionBar.more(host, List.of(delete, move(), copy(), task())),
+                            important(),
+                            new SelectionBar.Action(
+                                    R.drawable.ic_mark_unread,
+                                    R.string.action_unread,
+                                    R.string.message_mark_unread,
+                                    SelectionBar.State.ON,
+                                    this::markUnread),
+                            new SelectionBar.Action(
+                                    R.drawable.ic_forward,
+                                    R.string.message_forward,
+                                    () -> compose.open(forward(current, loaded))),
+                            new SelectionBar.Action(
+                                    R.drawable.ic_reply,
+                                    R.string.message_reply,
+                                    () -> compose.open(reply(current, loaded))));
         }
-        boolean[] checked = new boolean[markers.size()];
-        for (int index = 0; index < markers.size(); index++) {
-            checked[index] = on(markers.get(index));
-        }
-
-        new AlertDialog.Builder(host)
-                .setTitle(R.string.message_flags)
-                .setMultiChoiceItems(
-                        labels.toArray(new CharSequence[0]),
-                        checked,
-                        (dialog, which, isChecked) -> checked[which] = isChecked)
-                .setPositiveButton(
-                        android.R.string.ok,
-                        (dialog, which) -> {
-                            for (int index = 0; index < markers.size(); index++) {
-                                if (checked[index] != on(markers.get(index))) {
-                                    write(markers.get(index), checked[index]);
-                                }
-                            }
-                        })
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        SelectionBar.fill(host, host.findViewById(R.id.message_bottom), bar);
     }
 
-    /** Whether the open message carries one marker, as the reader holds it. */
-    private boolean on(Flags.Marker marker) {
-        switch (marker) {
-            case SEEN:
-                return seen;
-            case FLAGGED:
-                return flagged;
-            case ANSWERED:
-                return answered;
-            default:
-                return false;
-        }
+    private SelectionBar.Action move() {
+        return new SelectionBar.Action(
+                R.drawable.ic_move_item, R.string.message_move, () -> chooseMailbox(false));
+    }
+
+    private SelectionBar.Action copy() {
+        return new SelectionBar.Action(
+                R.drawable.ic_content_copy, R.string.message_copy, () -> chooseMailbox(true));
+    }
+
+    private SelectionBar.Action task() {
+        return new SelectionBar.Action(
+                R.drawable.ic_component_todo,
+                R.string.task_add_from_mail,
+                () -> addToTasks.run());
+    }
+
+    /** The star, filled once the message is important; a tap turns it. */
+    private SelectionBar.Action important() {
+        return new SelectionBar.Action(
+                flagged ? R.drawable.ic_star_marked : R.drawable.ic_star,
+                R.string.action_important,
+                flagged ? R.string.message_unflag : R.string.message_flag,
+                flagged ? SelectionBar.State.SET : SelectionBar.State.ON,
+                () -> write(Flags.Marker.FLAGGED, !flagged));
+    }
+
+    /** Marks the open message unread, then goes back to the list. */
+    private void markUnread() {
+        MailStore.StoredMessage message = current;
+        keptUnread = true;
+        stageFlag(
+                message,
+                Flags.Marker.SEEN,
+                false,
+                () -> {
+                    mailList.reload();
+                    if (current == message && host.screen == Panels.MESSAGE) {
+                        host.show(Panels.MAIL);
+                    }
+                });
     }
 
     /**
@@ -661,7 +640,7 @@ public final class MessageView implements FilesList.Origins {
                                                 name));
                                 mailList.reload();
                                 if (!copy && current == message) {
-                                    host.showBack(Panels.MAIL);
+                                    host.show(Panels.MAIL);
                                 }
                             });
                 });
@@ -690,7 +669,7 @@ public final class MessageView implements FilesList.Origins {
                                 host.toast(host.getString(R.string.message_sent_again));
                                 mailList.reload();
                                 if (current == message) {
-                                    host.showBack(Panels.MAIL);
+                                    host.show(Panels.MAIL);
                                 }
                             });
                 });
@@ -797,8 +776,6 @@ public final class MessageView implements FilesList.Origins {
                         seen = add;
                     } else if (flag == Flags.Marker.FLAGGED) {
                         flagged = add;
-                    } else if (flag == Flags.Marker.ANSWERED) {
-                        answered = add;
                     }
                     actions();
                     mailList.reload();
@@ -866,7 +843,7 @@ public final class MessageView implements FilesList.Origins {
                 List.of(message),
                 () -> {
                     if (current == message) {
-                        host.showBack(Panels.MAIL);
+                        host.show(Panels.MAIL);
                     }
                 });
     }

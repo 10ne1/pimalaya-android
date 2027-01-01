@@ -1,6 +1,5 @@
 package org.pimalaya.contact;
 
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import java.util.ArrayList;
@@ -10,6 +9,7 @@ import org.pimalaya.account.AccountEntry;
 import org.pimalaya.account.LocalBook;
 import org.pimalaya.client.Card;
 import org.pimalaya.ui.Host;
+import org.pimalaya.ui.Picker;
 
 /**
  * The vCard file import and export behind the contacts list.
@@ -86,14 +86,12 @@ public final class VcfTransfer {
             return;
         }
 
-        List<BookEntry> targets = books;
-        new AlertDialog.Builder(host)
-                .setTitle(R.string.import_target_title)
-                .setItems(
-                        editor.bookLabels(targets),
-                        (dialog, which) -> importInto(uri, targets.get(which)))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        Picker.one(
+                host,
+                R.string.import_target_title,
+                books,
+                editor::bookLabel,
+                target -> importInto(uri, target));
     }
 
     /**

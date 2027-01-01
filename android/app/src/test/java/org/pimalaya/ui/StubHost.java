@@ -2,6 +2,22 @@ package org.pimalaya.ui;
 
 /** A host with no chrome, for tests that need an activity only. */
 public class StubHost extends Host {
+    /** Shows an item's page with its save and its bar, as the activity does. */
+    public void setPage(int layout, int save, int actions) {
+        setContentView(layout);
+        add(new android.widget.TextView(this), save);
+        add(new android.widget.LinearLayout(this), actions);
+    }
+
+    private void add(android.view.View view, int id) {
+        view.setId(id);
+        addContentView(
+                view,
+                new android.view.ViewGroup.LayoutParams(
+                        android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                        android.view.ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
     @Override
     public void showBarTitle(boolean shown) {}
 
@@ -11,10 +27,7 @@ public class StubHost extends Host {
     }
 
     @Override
-    public void foldFab(boolean folded) {}
-
-    @Override
-    public void refreshFab() {}
+    public void refreshAdd() {}
 
     @Override
     public int titleOf(int panel) {
@@ -23,12 +36,6 @@ public class StubHost extends Host {
 
     @Override
     public void show(int panel) {}
-
-    @Override
-    public void showBack(int panel) {}
-
-    @Override
-    public void showInstant(int panel) {}
 
     @Override
     public void openOverlay(int panel) {}
@@ -52,10 +59,9 @@ public class StubHost extends Host {
     public void setAuthLoading(int buttonId, int progressId, boolean loading) {}
 
     @Override
-    public void gateSave(boolean ready, int icon, int description) {}
-
-    @Override
-    public void showDomainTitle(int panel) {}
+    public void leavePage(Runnable go) {
+        go.run();
+    }
 
     @Override
     public void updateBarTitle(String title) {}

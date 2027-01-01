@@ -7,6 +7,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.json.JSONObject;
 import org.pimalaya.R;
 import org.pimalaya.account.AccountEntry;
@@ -25,6 +27,8 @@ import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.pimdir.PimdirStorage;
 import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.ui.Host;
+import org.pimalaya.ui.ItemBar;
+import org.pimalaya.ui.ItemPage;
 import org.pimalaya.ui.Panels;
 import org.pimalaya.ui.Picker;
 
@@ -35,10 +39,11 @@ import org.pimalaya.ui.Picker;
  * dialog and saving ({@link ContactWriter}). The host keeps the screens and
  * chrome, reading the session through {@link #edit}.
  */
-public final class ContactEditor {
+public final class ContactEditor implements ItemPage {
     private final Host host;
     private final ContactParts parts;
     private final ContactForm form;
+    private final ItemBar bar;
 
     /** Rebuilds the contacts list from the store (staged edits included). */
     private final Runnable reloadList;
@@ -57,31 +62,73 @@ public final class ContactEditor {
         this.host = host;
         this.parts = parts;
         this.form = form;
+        this.bar =
+                new ItemBar(
+                        host,
+                        host.findViewById(R.id.contact_save),
+                        host.findViewById(R.id.contact_actions),
+                        this);
         form.where = this::where;
+        form.setOnRender(bar::draw);
         this.reloadList = reloadList;
         this.writer = new ContactWriter(host, parts, this, reloadList);
     }
 
     /**
-     * The form's Address book section: where the contact is; a tap picks
-     * another book for a new one, or places a stored one (manageBooks), never
-     * while a conflict is resolved.
+     * The form's Address book section: the books the contact is in, or goes
+     * to once saved; a tap ticks others ({@link #pickBooks}), never while a
+     * conflict is resolved.
      */
     private ContactForm.Where where() {
         if (edit == null || edit.book == null) {
             return null;
         }
-        boolean local = LocalBook.is(edit.accountEmail);
-        Runnable tap = null;
-        if (edit.card == null) {
-            tap = targets().size() > 1 ? this::pickNewBook : null;
-        } else if (!edit.resolvingConflict && !targets().isEmpty()) {
-            tap = this::manageBooks;
+        List<BookEntry> books = targets();
+        boolean choice = edit.card == null ? books.size() > 1 : !books.isEmpty();
+        Runnable tap = choice && !edit.resolvingConflict ? this::pickBooks : null;
+
+        // NOTE: a page settling something is on one card, its book alone.
+        List<BookEntry> placed = edit.settles ? List.of() : placed();
+        if (!placed.isEmpty()) {
+            return new ContactForm.Where(
+                    joined(placed, entry -> entry.book.name()),
+                    joined(placed, entry -> entry.accountEmail),
+                    tap);
         }
+        boolean local = edit.pendingBookState != null || LocalBook.is(edit.accountEmail);
         return new ContactForm.Where(
                 local ? host.getString(R.string.local_book) : edit.book.name(),
                 local ? null : edit.accountEmail,
                 tap);
+    }
+
+    /** What {@code books} read each, once, in their order. */
+    private static String joined(List<BookEntry> books, Function<BookEntry, String> read) {
+        return books.stream().map(read).distinct().collect(Collectors.joining(", "));
+    }
+
+    /** The books ticked for the open contact: picked, else where it stands. */
+    List<BookEntry> placed() {
+        List<BookEntry> books = targets();
+        boolean[] checked = checked(books);
+        List<BookEntry> placed = new ArrayList<>();
+        for (int index = 0; index < checked.length; index++) {
+            if (checked[index]) {
+                placed.add(books.get(index));
+            }
+        }
+        return placed;
+    }
+
+    private boolean[] checked(List<BookEntry> books) {
+        if (edit.card != null || edit.pendingBookState != null) {
+            return ContactMerge.checked(books, edit.replicas, edit.pendingBookState);
+        }
+        boolean[] checked = new boolean[books.size()];
+        for (int index = 0; index < checked.length; index++) {
+            checked[index] = books.get(index).book.url().equals(edit.book.url());
+        }
+        return checked;
     }
 
     /** The books a contact may go to: subscribed, the local one aside. */
@@ -95,25 +142,62 @@ public final class ContactEditor {
         return books;
     }
 
-    /** Asks which book a new contact goes to. */
-    private void pickNewBook() {
-        List<BookEntry> books = targets();
-        int checked = 0;
-        for (int index = 0; index < books.size(); index++) {
-            if (books.get(index).book.url().equals(edit.book.url())) {
-                checked = index;
-            }
-        }
+    /** The page's bar, which asks before the page is left. */
+    public ItemBar bar() {
+        return bar;
+    }
+
+    /**
+     * Whether the page is on a stored contact and nothing else: one being
+     * created is not stored, and a conflict or a merge is settled first.
+     */
+    @Override
+    public boolean deletable() {
+        return edit.card != null && !edit.settles;
+    }
+
+    @Override
+    public boolean extensible() {
+        return true;
+    }
+
+    @Override
+    public boolean writable() {
+        return true;
+    }
+
+    @Override
+    public boolean settled() {
+        return form.conflictResolved();
+    }
+
+    @Override
+    public boolean savable() {
+        return edit.settles || edit.booksMoved || form.touched();
+    }
+
+    /** A save a sync made stale is an edit only the page holds. */
+    @Override
+    public boolean unsaved() {
+        return edit.over != null || edit.booksMoved || form.touched();
+    }
+
+    @Override
+    public void addField() {
+        form.addField();
+    }
+
+    /** Asks, then deletes the contact as the list's selection does. */
+    @Override
+    public void delete() {
+        List<Entry> replicas = new ArrayList<>(edit.replicas);
         new AlertDialog.Builder(host)
-                .setTitle(R.string.save_target_title)
-                .setSingleChoiceItems(
-                        bookLabels(books),
-                        checked,
+                .setMessage(R.string.contact_delete_confirm)
+                .setPositiveButton(
+                        R.string.contact_delete,
                         (dialog, which) -> {
-                            dialog.dismiss();
-                            edit.book = books.get(which).book;
-                            edit.accountEmail = books.get(which).accountEmail;
-                            form.refresh();
+                            parts.stageDelete(replicas);
+                            close();
                         })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
@@ -213,9 +297,9 @@ public final class ContactEditor {
         edit.card = replica.card();
         edit.replicas = new ArrayList<>(java.util.Collections.singletonList(replica));
         edit.resolvingConflict = true;
+        edit.settles = true;
         edit.vcard = resolution.vcard();
         edit.resolves = resolves;
-        edit.title = replica.displayName();
 
         form.load(resolution.model(), resolution.alternatives(), resolution.changed());
         host.show(Panels.CONTACT);
@@ -248,7 +332,7 @@ public final class ContactEditor {
         edit.accountEmail = replica.accountEmail;
         edit.card = replica.card();
         edit.replicas = new ArrayList<>(java.util.Collections.singletonList(replica));
-        edit.title = replica.displayName();
+        edit.settles = true;
 
         form.load(resolution.model(), resolution.alternatives(), resolution.changed());
         host.show(Panels.CONTACT);
@@ -283,7 +367,7 @@ public final class ContactEditor {
         edit.accountEmail = replica.accountEmail;
         edit.card = replica.card();
         edit.replicas = new ArrayList<>(java.util.Collections.singletonList(replica));
-        edit.title = replica.displayName();
+        edit.settles = true;
         edit.vcard = resolution.vcard();
         edit.over = collision.object();
         edit.overBody = collision.body();
@@ -325,30 +409,25 @@ public final class ContactEditor {
         }
         DefaultCollection.Choice choice =
                 DefaultCollection.choice(host, PimdirSummary.CONTACT, books, shown::accepts);
-        Picker.choose(
+        if (choice.direct != null) {
+            openNewContact(byUrl.get(choice.direct.id).book, choice.direct.accountEmail);
+            return;
+        }
+        if (choice.offered.isEmpty()) {
+            host.toast(host.getString(R.string.contacts_no_book));
+            return;
+        }
+        Picker.one(
                 host,
                 R.string.save_target_title,
-                R.string.contacts_no_book,
-                choice.direct,
                 choice.offered,
-                choice.preselected,
                 collection -> host.ui.twoLine(collection.name, collection.accountEmail),
-                book -> openNewContact(byUrl.get(book.id).book, book.accountEmail));
+                picked -> openNewContact(byUrl.get(picked.id).book, picked.accountEmail));
     }
 
-    /** One two-line label per addressbook of a picker dialog. */
-    CharSequence[] bookLabels(List<BookEntry> books) {
-        CharSequence[] labels = new CharSequence[books.size()];
-        for (int index = 0; index < books.size(); index++) {
-            BookEntry entry = books.get(index);
-            // NOTE: the local book has no account email, so it shows on
-            // one line.
-            labels[index] =
-                    LocalBook.is(entry.accountEmail)
-                            ? host.getString(R.string.local_book)
-                            : host.ui.twoLine(entry.book.name(), entry.accountEmail);
-        }
-        return labels;
+    /** An addressbook as the dialogs name it, over its account. */
+    CharSequence bookLabel(BookEntry entry) {
+        return host.ui.twoLine(entry.book.name(), entry.accountEmail);
     }
 
     /**
@@ -376,19 +455,12 @@ public final class ContactEditor {
             return;
         }
 
-        CharSequence[] labels = new CharSequence[candidates.size()];
-        for (int index = 0; index < candidates.size(); index++) {
-            Entry entry = candidates.get(index);
-            labels[index] = host.ui.twoLine(entry.book.name(), entry.accountEmail);
-        }
-
-        new AlertDialog.Builder(host)
-                .setTitle(R.string.merge_target_title)
-                .setItems(
-                        labels,
-                        (dialog, which) -> performMerge(replicas, candidates.get(which)))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        Picker.one(
+                host,
+                R.string.merge_target_title,
+                candidates,
+                entry -> host.ui.twoLine(entry.book.name(), entry.accountEmail),
+                survivor -> performMerge(replicas, survivor));
     }
 
     /**
@@ -425,9 +497,7 @@ public final class ContactEditor {
     /** Opens the merge form with a surviving replica armed. */
     private void openMergeForm(List<Entry> replicas, Entry survivor) {
         list.exitSelection();
-        if (openMerged(replicas)) {
-            edit.mergeSurvivor = survivor;
-        }
+        openMerged(replicas, survivor);
     }
 
     /** Opens the edit form on a fresh card in the target addressbook. */
@@ -436,7 +506,6 @@ public final class ContactEditor {
         edit.book = book;
         edit.accountEmail = accountEmail;
         edit.vcard = newVcard();
-        edit.title = host.getString(R.string.contact_new);
 
         form.load(null, null, null);
         host.show(Panels.CONTACT);
@@ -449,12 +518,19 @@ public final class ContactEditor {
      * they diverge. Saving stages the form onto every replica.
      */
     boolean openMerged(List<Entry> replicas) {
+        return openMerged(replicas, null);
+    }
+
+    /** The same, its save keeping {@code survivor} alone when not null. */
+    private boolean openMerged(List<Entry> replicas, Entry survivor) {
         Entry primary = replicas.get(0);
         edit = new EditSession();
         edit.book = primary.book;
         edit.accountEmail = primary.accountEmail;
         edit.card = primary.card();
         edit.replicas = new ArrayList<>(replicas);
+        edit.mergeSurvivor = survivor;
+        edit.settles = survivor != null;
 
         List<String> docs = ContactMerge.documents(replicas);
 
@@ -479,11 +555,15 @@ public final class ContactEditor {
             return false;
         }
 
-        edit.title = primary.displayName();
 
         form.load(model, alternatives, changed);
         host.show(Panels.CONTACT);
         return true;
+    }
+
+    /** Leaves the page by its back, asking first when something changed. */
+    public void leave() {
+        bar.leave(this::close);
     }
 
     /**
@@ -491,46 +571,43 @@ public final class ContactEditor {
      *
      * <p>The list still reloads: the addressbooks dialog stages changes.
      */
-    public void close() {
+    private void close() {
         edit = new EditSession();
         reloadList.run();
-        host.showBack(Panels.CONTACTS);
+        host.show(Panels.CONTACTS);
     }
 
     /**
      * The open contact's addressbooks dialog: checked means placed there.
      *
-     * <p>Unchecking all leaves it in the hidden local book. The desired state
-     * applies on SAVE: memberships on account-level backends, UID-sharing
-     * copies elsewhere, removals or deletes on uncheck.
+     * <p>Unchecking all leaves a stored one in the hidden local book, which is
+     * not listed; a new one goes to one at least. The desired state applies on
+     * SAVE: memberships on account-level backends, UID-sharing copies
+     * elsewhere, removals or deletes on uncheck.
      */
-    public void manageBooks() {
-        if (edit.replicas.isEmpty()) {
+    private void pickBooks() {
+        boolean created = edit.card == null;
+        if (!created && edit.replicas.isEmpty()) {
             return;
         }
-
-        // NOTE: the hidden local book is not listed; it is the fallback
-        // home when nothing is checked.
-        List<BookEntry> books = new ArrayList<>();
-        for (BookEntry entry : parts.cards().loadSubscribedAddressbooks()) {
-            if (!LocalBook.is(entry.accountEmail)) {
-                books.add(entry);
-            }
-        }
-        boolean[] checked = ContactMerge.checked(books, edit.replicas, edit.pendingBookState);
-
-        new AlertDialog.Builder(host)
-                .setTitle(R.string.manage_books_title)
-                .setMultiChoiceItems(
-                        bookLabels(books),
-                        checked,
-                        (dialog, which, isChecked) -> checked[which] = isChecked)
-                .setPositiveButton(
-                        android.R.string.ok,
-                        (dialog, which) ->
-                                edit.pendingBookState = ContactMerge.pending(books, checked))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        List<BookEntry> books = targets();
+        Picker.several(
+                host,
+                R.string.manage_books_title,
+                books,
+                checked(books),
+                !created,
+                this::bookLabel,
+                checked -> {
+                    edit.pendingBookState = ContactMerge.pending(books, checked);
+                    // NOTE: a new contact's books alone are nothing to save.
+                    edit.booksMoved =
+                            !created
+                                    && !java.util.Arrays.equals(
+                                            checked,
+                                            ContactMerge.checked(books, edit.replicas, null));
+                    form.refresh();
+                });
     }
 
     /**
@@ -538,6 +615,7 @@ public final class ContactEditor {
      *
      * <p>The form applies to every replica's document (docs/merged-view.md).
      */
+    @Override
     public void save() {
         writer.save();
     }

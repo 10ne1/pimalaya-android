@@ -17,6 +17,7 @@ import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.ui.ChipField;
 import org.pimalaya.ui.Host;
 import org.pimalaya.ui.Panels;
+import org.pimalaya.ui.Picker;
 import org.pimalaya.ui.PillField;
 
 import java.util.ArrayList;
@@ -163,16 +164,12 @@ public final class MessageCompose {
             return;
         }
 
-        CharSequence[] labels = new CharSequence[accounts.size()];
-        for (int index = 0; index < accounts.size(); index++) {
-            labels[index] = accounts.get(index).email;
-        }
-
-        new AlertDialog.Builder(host)
-                .setTitle(R.string.compose_from_title)
-                .setItems(labels, (dialog, which) -> open(accounts.get(which), prefill))
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
+        Picker.one(
+                host,
+                R.string.compose_from_title,
+                accounts,
+                candidate -> candidate.email,
+                picked -> open(picked, prefill));
     }
 
     /** Opens the composer on one account, filled with the prefill. */
@@ -215,7 +212,7 @@ public final class MessageCompose {
      */
     public void close() {
         if (untouched()) {
-            host.showBack(Panels.MAIL);
+            host.show(Panels.MAIL);
             return;
         }
 
@@ -223,7 +220,7 @@ public final class MessageCompose {
                 .setMessage(R.string.compose_discard_confirm)
                 .setPositiveButton(
                         R.string.compose_discard,
-                        (dialog, which) -> host.showBack(Panels.MAIL))
+                        (dialog, which) -> host.show(Panels.MAIL))
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
@@ -333,7 +330,7 @@ public final class MessageCompose {
                                     return;
                                 }
                                 host.toast(host.getString(R.string.compose_queued));
-                                host.showBack(Panels.MAIL);
+                                host.show(Panels.MAIL);
                                 // NOTE: the parent is answered once the
                                 // reply is queued: both go out on the
                                 // next sync.

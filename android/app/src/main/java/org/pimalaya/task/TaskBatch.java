@@ -20,6 +20,7 @@ import org.pimalaya.client.EventTimeKind;
 import org.pimalaya.client.Task;
 import org.pimalaya.client.TaskEdit;
 import org.pimalaya.ui.Host;
+import org.pimalaya.ui.Picker;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -395,18 +396,14 @@ final class TaskBatch {
                                     host.toast(host.getString(R.string.capture_no_calendar));
                                     return;
                                 }
-                                CharSequence[] labels = new CharSequence[targets.size()];
-                                for (int index = 0; index < targets.size(); index++) {
-                                    EventStore.StoredCalendar calendar = targets.get(index);
-                                    labels[index] =
-                                            host.ui.twoLine(calendar.name, calendar.accountEmail);
-                                }
-                                TaskDialogs.pick(
+                                Picker.one(
                                         host,
                                         title,
-                                        labels,
-                                        -1,
-                                        index -> picked.accept(targets.get(index)));
+                                        targets,
+                                        calendar ->
+                                                host.ui.twoLine(
+                                                        calendar.name, calendar.accountEmail),
+                                        picked);
                             });
                 });
     }

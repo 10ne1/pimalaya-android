@@ -341,13 +341,13 @@
     <string name="export_done">Exported %1$d contact(s)</string>
     <string name="export_failed">Could not export the contacts</string>
     <string name="export_empty">No contact to export</string>
-    <string name="contacts_search">Search</string>
+    <string name="search">Search</string>
     <string name="contact_diverged">Diverged</string>
-    <string name="save_target_title">Add to addressbook</string>
+    <string name="save_target_title">Add to address book</string>
     <string name="merge_selected">Merge selected contacts into one</string>
     <string name="merge_target_title">Keep the copy of which addressbook?</string>
     <string name="merge_done">Contacts merged; changes push on the next sync</string>
-    <string name="manage_books_title">Addressbooks of this contact</string>
+    <string name="manage_books_title">Address books</string>
     <string name="contact_open_failed">Could not open the contact</string>
     <string name="empty_title">No contact found</string>
     <string name="accounts_open">Accounts</string>
@@ -382,7 +382,6 @@
     <string name="filter_role">Role</string>
     <string name="filter_flags">Flags</string>
     <string name="filter_read">Read</string>
-    <string name="calendar_search">Search events</string>
     <string name="calendar_past_day">Past · %1$s</string>
     <string name="calendar_mode_list">List</string>
     <string name="calendar_mode_week">Week</string>
@@ -477,7 +476,6 @@
         <item quantity="one">%1$s, %2$d series not shown in full</item>
         <item quantity="other">%1$s, %2$d series not shown in full</item>
     </plurals>
-    <string name="mail_search">Search mail</string>
     <string name="date_unknown">Undated</string>
     <!-- The list's footer taking the next step of each shown account (MailStep). -->
     <string name="mail_more_load">Load more</string>
@@ -551,6 +549,13 @@
     <string name="action_important">Important</string>
     <string name="action_unimportant">Not important</string>
     <string name="action_merge">Merge</string>
+    <string name="bar_add_message">Message</string>
+    <string name="bar_add_contact">Contact</string>
+    <string name="bar_add_event">Event</string>
+    <string name="bar_add_task">Task</string>
+    <string name="bar_add_folder">Folder</string>
+    <string name="bar_add_field">Field</string>
+    <string name="action_more">More</string>
     <string name="action_delete">Delete</string>
     <plurals name="messages_deleted">
         <item quantity="one">Deleted one message</item>
@@ -636,7 +641,6 @@
     <!-- The Files tab. -->
     <string name="files_title">Files</string>
     <string name="domain_files">Files</string>
-    <string name="files_search">Search files and senders</string>
     <string name="files_empty">No files yet</string>
     <string name="files_folder_empty">Empty folder</string>
     <string name="files_attachments">Attachments</string>
@@ -676,7 +680,6 @@
         <item quantity="other">%1$d linked items</item>
     </plurals>
     <string name="linked_link_to">Link to</string>
-    <string name="linked_search">Search messages, contacts, events, files</string>
     <string name="linked_unlink">Unlink</string>
     <string name="linked_unlink_confirm">Unlink these two items?</string>
     <string name="linked_unlink_automatic">This link was made automatically: it may come back while what made it still holds.</string>
@@ -695,19 +698,15 @@
 
     <!-- What the reader does to the message it has open. -->
     <string name="message_mark_unread">Mark unread</string>
-    <string name="message_mark_read">Mark read</string>
     <string name="message_flag">Mark important</string>
     <string name="message_unflag">Unmark important</string>
     <string name="message_move">Move</string>
-    <string name="message_copy">Copy</string>
+    <string name="message_copy">Copy to another mailbox</string>
     <string name="message_move_to">Move to</string>
     <string name="message_copy_to">Copy to</string>
     <string name="message_moved">Moved to %s</string>
     <string name="message_copied">Copied to %s</string>
     <string name="message_no_other_mailbox">This account has no other mailbox</string>
-    <string name="message_flags">Flags</string>
-    <string name="message_flag_seen">Read</string>
-    <string name="message_flag_answered">Answered</string>
     <string name="message_details">Details</string>
     <string name="message_delete">Delete</string>
     <string name="message_delete_unrestorable">This message is not on this phone, so it cannot be restored once deleted. Opening it keeps it restorable.</string>
@@ -734,6 +733,7 @@
     <string name="event_section_when">When</string>
     <string name="event_section_progress">Progress</string>
     <string name="event_section_alarms">Alarms</string>
+    <string name="event_field_alarm">Alarm</string>
     <string name="event_alarm_add">Add an alarm</string>
     <string name="event_alarm">Alarm</string>
     <string name="event_alarm_remove">Remove</string>
@@ -835,9 +835,9 @@
     <string name="event_field_organizer">Organizer</string>
     <string name="event_field_attendee">Attendee</string>
     <string name="event_field_calendar">Calendar</string>
+    <string name="calendar_target_title">Add to calendar</string>
 
     <!-- The entry editor. -->
-    <string name="event_save">Save</string>
     <string name="event_field_summary">Title</string>
     <string name="event_field_all_day">All day</string>
     <string name="event_unset">Not set</string>
@@ -902,14 +902,13 @@
     <string name="no_account">No account found</string>
 
     <string name="back">Back</string>
-    <string name="close">Close</string>
     <string name="delete_selected">Delete selected contacts</string>
     <string name="cancel_selection">Cancel selection</string>
     <string name="select_all">Select all</string>
     <string name="selected_count">%1$d selected</string>
     <string name="delete_selected_confirm">Delete the selected contacts?</string>
-    <string name="contact_new">New contact</string>
-    <string name="contact_save">Save</string>
+    <string name="item_save">Save</string>
+    <string name="item_discard_confirm">Discard your changes?</string>
     <string name="contact_add_field">Add field</string>
     <string name="add_field_none">All fields are shown</string>
     <string name="contact_delete">Delete</string>
@@ -1077,7 +1076,6 @@
     <!-- Tasks, the GTD way (cairn/changes/gtd). -->
     <string name="domain_tasks">Tasks</string>
     <string name="tasks_title">Tasks</string>
-    <string name="tasks_search">Search tasks</string>
     <plurals name="tasks_meta">
         <item quantity="one">%1$d task</item>
         <item quantity="other">%1$d tasks</item>

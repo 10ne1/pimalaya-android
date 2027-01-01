@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The main flipper (the lists' column, then each page with its own
-     bar) plus the whole-frame overlays, bar included. The auth sheet and the shared FAB live in
-     the drawer's content; the account settings overlay sits after the
-     DrawerLayout so it draws above the open drawer: an account row
-     raises it without closing the drawer, and closing it lands back on
-     that same open drawer (it carries its own save FAB for the same
-     reason). applyChrome (MainActivity) reconfigures the chrome per
-     screen. -->
+     bars) plus the whole-frame overlays, bar included. The auth sheet and
+     the lists' add button live in the drawer's content; the account
+     settings overlay sits after the DrawerLayout so it draws above the
+     open drawer: an account row raises it without closing the drawer, and
+     closing it lands back on that same open drawer. applyChrome
+     (MainActivity) reconfigures the chrome per screen. -->
 <FrameLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -18,9 +17,8 @@
     android:layout_height="match_parent">
 
     <!-- Main content: the main flipper, the auth sheet overlay and the
-         FAB, all under the drawer. It does
-         not clip, so the FAB's elevation shadow (which spills past the
-         snug fab_frame) renders in full. -->
+         lists' add button, all under the drawer. It does not clip, so that
+         button's shadow renders in full. -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -77,8 +75,8 @@
             android:tint="?android:attr/textColorPrimary"
             android:visibility="gone" />
 
-        <!-- The list's title: the domain's name, once the large one has
-             scrolled away, or the selected count during a selection. It ellipsizes rather than pushing the trailing
+        <!-- How many rows a selection holds, else nothing: the list's large
+             title names it. It ellipsizes rather than pushing the trailing
              buttons off a narrow bar. -->
         <TextView
             android:id="@+id/bar_title"
@@ -92,115 +90,56 @@
             android:textAppearance="@style/Title.Bar"
             android:textColor="?android:attr/textColorPrimary" />
 
-        <!-- Every group of actions at the bar's end is a toolbox, the
-             reader's (ToolGroup), whatever the screen; it
-             folds away while none of its buttons shows. -->
+        <!-- Each list's actions at the bar's end, bare icons on the burger's
+             shape. -->
 
         <!-- Contacts: the next-birthday dialog, the duplicate remover,
              import and export (one menu of the two). -->
-        <org.pimalaya.ui.ToolGroup
-            android:layout_width="wrap_content"
-            android:layout_height="@dimen/app_bar_tools_height"
-            android:background="@drawable/tool_group"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/app_bar_tools_padding"
-            android:paddingEnd="@dimen/app_bar_tools_padding">
+        <ImageButton
+            android:id="@+id/contacts_birthdays"
+            style="@style/BarTool"
+            android:contentDescription="@string/birthdays_title"
+            android:src="@drawable/ic_birthday"
+            android:visibility="gone" />
 
-            <ImageButton
-                android:id="@+id/contacts_birthdays"
-                android:layout_width="@dimen/app_bar_tool_width"
-                android:layout_height="@dimen/app_bar_tool_height"
-                android:background="@drawable/ripple_control"
-                android:contentDescription="@string/birthdays_title"
-                android:src="@drawable/ic_birthday"
-                android:tint="?android:attr/textColorPrimary"
-                android:visibility="gone" />
+        <ImageButton
+            android:id="@+id/contacts_duplicates"
+            style="@style/BarTool"
+            android:contentDescription="@string/dup_find"
+            android:src="@drawable/ic_find_duplicates"
+            android:visibility="gone" />
 
-            <ImageButton
-                android:id="@+id/contacts_duplicates"
-                android:layout_width="@dimen/app_bar_tool_width"
-                android:layout_height="@dimen/app_bar_tool_height"
-                android:background="@drawable/ripple_control"
-                android:contentDescription="@string/dup_find"
-                android:src="@drawable/ic_find_duplicates"
-                android:tint="?android:attr/textColorPrimary"
-                android:visibility="gone" />
-
-            <ImageButton
-                android:id="@+id/contacts_transfer"
-                android:layout_width="@dimen/app_bar_tool_width"
-                android:layout_height="@dimen/app_bar_tool_height"
-                android:background="@drawable/ripple_control"
-                android:contentDescription="@string/contacts_transfer"
-                android:src="@drawable/ic_import_export"
-                android:tint="?android:attr/textColorPrimary"
-                android:visibility="gone" />
-
-        </org.pimalaya.ui.ToolGroup>
+        <ImageButton
+            android:id="@+id/contacts_transfer"
+            style="@style/BarTool"
+            android:contentDescription="@string/contacts_transfer"
+            android:src="@drawable/ic_import_export"
+            android:visibility="gone" />
 
         <!-- Tasks: clarify the Inbox, shown while it holds an item, and
              the weekly review. -->
-        <org.pimalaya.ui.ToolGroup
-            android:layout_width="wrap_content"
-            android:layout_height="@dimen/app_bar_tools_height"
-            android:background="@drawable/tool_group"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/app_bar_tools_padding"
-            android:paddingEnd="@dimen/app_bar_tools_padding">
+        <ImageButton
+            android:id="@+id/tasks_clarify"
+            style="@style/BarTool"
+            android:contentDescription="@string/task_clarify"
+            android:src="@drawable/ic_task_clarify"
+            android:visibility="gone" />
 
-            <ImageButton
-                android:id="@+id/tasks_clarify"
-                android:layout_width="@dimen/app_bar_tool_width"
-                android:layout_height="@dimen/app_bar_tool_height"
-                android:background="@drawable/ripple_control"
-                android:contentDescription="@string/task_clarify"
-                android:src="@drawable/ic_task_clarify"
-                android:tint="?android:attr/textColorPrimary"
-                android:visibility="gone" />
+        <ImageButton
+            android:id="@+id/tasks_review"
+            style="@style/BarTool"
+            android:contentDescription="@string/task_review"
+            android:src="@drawable/ic_task_review"
+            android:visibility="gone" />
 
-            <ImageButton
-                android:id="@+id/tasks_review"
-                android:layout_width="@dimen/app_bar_tool_width"
-                android:layout_height="@dimen/app_bar_tool_height"
-                android:background="@drawable/ripple_control"
-                android:contentDescription="@string/task_review"
-                android:src="@drawable/ic_task_review"
-                android:tint="?android:attr/textColorPrimary"
-                android:visibility="gone" />
-
-        </org.pimalaya.ui.ToolGroup>
-
-        <!-- Calendar: the agenda's two modes, the list and the week, the
-             one on drawn on the grey of what is picked by CalendarList. -->
-        <LinearLayout
-            android:id="@+id/calendar_modes"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/app_bar_toggle_margin"
-            android:background="@drawable/control_box"
-            android:orientation="horizontal"
-            android:padding="@dimen/app_bar_toggle_padding"
-            android:visibility="gone">
-
-            <ImageButton
-                android:id="@+id/calendar_mode_list"
-                android:layout_width="@dimen/app_bar_toggle_width"
-                android:layout_height="@dimen/app_bar_toggle_height"
-                android:background="@drawable/tool_on"
-                android:contentDescription="@string/calendar_mode_list"
-                android:src="@drawable/ic_view_agenda" />
-
-            <ImageButton
-                android:id="@+id/calendar_mode_week"
-                android:layout_width="@dimen/app_bar_toggle_width"
-                android:layout_height="@dimen/app_bar_toggle_height"
-                android:background="@drawable/ripple_control"
-                android:contentDescription="@string/calendar_mode_week"
-                android:src="@drawable/ic_calendar_view_week" />
-
-        </LinearLayout>
+        <!-- Calendar: the agenda's other mode, the week from the list and
+             the list from the week (CalendarList). -->
+        <ImageButton
+            android:id="@+id/calendar_mode"
+            style="@style/BarTool"
+            android:contentDescription="@string/calendar_mode_week"
+            android:src="@drawable/ic_calendar_view_week"
+            android:visibility="gone" />
 
         <!-- Every list screen's two-axis filter, last so it sits at the
              same spot whatever the domain. Tinted with the accent's mark while
@@ -217,36 +156,33 @@
             android:visibility="gone" />
 
         <!-- A selection's box, selecting or clearing every row, centred
-             in its tool slot; its actions sit in the navigation's place
+             as an icon is; its actions sit in the navigation's place
              (selection_actions). -->
-        <org.pimalaya.ui.ToolGroup
-            android:layout_width="wrap_content"
-            android:layout_height="@dimen/app_bar_tools_height"
-            android:background="@drawable/tool_group"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/app_bar_tools_padding"
-            android:paddingEnd="@dimen/app_bar_tools_padding">
+        <FrameLayout
+            android:id="@+id/selection_all_slot"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_margin="4dp"
+            android:visibility="gone">
 
-            <FrameLayout
-                android:id="@+id/selection_all_slot"
-                android:layout_width="@dimen/app_bar_tool_width"
-                android:layout_height="@dimen/app_bar_tool_height"
-                android:visibility="gone">
+            <CheckBox
+                android:id="@+id/selection_all"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:buttonTint="?android:attr/textColorPrimary"
+                android:contentDescription="@string/select_all"
+                android:minHeight="0dp"
+                android:minWidth="0dp" />
 
-                <CheckBox
-                    android:id="@+id/selection_all"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:buttonTint="?android:attr/textColorPrimary"
-                    android:contentDescription="@string/select_all"
-                    android:minHeight="0dp"
-                    android:minWidth="0dp" />
+        </FrameLayout>
 
-            </FrameLayout>
-
-        </org.pimalaya.ui.ToolGroup>
+        <!-- What the list adds, its word set by each list (listAdd). -->
+        <TextView
+            android:id="@+id/bar_add"
+            style="@style/BarAction"
+            android:drawableStart="@drawable/ic_add"
+            android:visibility="gone" />
 
     </LinearLayout>
 
@@ -389,7 +325,8 @@
         <LinearLayout
             android:id="@+id/nav_mail"
             android:layout_width="0dp"
-            android:layout_height="@dimen/nav_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/nav_height"
             android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:clickable="true"
@@ -439,7 +376,8 @@
         <LinearLayout
             android:id="@+id/nav_contacts"
             android:layout_width="0dp"
-            android:layout_height="@dimen/nav_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/nav_height"
             android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:clickable="true"
@@ -472,7 +410,8 @@
         <LinearLayout
             android:id="@+id/nav_calendar"
             android:layout_width="0dp"
-            android:layout_height="@dimen/nav_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/nav_height"
             android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:clickable="true"
@@ -505,7 +444,8 @@
         <LinearLayout
             android:id="@+id/nav_tasks"
             android:layout_width="0dp"
-            android:layout_height="@dimen/nav_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/nav_height"
             android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:clickable="true"
@@ -538,7 +478,8 @@
         <LinearLayout
             android:id="@+id/nav_files"
             android:layout_width="0dp"
-            android:layout_height="@dimen/nav_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/nav_height"
             android:layout_weight="1"
             android:background="?android:attr/selectableItemBackgroundBorderless"
             android:clickable="true"
@@ -592,40 +533,11 @@
 
                 <include layout="@layout/page_bar_lead" />
 
-                <!-- The addressbooks the contact belongs to, the one
-                     placement gesture (docs/merged-view.md), and more fields; the
-                     FAB is the validate (check) action. Add field hides in
-                     conflict mode, where nothing can be added. -->
-                <org.pimalaya.ui.ToolGroup
-                    android:layout_width="wrap_content"
-                    android:layout_height="@dimen/app_bar_tools_height"
-                    android:background="@drawable/tool_group"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingStart="@dimen/app_bar_tools_padding"
-                    android:paddingEnd="@dimen/app_bar_tools_padding">
-
-                    <ImageButton
-                        android:id="@+id/contact_books"
-                        android:layout_width="@dimen/app_bar_tool_width"
-                        android:layout_height="@dimen/app_bar_tool_height"
-                        android:background="@drawable/ripple_control"
-                        android:contentDescription="@string/manage_books_title"
-                        android:src="@drawable/ic_account"
-                        android:tint="?android:attr/textColorPrimary"
-                        android:visibility="gone" />
-
-                    <ImageButton
-                        android:id="@+id/contact_add_field"
-                        android:layout_width="@dimen/app_bar_tool_width"
-                        android:layout_height="@dimen/app_bar_tool_height"
-                        android:background="@drawable/ripple_control"
-                        android:contentDescription="@string/contact_add_field"
-                        android:src="@drawable/ic_add_entry"
-                        android:tint="?android:attr/textColorPrimary"
-                        android:visibility="gone" />
-
-                </org.pimalaya.ui.ToolGroup>
+                <TextView
+                    android:id="@+id/contact_save"
+                    style="@style/BarAction"
+                    android:drawableStart="@drawable/bar_check"
+                    android:text="@string/item_save" />
 
             </LinearLayout>
 
@@ -634,6 +546,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
+
+            <!-- Delete and Field, where the lists have their navigation
+                 (ItemBar). -->
+            <LinearLayout
+                android:id="@+id/contact_actions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bottom_bar"
+                android:orientation="horizontal"
+                android:visibility="gone" />
 
         </LinearLayout>
 
@@ -648,23 +570,11 @@
 
                 <include layout="@layout/page_bar_lead" />
 
-                <!-- Send, the page's main action, naming what it does. -->
                 <TextView
                     android:id="@+id/bar_send"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/button_primary"
-                    android:drawableStart="@drawable/ic_send"
-                    android:drawablePadding="6dp"
-                    android:drawableTint="@color/on_accent"
-                    android:gravity="center_vertical"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="16dp"
-                    android:text="@string/compose_send"
-                    android:textColor="@color/on_accent"
-                    android:textSize="15sp"
-                    android:fontFamily="sans-serif-medium" />
+                    style="@style/BarAction"
+                    android:drawableStart="@drawable/bar_send"
+                    android:text="@string/compose_send" />
 
             </LinearLayout>
 
@@ -686,45 +596,6 @@
                 style="@style/PageBar">
 
                 <include layout="@layout/page_bar_lead" />
-
-                <LinearLayout
-                    android:id="@+id/message_actions"
-                    android:layout_width="wrap_content"
-                    android:layout_height="40dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/control_box"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:padding="@dimen/hairline">
-
-                    <ImageButton
-                        android:id="@+id/message_view_task"
-                        android:layout_width="@dimen/app_bar_tool_width"
-                        android:layout_height="@dimen/app_bar_tool_height"
-                        android:background="@drawable/ripple_control"
-                        android:contentDescription="@string/task_add_from_mail"
-                        android:src="@drawable/ic_component_todo"
-                        android:tint="?android:attr/textColorPrimary" />
-
-                    <ImageButton
-                        android:id="@+id/message_view_copy"
-                        android:layout_width="@dimen/app_bar_tool_width"
-                        android:layout_height="@dimen/app_bar_tool_height"
-                        android:background="@drawable/ripple_control"
-                        android:contentDescription="@string/message_copy"
-                        android:src="@drawable/ic_content_copy"
-                        android:tint="?android:attr/textColorPrimary" />
-
-                    <ImageButton
-                        android:id="@+id/message_view_flags"
-                        android:layout_width="@dimen/app_bar_tool_width"
-                        android:layout_height="@dimen/app_bar_tool_height"
-                        android:background="@drawable/ripple_control"
-                        android:contentDescription="@string/message_flags"
-                        android:src="@drawable/ic_flag"
-                        android:tint="?android:attr/textColorPrimary" />
-
-                </LinearLayout>
 
             </LinearLayout>
 
@@ -753,19 +624,11 @@
 
                 <include layout="@layout/page_bar_lead" />
 
-                <!-- Remove what is open. In the bar rather than on the
-                     page, because it acts on the whole of what the page shows
-                     and not on any one row of it. -->
-                <ImageButton
-                    android:id="@+id/bar_delete"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_margin="4dp"
-                    android:background="@drawable/button_outlined"
-                    android:contentDescription="@string/event_delete"
-                    android:src="@drawable/ic_delete_bar"
-                    android:tint="?android:attr/textColorPrimary"
-                    android:visibility="gone" />
+                <TextView
+                    android:id="@+id/event_save"
+                    style="@style/BarAction"
+                    android:drawableStart="@drawable/bar_check"
+                    android:text="@string/item_save" />
 
             </LinearLayout>
 
@@ -774,6 +637,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
+
+            <!-- Delete and Field, where the lists have their navigation
+                 (ItemBar). -->
+            <LinearLayout
+                android:id="@+id/event_actions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bottom_bar"
+                android:orientation="horizontal"
+                android:visibility="gone" />
 
         </LinearLayout>
 
@@ -787,6 +660,12 @@
 
                 <include layout="@layout/page_bar_lead" />
 
+                <TextView
+                    android:id="@+id/task_save"
+                    style="@style/BarAction"
+                    android:drawableStart="@drawable/bar_check"
+                    android:text="@string/item_save" />
+
             </LinearLayout>
 
             <include
@@ -794,6 +673,16 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1" />
+
+            <!-- Delete and Field, where the lists have their navigation
+                 (ItemBar). -->
+            <LinearLayout
+                android:id="@+id/task_actions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bottom_bar"
+                android:orientation="horizontal"
+                android:visibility="gone" />
 
         </LinearLayout>
 
@@ -842,90 +731,6 @@
     <!-- The auth sheet: a whole-frame overlay with its own bar, fading
          in over the content (the drawer is closed while it runs). -->
     <include layout="@layout/panel_auth" />
-
-    <!-- The screens' primary action, fixed above everything: add on
-         the lists, save on the editor, continue through the auth flow
-         (icon and action per screen in applyChrome). While an auth step
-         works the loader sits on the disc, its icon hidden. -->
-    <FrameLayout
-        android:id="@+id/fab_frame"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_margin="@dimen/fab_margin"
-        android:clipChildren="false"
-        android:clipToPadding="false">
-
-        <Button
-            android:id="@+id/fab"
-            android:layout_width="wrap_content"
-            android:layout_height="@dimen/fab"
-            android:background="@drawable/fab_extended"
-            android:drawablePadding="10dp"
-            android:elevation="@dimen/fab_elevation"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center_vertical"
-            android:minWidth="@dimen/fab"
-            android:minHeight="0dp"
-            android:paddingStart="16dp"
-            android:paddingEnd="20dp"
-            android:stateListAnimator="@null"
-            android:textAllCaps="false"
-            android:textColor="@color/on_accent"
-            android:textSize="15sp" />
-
-        <ProgressBar
-            android:id="@+id/fab_progress"
-            android:layout_width="@dimen/spinner"
-            android:layout_height="@dimen/spinner"
-            android:layout_gravity="center"
-            android:elevation="@dimen/fab_elevation"
-            android:indeterminateTint="@color/on_accent"
-            android:visibility="gone" />
-
-    </FrameLayout>
-
-    <!-- The lists' add button: the save button's shape and label,
-         which folds away while the list scrolls down (ListHeader). It
-         sits above the bottom navigation the lists carry; the plain FAB
-         above serves every other screen. -->
-    <LinearLayout
-        android:id="@+id/fab_extended"
-        android:layout_width="wrap_content"
-        android:layout_height="@dimen/fab"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="@dimen/fab_margin"
-        android:layout_marginBottom="@dimen/fab_above_nav"
-        android:background="@drawable/fab_extended"
-        android:clickable="true"
-        android:elevation="@dimen/fab_elevation"
-        android:focusable="true"
-        android:gravity="center_vertical"
-        android:minWidth="@dimen/fab"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingEnd="20dp"
-        android:visibility="gone">
-
-        <ImageView
-            android:id="@+id/fab_extended_icon"
-            android:layout_width="@dimen/item_icon"
-            android:layout_height="@dimen/item_icon"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_add"
-            android:tint="@color/on_accent" />
-
-        <TextView
-            android:id="@+id/fab_extended_label"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:maxLines="1"
-            android:textColor="@color/on_accent"
-            android:textSize="15sp"
-            android:fontFamily="sans-serif-medium" />
-
-    </LinearLayout>
 
     </FrameLayout>
 

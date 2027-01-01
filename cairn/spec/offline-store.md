@@ -219,7 +219,7 @@ Submitting a message SHALL NOT be retried: a submission whose reply was lost is 
 - THEN nothing is sent a second time
 
 ### Requirement: A sync says what it is working on, in every domain
-A running sync SHALL show, docked on top of the bottom navigation of every list the bottom bar shows, so it shows whichever list is open and however far it is scrolled, a dock naming what the pass is on: the account in a first line (*Starting the sync* before the pass reaches one), then a second line naming the engine's current step (*Downloading 42 messages*), after the domain where the pass runs several (*Syncing mail · Downloading 42 messages*) and the domain alone before a step is named, the count of accounts when there are several (*1 of 2*), over one thin bar on the dock's top edge. Showing, updating or hiding the dock SHALL move neither the app bar, nor the list's large title, search field, chips or rows; the extended add button SHALL shrink away while it shows, taking no tap, and grow back once it goes and no pass follows at once. On a tab whose first sync is still ahead (an account just connected), the add button SHALL stay away from the moment the tab shows, never showing before that sync has run. The three domains SHALL report alike, so a wait reads the same whichever one is being synced. The dock SHALL hide when nothing runs and SHALL NOT show on screens other than the lists. The app bar SHALL carry no part of it.
+A running sync SHALL show, docked on top of the bottom navigation of every list the bottom bar shows, so it shows whichever list is open and however far it is scrolled, a dock naming what the pass is on: the account in a first line (*Starting the sync* before the pass reaches one), then a second line naming the engine's current step (*Downloading 42 messages*), after the domain where the pass runs several (*Syncing mail · Downloading 42 messages*) and the domain alone before a step is named, the count of accounts when there are several (*1 of 2*), over one thin bar on the dock's top edge. Showing, updating or hiding the dock SHALL move neither the app bar, nor the list's large title, search field, chips or rows; the bar's add button (A list adds from its bar) SHALL be greyed out while the dock shows, taking no tap, and light back once it goes and no pass follows at once. On a tab whose first sync is still ahead (an account just connected), the add button SHALL be greyed out from the moment the tab shows until that sync has run. The three domains SHALL report alike, so a wait reads the same whichever one is being synced. The dock SHALL hide when nothing runs and SHALL NOT show on screens other than the lists. The app bar SHALL carry no part of it.
 
 The bar SHALL be one progress over the whole pass, every account and every domain it runs, and SHALL never move back while the pass runs. Before it starts, the pass SHALL be sized in sections, one per domain and account, each weighing the collections stored for it, one at least, an account's mail step weighing one; a section SHALL fill its weight however many collections its listing turns up, and sections MAY fill at different speeds. Within a section, the pass SHALL tell how many collections it will run before the first one runs, and each collection SHALL fill its share as it lands; within it, a step moving items batch by batch, the members a listing did not carry being read or the contacts and events being written to the phone, SHALL fill part of that share, the download the first three fifths and the phone the rest where the domain has a phone mirror, the download all of it for mail; a calendar's steps only while that calendar runs alone; a mail step its bodies (A mail step counts the bodies it brings). The bar SHALL run indeterminate only before anything is counted, the dock then saying the sync is starting, and SHALL keep the determinate bar's track and height.
 
@@ -260,12 +260,12 @@ The dock SHALL NOT block the app: the lists, the reader and the composer stay us
 #### Scenario: Nothing moves
 - GIVEN the mail list at its top, its large title, search field and chips shown
 - WHEN a pass starts, counts and ends
-- THEN the dock shows and goes, the large title, the search field, the chips and the rows never moving, the add button shrinking away, untappable, and coming back
+- THEN the dock shows and goes, the large title, the search field, the chips and the rows never moving, the add button greyed out in its place, untappable, then lit back
 
 #### Scenario: Landing on a new account's mail
 - GIVEN an account just connected, landing on its mail tab, whose first sync starts a moment after
 - WHEN the tab shows and its first sync runs
-- THEN the *New message* button does not show before that sync ends, and a dock following within a moment (the fill) keeps it away
+- THEN the bar's add button takes no tap before that sync ends, and a dock following within a moment (the fill) keeps it greyed out
 
 #### Scenario: Reading while it runs
 - GIVEN a sync running
@@ -310,7 +310,7 @@ The filter page SHALL list the accounts that are on and cover the domain on scre
 - THEN the account is not listed
 
 ### Requirement: The app draws in its own palette
-The app SHALL draw in its own palette, a pink accent over plum-tinted neutrals, in a light and a dark theme following the system setting, whatever the phone maker's theme: the page, the cards, the text, the dividers, the controls, the dialogs, the pickers and the home-screen widgets. Each tone SHALL keep to one role: the accent fills the main action, a switch that is on, today and a count, always under its own deep plum text and never under white; its mark tone draws small signs and lines (the unread dot, a focus ring, a progress, the open tab's icon); its ink tone the words one can press; a neutral grey whatever is picked, under an ink disc and a check; brick the failures and the removals; green what is synced or done. Cards SHALL be white with a hairline on a paper page, and a page where a message is read or written SHALL be white whole.
+The app SHALL draw in its own palette, a pink accent over plum-tinted neutrals, in a light and a dark theme following the system setting, whatever the phone maker's theme: the page, the cards, the text, the dividers, the controls, the dialogs, the pickers and the home-screen widgets. Each tone SHALL keep to one role: the accent fills the main action, a switch that is on, today and a count, always under its own deep plum text and never under white; its mark tone draws small signs and lines (the unread badge, a focus ring, a progress, the open tab's icon); its ink tone the words one can press; a neutral grey whatever is picked, under an ink disc and a check; brick the failures and the removals; green what is synced or done. Cards SHALL be white with a hairline on a paper page, a list's rows SHALL sit on the page itself, and a page where a message is read or written SHALL be white whole.
 
 #### Scenario: Two phones
 - GIVEN the app on two phones of different makers
@@ -335,16 +335,16 @@ The page titles, the names heading a page, the dialog and sheet titles, the mont
 - WHEN the mail list shows
 - THEN its title is drawn at weight 450, the bundled file holding that weight alone
 
-### Requirement: A save names itself
-The editors' floating button SHALL carry a check and the word Save. While a conflict is left to settle it SHALL turn brick and carry its warning glyph alone.
+### Requirement: Save says whether there is something to save
+An item page's Save SHALL be greyed and inert while nothing changed. While a conflict is left to settle it SHALL turn to the error tone, carry the warning glyph in place of the check, and stay inert; once settled it SHALL be offered even when nothing else changed.
 
 #### Scenario: Editing an entry
 - GIVEN an entry the user can write
-- WHEN its page opens
-- THEN the floating button reads Save beside its check
+- WHEN its page opens, then its title is changed
+- THEN Save is greyed, then offered
 
 ### Requirement: The bottom bar switches domains
-A bottom navigation bar SHALL switch between mail, contacts and calendars, in that order, the one on screen on a neutral indicator, its icon in the accent's mark tone, mail carrying the count of unread messages among those listed. It SHALL show on the three lists only. The drawer SHALL open on the app's name beside a closing cross, then one card per account naming its address and the domains it covers, with a pill saying Deactivated when the account is off and otherwise when it last synced, then, fixed at the bottom, a line and the actions. Pressing a card SHALL open that account's settings. The drawer SHALL NOT list mailboxes. A list screen's bar SHALL carry the burger and SHALL NOT carry the domain buttons.
+A bottom navigation bar SHALL switch between mail, contacts, calendars, tasks and files, in that order, the one on screen on a neutral indicator, its icon in the accent's mark tone, mail carrying the count of unread messages among those listed. It SHALL show on those lists only. The drawer SHALL open on the app's name beside a closing cross, then one card per account naming its address and the domains it covers, with a pill saying Deactivated when the account is off and otherwise when it last synced, then, fixed at the bottom, a line and the actions. Pressing a card SHALL open that account's settings. The drawer SHALL NOT list mailboxes. A list screen's bar SHALL carry the burger and SHALL NOT carry the domain buttons. The bar, and every bar of actions taking its place, SHALL be 64dp tall, and taller when the phone's font size needs it, its labels never cut.
 
 #### Scenario: Switching to the calendars
 - GIVEN the mail list
@@ -357,27 +357,99 @@ A bottom navigation bar SHALL switch between mail, contacts and calendars, in th
 - THEN its card's pill says Deactivated
 
 ### Requirement: A list opens on a large title
-Every list screen SHALL open on a large title naming what it shows over a supporting line counting it, scrolling with the rows. The bar SHALL carry the same title only once the large one has scrolled out of sight. The list's add button SHALL be an extended one, a pencil on mail, a person-plus on contacts and a plus on the agenda, shrinking to its square glyph while the list scrolls down and growing its label back when it scrolls up.
+Every list screen SHALL open on a large title naming what it shows over a supporting line counting it, scrolling with the rows. The bar SHALL NOT repeat that title, whether the large one is in sight or not; it SHALL carry the count of a running selection.
 
 #### Scenario: Scrolling the mail list
 - GIVEN the mail list at its top
 - WHEN it is scrolled past its large title
-- THEN the bar shows the title, and the add button shrinks to its glyph
+- THEN the bar shows no title, and its add button stays as it is
 
-### Requirement: A list groups its rows into cards
-Every list screen SHALL group its rows into rounded cards under a section header: mail by the day a message arrived, contacts by their letter with conflicts first under a header of their own, the agenda by the day an entry starts. Pressing a contacts letter header SHALL select that section, or clear it when it is all selected.
+#### Scenario: A selection on a scrolled list
+- GIVEN the contacts list scrolled past its large title
+- WHEN two contacts are selected, then the selection cancelled
+- THEN the bar says *2 selected*, then nothing
+
+### Requirement: A list adds from its bar
+Every list screen's bar SHALL end with one button adding to that list, after the list's own icons and on the rows' end margin, in the accent, a plus and what it adds: Message, Contact, Event, Task, Folder. A screen reader SHALL be told the whole (New message, New contact, New event, New task, New folder). It SHALL stand whole beside the contacts' three icons on a screen 321dp wide at the default text size, in every language of the app. No list SHALL carry a floating button.
+
+It SHALL be away while a selection runs. While the list's filters are open, while the list imports or exports and while a sync holds it (A sync says what it is working on, in every domain), it SHALL stay in its place, greyed out and taking no tap.
+
+#### Scenario: Adding a contact
+- GIVEN the contacts list, scrolled or not
+- WHEN Contact is pressed
+- THEN the page of a new contact opens
+
+#### Scenario: A sync starts
+- GIVEN the mail list, no sync running
+- WHEN a sync starts, then ends
+- THEN Message is greyed out and takes no tap, then works again, without leaving its place
+
+#### Scenario: A narrow phone in French
+- GIVEN a screen 321dp wide and the app in French
+- WHEN the contacts list shows
+- THEN its bar holds the burger, the three icons and Contact, none cut and none over another
+
+### Requirement: A list groups its rows under section labels
+Every list screen SHALL group its rows under a section label: mail by the day a message arrived, contacts by their letter with conflicts first under a label of their own, the agenda by the day an entry starts. The rows SHALL run from one edge of the screen to the other on the page's own tone, in no card, a hairline parting the rows of one section, from their text to the screen's edge. The title, the count, the search, the chips, the labels and the week card SHALL share the avatars' 16dp margin. Pressing a contacts letter label SHALL select that section, or clear it when it is all selected.
 
 #### Scenario: Two days of mail
 - GIVEN messages from today and from yesterday
 - WHEN the mail list is shown
-- THEN today's sit in one card under Today and yesterday's in another under Yesterday
+- THEN today's sit under Today and yesterday's under Yesterday, each row as wide as the screen
+
+### Requirement: No list row reserves a column for a mark
+A row of a list SHALL start with its avatar, its disc 16dp from the screen's edge, on the same line in the mail, contacts, agenda, tasks and files lists. A mark only some rows or some lists carry, the unread one among them, SHALL be drawn on the avatar or at the end of the line it describes, and SHALL NOT take a column of its own nor move the avatar or the text of any row.
+
+#### Scenario: The same line in every list
+- GIVEN the mail list and the contacts list
+- WHEN the user goes from one to the other
+- THEN the avatars and the texts start at the same distance from the edge
+
+#### Scenario: An unread row between two read ones
+- GIVEN an unread message between two read ones
+- WHEN the mail list is shown
+- THEN the three avatars and the three senders start on the same lines
 
 ### Requirement: A list bar carries its actions inline
-Every list screen SHALL carry its actions as bar buttons with no overflow: on contacts the birthdays, the duplicate remover and one import/export button opening a menu of the two, then on every list the filter last, in the accent's mark tone while it hides anything. A list's search SHALL sit in its header, under the large title, not in the bar.
+Every list screen SHALL carry its actions as bar buttons with no overflow: on contacts the birthdays, the duplicate remover and one import/export button opening a menu of the two, then the list's add button last (A list adds from its bar). A list's search SHALL sit in its header, under the large title, not in the bar, the filter button at its end, in the accent's mark tone while it hides anything. Every search field of the app SHALL show one same hint, Search, whatever it searches.
 
 #### Scenario: The contacts bar
 - WHEN the contacts list is shown
-- THEN its bar carries birthdays, duplicates, import/export and the filter after the burger, and its search field sits under the large title
+- THEN its bar carries birthdays, duplicates, import/export and the add button after the burger, and its search field, its filter in it, sits under the large title
+
+#### Scenario: From one list to another
+- GIVEN the mail list, its search field empty
+- WHEN the tasks list is shown
+- THEN its search field reads Search, as the mail list's did
+
+### Requirement: A bar's icons are bare
+The icons at the end of a list's bar SHALL be drawn as the burger is, on no box, whatever their number.
+
+#### Scenario: The contacts' three actions
+- GIVEN the contacts list
+- WHEN it shows
+- THEN birthdays, duplicates and import sit side by side on the bar itself
+
+### Requirement: Delete comes first in a bottom bar
+A bar of actions at the bottom of the screen, a selection's or a page's, SHALL start with More when it has one, else with Delete whenever it offers it. A Delete beside More SHALL come right after it.
+
+#### Scenario: Two contacts selected
+- GIVEN two contacts selected
+- WHEN the bar shows
+- THEN Delete is at its start and Merge after it
+
+### Requirement: A bottom bar holds five actions at most
+A bar of actions at the bottom of the screen, a selection's or a page's, SHALL hold five at most. Past five it SHALL start with More, opening the others in a sheet at the bottom of the screen, each an icon beside its label. Delete, when the sheet holds it, SHALL be its first row, the furthest from the bar. A tap outside the sheet SHALL close it with nothing done, and a tap on a row SHALL close it before the action runs.
+
+#### Scenario: Two tasks selected
+- GIVEN two tasks selected
+- WHEN the bar shows
+- THEN it holds More, Delete, Category, Due and Status, and More offers Move and Copy
+
+#### Scenario: More pressed twice
+- GIVEN an open message
+- WHEN More is pressed twice in a row
+- THEN nothing is deleted and no question to delete is asked
 
 ### Requirement: A deleted account takes its mail and calendars
 Deleting an account SHALL drop its mailboxes and their messages, whatever its outbox still holds, and its calendars and their events. Its contacts SHALL move into the on-device book.
@@ -438,16 +510,58 @@ An item staged for removal SHALL be kept, marked, and SHALL be loaded back to th
 - WHEN the item is written again
 - THEN the row is revived rather than left marked
 
-### Requirement: An item's page groups its sections into cards
-The contact editor and the entry page SHALL draw each section as one rounded card holding its label, its add action and its rows.
+### Requirement: An item's page draws its sections as the lists draw their rows
+The contact, entry and task pages SHALL draw their sections on the page's own tone, in no card: the section's icon where the lists have their avatar, beside its first row, the rows' text on the lists' line, a hairline between two rows from their text and one between two sections from edge to edge. A pressed row SHALL be coloured up to the hairlines around it. A section's name SHALL be the content description of its icon and SHALL NOT be written. A section with no row SHALL NOT be drawn. Settings, account setup, the clarify flow and the weekly review SHALL keep their cards.
 
 #### Scenario: A contact with two phones
 - GIVEN a contact with two phone numbers
-- WHEN its editor opens
-- THEN the phones label and both numbers sit in one card
+- WHEN its page opens
+- THEN one phone icon stands beside the first number, both numbers on the line the lists' names start at
+
+### Requirement: An item's page acts from its two bars
+The contact, entry and task pages SHALL carry Save at the end of the top bar, drawn as the lists' add button (A list adds from its bar) and the composer's Send: one shape, in the accent, a check and the word Save. Delete and Field SHALL stand in that order in one bar at the bottom, Field being Add field to a screen reader. No other button SHALL stand in them but the back arrow. Neither these pages nor the composer SHALL write a title in the top bar. Delete SHALL ask first and SHALL NOT be offered on an item being created, on a merge or on a contact whose conflict is being settled. An entry of a calendar the app cannot write SHALL offer Add field alone, for its links, with no Save, and an entry that cannot be read SHALL offer nothing. While a save or a delete runs, none of them SHALL answer.
+
+#### Scenario: A new contact
+- GIVEN the contacts' add button
+- WHEN the page opens
+- THEN it offers Save at the top and Add field at the bottom, and no Delete
+
+#### Scenario: Deleting a contact held in two books
+- GIVEN a contact merged from two addressbooks, open on its page
+- WHEN Delete is pressed and confirmed
+- THEN both cards are staged for deletion, as from the list's selection
+
+### Requirement: An item's page starts with its collection, then its name
+The contact, entry and task pages SHALL start with the book or the calendar the item is kept in. What the item is called SHALL come next: the name on a contact, with the rest of its identity, and the title on an entry or a task, in a section of its own. Every other section SHALL follow.
+
+#### Scenario: Opening an event
+- GIVEN an event titled Lunch in the calendar Home
+- WHEN its page opens
+- THEN its first row is the calendar, Home, and its second the title, Lunch
+
+### Requirement: Leaving an item's page asks before losing a change
+Leaving a contact, entry or task page SHALL ask before discarding what was changed on it, whether by the bar's arrow, the system's back, a linked item, a source mail, or a shortcut or widget of the app. It SHALL NOT ask when nothing changed, a value changed and put back included, nor while a save runs.
+
+#### Scenario: A changed phone number
+- GIVEN a contact whose phone number was edited on its page
+- WHEN the back arrow is pressed
+- THEN the app asks whether to discard the change, and Cancel stays on the page with it
+
+#### Scenario: An untouched entry
+- GIVEN an entry opened and only read
+- WHEN the back arrow is pressed
+- THEN the agenda comes back at once
+
+### Requirement: A page takes the list's place at once
+Opening or leaving a page (a contact, an entry, a task, a message, the composer, the clarify flow, the weekly review) SHALL swap it with the list at once, animating nothing. The screens raised over the drawer or the whole app (account settings, settings, filters, removed items, account setup) SHALL keep their entrance. The leading button of a contact, entry or task page SHALL be the back arrow.
+
+#### Scenario: Opening a contact
+- GIVEN the contacts list
+- WHEN a contact is pressed
+- THEN the page shows at once, its actions where the bottom navigation stood
 
 ### Requirement: The contacts list selects like mail
-A long press on a contact SHALL start a selection, its disc turning into an ink one under a check and its row into the grey of what is picked, with no checkbox on the row.
+A long press on a contact SHALL start a selection, its disc turning into an ink one under a check and its row, from edge to edge, into the grey of what is picked, with no checkbox on the row.
 
 #### Scenario: Selecting a contact
 - GIVEN the contacts list
@@ -455,7 +569,7 @@ A long press on a contact SHALL start a selection, its disc turning into an ink 
 - THEN its disc shows a check, its row turns grey and the bar shows the count
 
 ### Requirement: The three lists share one row
-A contact row and an agenda row SHALL take the mail row's shape: a disc, then three lines, a hairline parting the rows of a card. A contact row SHALL lead with the name, then the first email or else the organization, as the store's summary holds them, and never a phone, which no summary holds (STORAGE Annex A.2, A.6), then its addressbook and account, naming a card an account holds before one on the device. An agenda row SHALL lead with the entry ended by when it starts, then the kind of entry by name and how long it runs, then its calendar and account.
+A contact row and an agenda row SHALL take the mail row's shape: a disc, then three lines, a hairline parting the rows of a section. A contact row SHALL lead with the name, then the first email or else the organization, as the store's summary holds them, and never a phone, which no summary holds (STORAGE Annex A.2, A.6), then its addressbook and account, naming a card an account holds before one on the device. An agenda row SHALL lead with the entry ended by when it starts, then the kind of entry by name and how long it runs, then its calendar and account.
 
 #### Scenario: A contact on two cards
 - GIVEN a contact held in the on-device book and in an account's addressbook
@@ -589,7 +703,7 @@ Listing an account's calendars or address books SHALL say which one the source w
 - THEN the store's default role moves to it in the same listing
 
 ### Requirement: A new contact or event goes to the default collection
-A collection SHALL be its account's default when its source states it and it is writable, else when it is the account's only writable one of its kind, else when the user set it so with "Set as default" on the filter page, which the app keeps and never writes to pimdir. A new contact or event SHALL go to the default of the account in view, the one account the filter shows, without asking. Otherwise the app SHALL ask, offering writable collections only, the default preselected; a single writable one on offer SHALL be taken without asking.
+A collection SHALL be its account's default when its source states it and it is writable, else when it is the account's only writable one of its kind, else when the user set it so with "Set as default" on the filter page, which the app keeps and never writes to pimdir. A new contact or event SHALL go to the default of the account in view, the one account the filter shows, without asking. Otherwise the app SHALL ask (One dialog asks where an item goes), offering writable collections only, a default first; a single writable one on offer SHALL be taken without asking. The page of a new event SHALL then switch it among every writable calendar of the accounts that are on, whether it was asked for or not.
 
 #### Scenario: A Google account
 - GIVEN a Google account with several calendars
@@ -600,6 +714,22 @@ A collection SHALL be its account's default when its source states it and it is 
 - GIVEN an account with a read-only holidays calendar and two writable calendars, none named default
 - WHEN an event is created
 - THEN the two writable calendars alone are offered, and once one is set as default the next event goes there
+
+### Requirement: One dialog asks where an item goes
+Where a new or moved item goes SHALL be asked in one dialog in every domain: the accounts a message can be sent from, or the address books or calendars that can take the item, each named over its account. A tap on one SHALL take it and close the dialog. No line SHALL wrap: the list SHALL scroll sideways as a whole when a line is longer than the dialog. The dialog SHALL NOT open when there is one answer only.
+
+#### Scenario: A new message from several accounts
+- GIVEN two accounts that can send, one with an address longer than the dialog
+- WHEN the mail list's add button is tapped
+- THEN the dialog lists both on one line each, the list scrolling sideways, and a tap on one opens the composer from it
+
+### Requirement: A new contact can go to several books
+The page of a contact, new or stored, SHALL name every book ticked for it, and a tap there SHALL open the dialog with a tick per subscribed book, taken on OK. A new contact SHALL keep one book at least. Saved, it SHALL be one card on an account whose cards belong to several books, its other books there being memberships of that card, and a card of the same `UID` in each book elsewhere.
+
+#### Scenario: Two Google labels
+- GIVEN a new contact with Contacts and Seed amis ticked
+- WHEN it is saved and synced
+- THEN Google holds one person in both, and the next pass sends nothing
 
 ### Requirement: Deleted items can be restored or purged
 A drawer row SHALL open Deleted items: every item the store holds deleted, across mail, contacts and calendars, each with its summary, domain, account, last collection and deletion time, the items a source still binds first, then newest deletion first, shown 100 at a time. The app runs io-pimdir without `client`, so the list SHALL be read through pimdir's canonical `list_retained` statement, one collection a keyset page at a time, and ordered in memory. An item a source still binds SHALL say it is waiting for the server and offer no action. An item held as summary only SHALL say it is not stored on the device. An item whose body the store holds SHALL be restorable into a writable collection of its kind and account the user picks, its last one preselected (else the account's default), as a local creation of the stored body, byte for byte, the next sync uploads: back into its last collection it revives the retained row and its public id (STORAGE §11.1), elsewhere it is a new placement, a contact or event keeping its UID, a mail named from its body. A restore over an item the target holds live SHALL be refused. Mail SHALL be restorable on IMAP only, where the push appends a create with no origin, the restored message taking a new UID once uploaded, its link id being the handle; Graph, Gmail and JMAP SHALL refuse it, saying it is not supported for this account yet. The page SHALL show the space a purge releases and, on confirmation, purge every item retained until then and collect the bodies nothing references any more (`purge_retained_before`, `collect_garbage`), leaving the waiting items. No orphan blob walk SHALL run, since the app's writers take no io-pimdir staging lock. The Free space button SHALL carry the size the purge reclaims, as the summary line does.

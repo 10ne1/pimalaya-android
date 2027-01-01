@@ -22,4 +22,14 @@ public record ContactParts(
     AccountEntry accountFor(String email) {
         return AccountEntry.find(accounts, email);
     }
+
+    /**
+     * Stages the delete of a merged contact: every card behind it, each
+     * against its own account.
+     */
+    void stageDelete(List<Entry> replicas) {
+        for (Entry entry : replicas) {
+            contacts.stageDelete(entry.book.url(), entry.id);
+        }
+    }
 }

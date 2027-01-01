@@ -66,7 +66,7 @@ public class ContactWriterStaleTest {
     @Before
     public void setUp() throws Exception {
         host = Robolectric.buildActivity(StubHost.class).create().get();
-        host.setContentView(R.layout.panel_contact);
+        host.setPage(R.layout.panel_contact, R.id.contact_save, R.id.contact_actions);
         Context context = host;
         pimdir = new PimdirDb(context);
         store = new CardStore(context, pimdir);

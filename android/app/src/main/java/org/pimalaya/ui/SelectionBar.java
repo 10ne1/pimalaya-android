@@ -35,20 +35,52 @@ public final class SelectionBar {
         void toggleSelectAll();
     }
 
-    /** One action of the bar: its icon over its label, and what it does. */
-    public record Action(int icon, int label, Runnable act) {}
+    /** How an action stands: {@link #ON} and {@link #SET} answer a tap. */
+    public enum State {
+        /** Offered. */
+        ON,
+        /** Offered, what it sets being set: its icon in its own colours. */
+        SET,
+        /** Greyed: it has nothing to do yet. */
+        OFF,
+    }
+
+    /**
+     * One action of the bar: its icon over its label, what a screen reader
+     * says of it, and what it does.
+     */
+    public record Action(int icon, int label, int spoken, State state, Runnable act) {
+        /** An action spoken as its label. */
+        public Action(int icon, int label, State state, Runnable act) {
+            this(icon, label, label, state, act);
+        }
+
+        /** An action that is offered. */
+        public Action(int icon, int label, Runnable act) {
+            this(icon, label, State.ON, act);
+        }
+    }
+
+    /**
+     * The action opening {@code actions} in a sheet ({@link ActionSheet}), at
+     * the start of a bar that would hold more than five.
+     */
+    public static Action more(Host host, List<Action> actions) {
+        return new Action(
+                R.drawable.ic_more, R.string.action_more, () -> ActionSheet.show(host, actions));
+    }
 
     /** The list's own chrome, which a selection takes the place of. */
     private static final int[] LIST_CHROME = {
         R.id.bar_menu,
         R.id.bar_filter,
-        R.id.calendar_modes,
+        R.id.calendar_mode,
         R.id.contacts_birthdays,
         R.id.contacts_duplicates,
         R.id.contacts_transfer,
         R.id.tasks_review,
         R.id.tasks_clarify,
-        R.id.fab_extended,
+        R.id.bar_add,
         R.id.bottom_nav,
     };
 
@@ -79,13 +111,14 @@ public final class SelectionBar {
     /** Fills a bar in the navigation's place with {@code actions}. */
     public static void fill(Host host, LinearLayout bar, List<Action> actions) {
         bar.removeAllViews();
+        int height = host.getResources().getDimensionPixelSize(R.dimen.nav_height);
         for (Action action : actions) {
+            View item = item(host, action);
+            item.setMinimumHeight(height);
             bar.addView(
-                    item(host, action),
+                    item,
                     new LinearLayout.LayoutParams(
-                            0,
-                            host.getResources().getDimensionPixelSize(R.dimen.nav_height),
-                            1f));
+                            0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         }
     }
 
@@ -105,21 +138,19 @@ public final class SelectionBar {
         return true;
     }
 
-    /** Whether a selection's bar is up, which the bar's title then keeps. */
+    /** Whether a selection's bar is up. */
     public static boolean showing(Host host) {
         return host.findViewById(R.id.selection_actions).getVisibility() == View.VISIBLE;
     }
 
     /** One action, on the navigation's item shape (activity_main.xml). */
     private static View item(Host host, Action action) {
-        int ink = host.resolveColor(android.R.attr.textColorPrimary);
-
-        ImageView glyph = new ImageView(host);
-        glyph.setImageResource(action.icon());
-        glyph.setImageTintList(ColorStateList.valueOf(ink));
-        int icon = host.getResources().getDimensionPixelSize(R.dimen.item_icon);
+        int ink = inkOf(host, action.state());
         FrameLayout pill = new FrameLayout(host);
-        pill.addView(glyph, new FrameLayout.LayoutParams(icon, icon, Gravity.CENTER));
+        int icon = host.getResources().getDimensionPixelSize(R.dimen.item_icon);
+        pill.addView(
+                glyph(host, action, ink),
+                new FrameLayout.LayoutParams(icon, icon, Gravity.CENTER));
 
         TextView name = new TextView(host);
         name.setText(action.label());
@@ -133,7 +164,7 @@ public final class SelectionBar {
         item.setGravity(Gravity.CENTER);
         item.setBackgroundResource(
                 host.ui.resolveAttr(android.R.attr.selectableItemBackgroundBorderless));
-        item.setContentDescription(host.getString(action.label()));
+        item.setContentDescription(host.getString(action.spoken()));
         item.addView(
                 pill,
                 new LinearLayout.LayoutParams(
@@ -146,6 +177,24 @@ public final class SelectionBar {
         nameParams.topMargin = host.dp(4);
         item.addView(name, nameParams);
         item.setOnClickListener(view -> action.act().run());
+        item.setEnabled(action.state() != State.OFF);
+        item.setAlpha(action.state() == State.OFF ? 0.5f : 1f);
         return item;
+    }
+
+    private static View glyph(Host host, Action action, int ink) {
+        ImageView glyph = new ImageView(host);
+        glyph.setImageResource(action.icon());
+        if (action.state() != State.SET) {
+            glyph.setImageTintList(ColorStateList.valueOf(ink));
+        }
+        return glyph;
+    }
+
+    private static int inkOf(Host host, State state) {
+        return host.resolveColor(
+                state == State.OFF
+                        ? android.R.attr.textColorSecondary
+                        : android.R.attr.textColorPrimary);
     }
 }

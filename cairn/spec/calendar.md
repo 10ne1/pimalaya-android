@@ -60,7 +60,7 @@ The entry page SHALL draw the rows describing the occurrence that was tapped onl
 - THEN it draws without the countdown and without naming an occurrence
 
 ### Requirement: A calendar entry can be created
-The app SHALL create a calendar entry from the entry page in the store alone: a fresh object carrying the `UID`, `DTSTAMP` and `DTSTART` RFC 5545 section 3.6.1 requires and nothing else, staged as a pending create, in the calendar the page's dropdown names: the account's default, else the first writable one, the dropdown in a card of its own on top of the page while creating and shown only when several calendars take writes. The next sync SHALL PUT it to a resource named after its `UID`, guarded by `If-None-Match: *`. A create the server refuses as such, with 403, 409, 412 or 422, SHALL stay staged for the sync that follows and the pass SHALL go on with the calendar's other changes, so one refused item never fails the calendar's pass; a 401, a throttle (a 403 naming a rate limit or a quota) and every other failure SHALL fail the pass as before. A refusal SHALL cross the bridge with its status whichever refusal io-webdav reads it as, a duplicate `UID` (`no-uid-conflict`, `unique-scheduling-object-resource`) included.
+The app SHALL create a calendar entry from the entry page in the store alone: a fresh object carrying the `UID`, `DTSTAMP` and `DTSTART` RFC 5545 section 3.6.1 requires and nothing else, staged as a pending create, in the calendar picked, or the default taken without asking (A new contact or event goes to the default collection). The next sync SHALL PUT it to a resource named after its `UID`, guarded by `If-None-Match: *`. A create the server refuses as such, with 403, 409, 412 or 422, SHALL stay staged for the sync that follows and the pass SHALL go on with the calendar's other changes, so one refused item never fails the calendar's pass; a 401, a throttle (a 403 naming a rate limit or a quota) and every other failure SHALL fail the pass as before. A refusal SHALL cross the bridge with its status whichever refusal io-webdav reads it as, a duplicate `UID` (`no-uid-conflict`, `unique-scheduling-object-resource`) included.
 
 #### Scenario: A new entry
 - GIVEN a writable calendar
@@ -84,10 +84,10 @@ The app SHALL create a calendar entry from the entry page in the store alone: a 
 - THEN the pass fails, so the token is renewed
 
 #### Scenario: Several calendars
-- GIVEN more than one writable calendar
+- GIVEN more than one writable calendar and no default to take
 - WHEN a new entry is started
-- THEN the page opens at once in the default calendar, a dropdown in a card on top naming each calendar with its account
-- AND with only one writable calendar there is no dropdown
+- THEN its calendar is asked for over the list, and the page opens on it, its calendar row opening the same dialog
+- AND with only one writable calendar nothing is asked and the row does nothing
 
 ### Requirement: A calendar entry can be edited
 The app SHALL stage an edit against the ETag the entry was read at, and the agenda SHALL show it at once. The next sync SHALL PUT it guarded by that ETag, so the write is conditioned on the state the edit was made against rather than on whatever arrived since.
@@ -176,12 +176,12 @@ The agenda's header SHALL carry the month and year of the shown week, its number
 - THEN it lists Monday's and today's entries, and not the one in two weeks
 
 ### Requirement: The agenda lists or shows the week
-The calendar's bar SHALL carry a toggle of two modes, List and Week, the mode on drawn on the grey of what is picked and kept across restarts, List by default. Week SHALL be the week card's agenda. List SHALL carry no week card and SHALL list, by day, every entry the search and the filter keep within its timeframe, each day headed Today, Tomorrow, Yesterday, else its weekday and date, with the year when it is not this year's, and each month other than today's opened by its name and year in full.
+The calendar's bar SHALL carry one icon switching between two modes, List and Week, the icon and its label naming the mode it goes to, the mode on kept across restarts, List by default. Week SHALL be the week card's agenda. List SHALL carry no week card and SHALL list, by day, every entry the search and the filter keep within its timeframe, each day headed Today, Tomorrow, Yesterday, else its weekday and date, with the year when it is not this year's, and each month other than today's opened by its name and year in full.
 
 #### Scenario: Switching to Week
-- GIVEN the List mode
-- WHEN Week is pressed in the bar
-- THEN the week card shows this week, and the mode is still Week after a restart
+- GIVEN the List mode, the bar showing the week's icon
+- WHEN it is pressed
+- THEN the week card shows this week, the bar shows the list's icon, and the mode is still Week after a restart
 
 ### Requirement: The list splits at now
 The List mode's filter panel SHALL offer Timeframe under Calendars, one choice of Upcoming (the default) or Past, a pill while Past is on; Week SHALL neither offer nor follow it. Upcoming SHALL list the entries that have not ended, earliest first; Past the entries that have ended, latest first. The list SHALL expand three months from today in its direction, When's From and To narrowing it and widening it to a day they name beyond.
@@ -327,12 +327,12 @@ The page of a CalDAV event SHALL show every alarm of its master component, whate
 - THEN the entry carries a `VALARM` with `ACTION:EMAIL`, `TRIGGER:-P1D`, the title as `DESCRIPTION` and `SUMMARY`, and the account's address as `ATTENDEE`
 
 ### Requirement: The add-field chooser names each field with its icon
-The add-field chooser of the contact, entry and task pages SHALL be one chooser, listing the fields the item has not got, each with its icon and label, sorted by label; with none it SHALL say so and with one it SHALL open it at once.
+The add-field chooser of the contact, entry and task pages SHALL be one chooser, listing the fields the item has not got, each with its icon and label, sorted by label; with none it SHALL say so and with one it SHALL open it at once. The page's one Add field SHALL offer every field its sections can still take, an alarm where the page edits alarms, and a link where the item can be linked.
 
 #### Scenario: Adding a location
 - GIVEN an event with no location
-- WHEN the Where section's add button is tapped
-- THEN the location's dialog opens at once, the one field left to add there
+- WHEN Add field is pressed and the location picked
+- THEN the location's dialog opens
 
 ### Requirement: The all-day switch gives back what it took
 Flipping an entry to all-day and back, its dates untouched in between, SHALL give back the dates and times it had; dates edited while all-day SHALL be converted as before.
@@ -350,13 +350,13 @@ The page of an entry not saved yet SHALL offer no delete: going back SHALL leave
 - WHEN the page opens
 - THEN its bar carries no delete
 
-### Requirement: The entry page lays out four sections
-The entry page SHALL show, in this order, Calendar (the dropdown while a new entry may go to several calendars, else the entry's calendar and account), When, Details and Alarms (where the page edits alarms), then the people, conflicts and links an entry has; the bar SHALL carry no add button. When SHALL show all-day, the start and the end (an event) or the due date (a to-do) always, with no add button; Details SHALL show the title always and every other field once set or added from its header's add button. A date picker SHALL offer to clear its date, every date but an event's start, which RFC 5545 3.6.1 requires.
+### Requirement: The entry page lays out its sections in one order
+The entry page SHALL show, in this order, Calendar (the entry's calendar and account, a row opening the dialog of One dialog asks where an item goes while a new entry may go to several), its title, the conflicts it has, When, Details, Alarms (where the page edits alarms), then the people and the links it has. When SHALL show all-day, the start and the end (an event) or the due date (a to-do) always. Details SHALL show its fields once set or added and SHALL be away with none, and Alarms SHALL show once the entry has one: the page's Add field SHALL offer the fields of Details not set yet and an alarm. A date picker SHALL offer to clear its date, every date but an event's start, which RFC 5545 3.6.1 requires.
 
 #### Scenario: A new event
 - GIVEN the agenda's add button
 - WHEN the page opens
-- THEN it shows Calendar, When with its start and end, Details with its title, and Alarms
+- THEN it shows Calendar, its title, and When with its start and end
 
 #### Scenario: Clearing an end
 - GIVEN an event with an end

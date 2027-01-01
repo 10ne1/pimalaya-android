@@ -103,25 +103,20 @@ public final class DefaultCollection {
      * Where a new item of a kind goes.
      *
      * <p>Straight to the default when one account is shown and has one, else a
-     * pick among the shown accounts' writable collections, first default set.
+     * pick among the shown accounts' writable collections, the first default
+     * first.
      */
     public static final class Choice {
         /** Where it goes without asking, null when the user is asked. */
         public final PimdirCollections.Stored direct;
 
-        /** What the user is offered, writable only. */
+        /** What the user is offered, writable only, a default first. */
         public final List<PimdirCollections.Stored> offered;
 
-        /** The offered collection preselected, -1 for none. */
-        public final int preselected;
-
         private Choice(
-                PimdirCollections.Stored direct,
-                List<PimdirCollections.Stored> offered,
-                int preselected) {
+                PimdirCollections.Stored direct, List<PimdirCollections.Stored> offered) {
             this.direct = direct;
             this.offered = offered;
-            this.preselected = preselected;
         }
     }
 
@@ -151,14 +146,14 @@ public final class DefaultCollection {
         }
 
         List<PimdirCollections.Stored> offered = new ArrayList<>();
-        PimdirCollections.Stored preselected = null;
+        PimdirCollections.Stored first = null;
         for (String account : inView) {
             PimdirCollections.Stored found = of(context, account, kind, collections);
             if (inView.size() == 1 && found != null) {
-                return new Choice(found, List.of(), -1);
+                return new Choice(found, List.of());
             }
-            if (preselected == null) {
-                preselected = found;
+            if (first == null) {
+                first = found;
             }
             for (PimdirCollections.Stored collection : writable(collections)) {
                 if (collection.accountEmail.equals(account)) {
@@ -167,9 +162,13 @@ public final class DefaultCollection {
             }
         }
         if (offered.size() == 1) {
-            return new Choice(offered.get(0), List.of(), -1);
+            return new Choice(offered.get(0), List.of());
         }
-        return new Choice(null, offered, offered.indexOf(preselected));
+        if (first != null) {
+            offered.remove(first);
+            offered.add(0, first);
+        }
+        return new Choice(null, offered);
     }
 
     /** Each shown account's default collection, kept by the Default chip. */

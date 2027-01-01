@@ -86,6 +86,7 @@ import org.pimalaya.trash.DeletedItemsPage;
 import org.pimalaya.ui.Avatar;
 import org.pimalaya.ui.Faces;
 import org.pimalaya.ui.Host;
+import org.pimalaya.ui.ItemBar;
 import org.pimalaya.ui.ListHeader;
 import org.pimalaya.ui.Panels;
 import org.pimalaya.ui.RecentsSnapshot;
@@ -308,7 +309,7 @@ public class MainActivity extends Host
         tasksList = new TasksList(this, calendarParts, this::syncCalendars);
         taskPage = new TaskPage(this, calendarParts, tasksList, this::openMailAt, this::openStale);
         clarify = new Clarify(this, calendarParts, tasksList, this::openMailAt, this::openStale);
-        review = new WeeklyReview(this, tasksList, () -> showInstant(Panels.CALENDAR));
+        review = new WeeklyReview(this, tasksList, () -> show(Panels.CALENDAR));
         capture = new CaptureSheet(this, calendarParts, this::tasksChanged);
         taskWrites = new TaskWrites(calendarParts);
         taskStore = new TaskStore(calendarParts);
@@ -351,19 +352,13 @@ public class MainActivity extends Host
         flipper = findViewById(R.id.flipper);
         lists = findViewById(R.id.lists);
         authFlipper = findViewById(R.id.auth_flipper);
-        form.setOnRender(this::updateSaveEnabled);
-        // NOTE: a card being composed or a conflict being resolved has no
-        // links to show: the one is no item yet, the other not settled.
         form.setTrailing(
-                sections ->
-                        linked.section(
-                                sections,
-                                editor.edit() == null
-                                                || editor.edit().card == null
-                                                || editor.edit().resolvingConflict
-                                        ? null
-                                        : ItemLinks.ofContact(editor.edit().card.id()),
-                                form::refresh));
+                sections -> linked.section(sections, openedContact(), form::refresh));
+        form.setOffered(
+                () ->
+                        openedContact() == null
+                                ? List.of()
+                                : List.of(linked.choice(openedContact(), form::refresh)));
 
         setUpScreens();
         setUpEmailPanel();
@@ -376,7 +371,7 @@ public class MainActivity extends Host
         tasksList.reload();
         compose.waiting = this::waitForReply;
         calendarList.todoOpened = this::openTodo;
-        findViewById(R.id.message_view_task).setOnClickListener(view -> captureMessage());
+        messageView.addToTasks = this::captureMessage;
         if (savedInstanceState != null) {
             fileActions.restore(savedInstanceState);
             filesList.restore(savedInstanceState);
@@ -387,7 +382,6 @@ public class MainActivity extends Host
         }
         io.execute(() -> CacheSweep.run(this, System.currentTimeMillis()));
         mailList.setUp();
-        setUpContactPanel();
         setUpHomePanel();
         filterPage.setUp();
         deletedPage.setUp();
@@ -410,8 +404,7 @@ public class MainActivity extends Host
                             }
                         });
 
-        findViewById(R.id.fab).setOnClickListener(view -> onFabClick());
-        findViewById(R.id.fab_extended).setOnClickListener(view -> onFabClick());
+        findViewById(R.id.bar_add).setOnClickListener(view -> onAddClick());
         findViewById(R.id.bar_send).setOnClickListener(view -> compose.send());
         findViewById(R.id.bar_send).setOnLongClickListener(view -> sendMenu(view));
         for (int page : PAGES) {
@@ -532,29 +525,41 @@ public class MainActivity extends Host
             intent.setAction(Intent.ACTION_MAIN);
             // NOTE: a capture is a new task in the Inbox, on the page every
             // task is written on, the Tasks list under it.
-            showInstant(Panels.TASKS);
-            taskPage.openNew(Panels.TASKS, org.pimalaya.client.Task.INBOX);
+            leavePage(
+                    () -> {
+                        show(Panels.TASKS);
+                        taskPage.openCapture(Panels.TASKS);
+                    });
             return;
         }
         if (ACTION_INBOX.equals(intent.getAction())) {
             intent.setAction(Intent.ACTION_MAIN);
-            tasksList.show(org.pimalaya.client.Task.INBOX);
-            showInstant(Panels.TASKS);
+            leavePage(
+                    () -> {
+                        tasksList.show(org.pimalaya.client.Task.INBOX);
+                        show(Panels.TASKS);
+                    });
             return;
         }
         if (ACTION_NEXT.equals(intent.getAction())) {
             intent.setAction(Intent.ACTION_MAIN);
-            tasksList.show(org.pimalaya.client.Task.NEXT);
-            showInstant(Panels.TASKS);
+            leavePage(
+                    () -> {
+                        tasksList.show(org.pimalaya.client.Task.NEXT);
+                        show(Panels.TASKS);
+                    });
             return;
         }
         if (ACTION_TASK.equals(intent.getAction())) {
             String uid = intent.getStringExtra(EXTRA_TASK);
             intent.setAction(Intent.ACTION_MAIN);
-            showInstant(Panels.TASKS);
-            if (uid != null) {
-                tasksList.openTask(uid);
-            }
+            leavePage(
+                    () -> {
+                        show(Panels.TASKS);
+                        if (uid != null) {
+                            tasksList.openTask(uid);
+                        }
+                    });
             return;
         }
         if (Intent.ACTION_SEND.equals(intent.getAction())) {
@@ -695,7 +700,7 @@ public class MainActivity extends Host
     /** Leaves the clarify flow; what was clarified stays clarified. */
     private void leaveClarify() {
         tasksList.reload();
-        showInstant(Panels.TASKS);
+        show(Panels.TASKS);
     }
 
     /** Enters the connection flow over the screen, closing the drawer. */
@@ -725,17 +730,14 @@ public class MainActivity extends Host
     /**
      * Shows an auth step under the persistent bar, swapped in place.
      *
-     * <p>Entering from outside, the panel's drop-in is the transition; between
-     * steps there is none, the slides being gone from the app.
+     * <p>Entering from outside, the panel drops in; between steps nothing
+     * moves.
      */
     private void showAuth(int step, boolean back) {
         boolean inside = screen == PANEL_AUTH;
         if (inside) {
             hideKeyboard();
         }
-        authFlipper.setInAnimation(null);
-        authFlipper.setOutAnimation(null);
-
         authFlipper.setDisplayedChild(step);
         if (inside) {
             applyChrome(PANEL_AUTH);
@@ -848,34 +850,6 @@ public class MainActivity extends Host
         return false;
     }
 
-    /** Gates the contact save FAB until every diverging field is reviewed. */
-    private void updateSaveEnabled() {
-        if (screen == Panels.CONTACT) {
-            gateSave(form.conflictResolved(), R.drawable.ic_check, R.string.contact_save);
-        }
-    }
-
-    /** Gates a conflict form's save FAB: the save once ready, else an error. */
-    @Override
-    public void gateSave(boolean ready, int icon, int description) {
-        TextView fab = findViewById(R.id.fab);
-        if (ready) {
-            fab.setBackgroundTintList(null);
-            drawFab(icon, description);
-            setFabEnabled(R.id.fab, true);
-            return;
-        }
-
-        // NOTE: the error tone at full strength, so rows awaiting review
-        // read as a signal, not as a dimmed save.
-        fab.setBackgroundTintList(ColorStateList.valueOf(getColor(R.color.error)));
-        drawFab(R.drawable.ic_diverged, 0);
-        inkFab(getColor(R.color.surface));
-        fab.setContentDescription(getString(R.string.contact_diverged_pending));
-        fab.setEnabled(false);
-        fab.setAlpha(1f);
-    }
-
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
@@ -968,14 +942,12 @@ public class MainActivity extends Host
         if (screen == PANEL_AUTH) {
             // NOTE: the list swapped in under the sheet first: the one left
             // there (say the agenda) is not the one the account lands on.
-            flipper.setInAnimation(null);
-            flipper.setOutAnimation(null);
             place(panel);
             closeOverlay(PANEL_AUTH);
             screen = panel;
             applyChrome(panel);
         } else {
-            showBack(panel);
+            show(panel);
         }
 
         if (drawer.isDrawerOpen(android.view.Gravity.START)) {
@@ -1023,42 +995,37 @@ public class MainActivity extends Host
     @Override
     public void setAuthLoading(int buttonId, int progressId, boolean loading) {
         View button = findViewById(buttonId);
-        if (buttonId == R.id.fab) {
-            setFabEnabled(buttonId, !loading);
-            inkFab(loading ? android.graphics.Color.TRANSPARENT : accentContrast());
+        // NOTE: a wide button dims as when disabled and keeps its label,
+        // the loader turning at its end in the label's colour.
+        button.setEnabled(!loading);
+        button.setAlpha(loading ? 0.4f : 1f);
+        // NOTE: and nothing else on the step answers until it is done,
+        // the way back included.
+        authBusy = loading;
+        int[] controls;
+        if (buttonId == R.id.email_continue) {
+            controls = new int[] {R.id.email_input};
+        } else if (buttonId == R.id.signin_continue) {
+            controls = new int[] {R.id.signin_back, R.id.signin_container};
+        } else if (buttonId == R.id.oauth_continue) {
+            controls = new int[] {R.id.oauth_back, R.id.oauth_container};
+        } else if (buttonId == R.id.books_continue) {
+            controls = new int[] {R.id.books_back, R.id.books_container};
         } else {
-            // NOTE: a wide button dims as when disabled and keeps its label,
-            // the loader turning at its end in the label's colour.
-            button.setEnabled(!loading);
-            button.setAlpha(loading ? 0.4f : 1f);
-            // NOTE: and nothing else on the step answers until it is done,
-            // the way back included.
-            authBusy = loading;
-            int[] controls;
-            if (buttonId == R.id.email_continue) {
-                controls = new int[] {R.id.email_input};
-            } else if (buttonId == R.id.signin_continue) {
-                controls = new int[] {R.id.signin_back, R.id.signin_container};
-            } else if (buttonId == R.id.oauth_continue) {
-                controls = new int[] {R.id.oauth_back, R.id.oauth_container};
-            } else if (buttonId == R.id.books_continue) {
-                controls = new int[] {R.id.books_back, R.id.books_container};
-            } else {
-                controls =
-                        new int[] {
-                            R.id.domain_back,
-                            R.id.domain_password,
-                            R.id.domain_password_toggle,
-                            R.id.domain_container
-                        };
-            }
-            for (int control : controls) {
-                enableTree(findViewById(control), !loading);
-            }
-            ((android.widget.ProgressBar) findViewById(progressId))
-                    .setIndeterminateTintList(
-                            android.content.res.ColorStateList.valueOf(accentContrast()));
+            controls =
+                    new int[] {
+                        R.id.domain_back,
+                        R.id.domain_password,
+                        R.id.domain_password_toggle,
+                        R.id.domain_container
+                    };
         }
+        for (int control : controls) {
+            enableTree(findViewById(control), !loading);
+        }
+        ((android.widget.ProgressBar) findViewById(progressId))
+                .setIndeterminateTintList(
+                        android.content.res.ColorStateList.valueOf(accentContrast()));
         findViewById(progressId).setVisibility(loading ? View.VISIBLE : View.GONE);
     }
 
@@ -1073,33 +1040,12 @@ public class MainActivity extends Host
         }
     }
 
-    /** Enables or disables an auth continue FAB, dimming its disc. */
+    /** Enables or disables a setup step's button, dimming it. */
     @Override
     public void setFabEnabled(int id, boolean enabled) {
-        View fab = findViewById(id);
-        fab.setEnabled(enabled);
-        fab.setAlpha(enabled ? 1f : 0.4f);
-    }
-
-    /**
-     * Draws the page's save button: its glyph, then its word, or its glyph
-     * alone for {@code word} 0.
-     */
-    private void drawFab(int icon, int word) {
-        TextView fab = findViewById(R.id.fab);
-        fab.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
-        fab.setText(word == 0 ? "" : getString(word));
-        fab.setCompoundDrawablePadding(word == 0 ? 0 : dp(10));
-        fab.setPaddingRelative(dp(16), 0, dp(word == 0 ? 16 : 20), 0);
-        fab.setContentDescription(word == 0 ? null : getString(word));
-        inkFab(accentContrast());
-    }
-
-    /** Colours the save button's glyph and word, which its loader hides. */
-    private void inkFab(int color) {
-        TextView fab = findViewById(R.id.fab);
-        fab.setTextColor(color);
-        fab.setCompoundDrawableTintList(ColorStateList.valueOf(color));
+        View button = findViewById(id);
+        button.setEnabled(enabled);
+        button.setAlpha(enabled ? 1f : 0.4f);
     }
 
     @Override
@@ -1451,9 +1397,9 @@ public class MainActivity extends Host
     @Override
     public void syncing(boolean active) {
         mailList.redrawFooter();
-        // NOTE: a first sync starting or ending moves the FAB, whether or
-        // not its dock shows.
-        refreshFab();
+        // NOTE: a first sync starting or ending moves the add button,
+        // whether or not its dock shows.
+        refreshAdd();
         if (active) {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
@@ -1587,7 +1533,7 @@ public class MainActivity extends Host
     /** Opens a message in the reader ({@link MessageView#open}). */
     @Override
     public void openMessage(MailStore.StoredMessage message) {
-        messageView.open(message);
+        leavePage(() -> messageView.open(message));
     }
 
     /** Opens the merged row holding this card key; false when none does. */
@@ -1597,14 +1543,14 @@ public class MainActivity extends Host
         if (group == null) {
             return false;
         }
-        editor.openGroup(group);
+        leavePage(() -> editor.openGroup(group));
         return true;
     }
 
     /** Opens a calendar resource on its page ({@link EventView#openStored}). */
     @Override
     public void openEvent(String collection, String linkId, Runnable gone) {
-        eventView.openStored(collection, linkId, gone);
+        leavePage(() -> eventView.openStored(collection, linkId, gone));
     }
 
     /** Opens a file's sheet ({@link FilesList#openFile}). */
@@ -1630,12 +1576,39 @@ public class MainActivity extends Host
         }
     }
 
-    private void setUpContactPanel() {
-        findViewById(R.id.contact_books).setOnClickListener(view -> editor.manageBooks());
-        // NOTE: the add-field button is the contact editor's; the entry
-        // page adds from its sections' headers alone.
-        findViewById(R.id.contact_add_field).setOnClickListener(view -> form.addField());
-        findViewById(R.id.bar_delete).setOnClickListener(view -> eventView.confirmDelete());
+    /**
+     * The contact on the page as a link names it; null for one being created,
+     * no item yet, or whose conflict is not settled.
+     */
+    private ItemLinks.Endpoint openedContact() {
+        return editor.edit().card == null || editor.edit().resolvingConflict
+                ? null
+                : ItemLinks.ofContact(editor.edit().card.id());
+    }
+
+    /** The bar of the item page on screen; null on any other screen. */
+    private ItemBar itemBar() {
+        switch (screen) {
+            case Panels.CONTACT:
+                return editor.bar();
+            case Panels.EVENT_VIEW:
+                return eventView.bar();
+            case Panels.TASK:
+                return taskPage.bar();
+            default:
+                return null;
+        }
+    }
+
+    /** Goes elsewhere, an item page with changes on it asking first. */
+    @Override
+    public void leavePage(Runnable go) {
+        ItemBar bar = itemBar();
+        if (bar == null) {
+            go.run();
+        } else {
+            bar.leave(go);
+        }
     }
 
     /** Rebuilds the contacts list from the base (staged edits included). */
@@ -1644,10 +1617,10 @@ public class MainActivity extends Host
     }
 
     /**
-     * The list chrome for one domain: burger, title, filter, dock and nav.
+     * The list chrome for one domain: burger, filter, dock and nav.
      *
-     * <p>The title shows once the large title scrolls away; the domain's own
-     * actions come after, from its screen.
+     * <p>Its large title names it, the bar nothing; the domain's own actions
+     * come after, from its screen.
      */
     private void showDomainBar(int panel) {
         for (int target : Domains.PANELS) {
@@ -1672,7 +1645,7 @@ public class MainActivity extends Host
         }
         findViewById(R.id.bottom_nav).setVisibility(View.VISIBLE);
 
-        showDomainTitle(panel);
+        ((TextView) findViewById(R.id.bar_title)).setText("");
         findViewById(R.id.bar_menu).setVisibility(View.VISIBLE);
         showFilterButton(panel);
         dock.onList(true);
@@ -1686,24 +1659,12 @@ public class MainActivity extends Host
         }
     }
 
-    /** The bar's title for a list, shown once its large title scrolls away. */
-    @Override
-    public void showDomainTitle(int panel) {
-        TextView title = findViewById(R.id.bar_title);
-        title.setText(Domains.titleOf(panel));
-        title.setVisibility(View.VISIBLE);
-        title.animate().cancel();
-        title.setAlpha(headerOf(panel).scrolled() ? 1f : 0f);
-    }
-
-    /** Fades the bar's title in or out as a large title leaves or returns. */
+    /** Fades the account page's title in its bar; a list's bar has none. */
     @Override
     public void showBarTitle(boolean shown) {
-        if (screen != Panels.ACCOUNT && SelectionBar.showing(this)) {
-            return;
+        if (screen == Panels.ACCOUNT) {
+            findViewById(R.id.account_title).animate().alpha(shown ? 1f : 0f).setDuration(150);
         }
-        findViewById(screen == Panels.ACCOUNT ? R.id.account_title : R.id.bar_title)
-                .animate().alpha(shown ? 1f : 0f).setDuration(150);
     }
 
     @Override
@@ -1746,176 +1707,93 @@ public class MainActivity extends Host
         return panel == Panels.TASKS ? tasksList : null;
     }
 
-    /** Raises the extended FAB as a list screen's add button. */
-    private void listFab(int label, int icon) {
-        ((TextView) findViewById(R.id.fab_extended_label)).setText(label);
-        ((android.widget.ImageView) findViewById(R.id.fab_extended_icon)).setImageResource(icon);
-        View fab = findViewById(R.id.fab_extended);
-        fab.setContentDescription(getString(label));
-        fab.setVisibility(View.VISIBLE);
-        findViewById(R.id.fab).setVisibility(View.GONE);
-        // NOTE: away while the screen's filters or the sync dock show, as
-        // they were left, or while the tab's first sync is still ahead.
-        float scale = fabAway() ? 0f : 1f;
-        fabSyncHeld |= scale == 0f && fabHeldBySync();
-        fab.setClickable(scale > 0f);
-        fab.animate().cancel();
-        fab.setScaleX(scale);
-        fab.setScaleY(scale);
-
-        // NOTE: unfolded at once, a new screen's button saying what it
-        // adds before the list is scrolled.
-        if (fabFold != null) {
-            fabFold.cancel();
-        }
-        fabFolded = false;
-        View text = findViewById(R.id.fab_extended_label);
-        text.setVisibility(View.VISIBLE);
-        text.setAlpha(1f);
-        android.view.ViewGroup.LayoutParams params = fab.getLayoutParams();
-        params.width = android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-        fab.setLayoutParams(params);
-    }
-
-    /** Whether the extended FAB stands folded to its glyph. */
-    private boolean fabFolded;
-
-    /** The running fold, cancelled by the next one. */
-    private android.animation.ValueAnimator fabFold;
-
-    /**
-     * Folds the extended FAB to its glyph, or unfolds its label.
-     *
-     * <p>The width animates while the label fades: the button shrinks rather
-     * than only losing its text.
-     */
-    @Override
-    public void foldFab(boolean folded) {
-        if (screen == Panels.ACCOUNT || folded == fabFolded) {
-            return;
-        }
-        fabFolded = folded;
-        View fab = findViewById(R.id.fab_extended);
-        View label = findViewById(R.id.fab_extended_label);
-        if (fabFold != null) {
-            fabFold.cancel();
-        }
-
-        // NOTE: measured with the label in, which is the unfolded width
-        // whatever the button stands at now.
-        label.setVisibility(View.VISIBLE);
-        fab.measure(
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-                View.MeasureSpec.makeMeasureSpec(dimen(R.dimen.fab), View.MeasureSpec.EXACTLY));
-        int unfolded = fab.getMeasuredWidth();
-        int square = dimen(R.dimen.fab);
-        int from = fab.getWidth() > 0 ? fab.getWidth() : folded ? unfolded : square;
-
-        android.view.ViewGroup.LayoutParams params = fab.getLayoutParams();
-        fabFold = android.animation.ValueAnimator.ofInt(from, folded ? square : unfolded);
-        fabFold.setDuration(220);
-        fabFold.setInterpolator(new android.view.animation.DecelerateInterpolator());
-        fabFold.addUpdateListener(
-                animation -> {
-                    params.width = (int) animation.getAnimatedValue();
-                    fab.setLayoutParams(params);
-                });
-        fabFold.addListener(
-                new android.animation.AnimatorListenerAdapter() {
-                    private boolean cancelled;
-
-                    @Override
-                    public void onAnimationCancel(android.animation.Animator animation) {
-                        cancelled = true;
-                    }
-
-                    @Override
-                    public void onAnimationEnd(android.animation.Animator animation) {
-                        if (cancelled) {
-                            return;
-                        }
-                        label.setVisibility(folded ? View.GONE : View.VISIBLE);
-                        params.width =
-                                folded ? square : android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
-                        fab.setLayoutParams(params);
-                    }
-                });
-        label.animate().cancel();
-        label.animate().alpha(folded ? 0f : 1f).setDuration(folded ? 120 : 220);
-        fabFold.start();
+    /** Shows a list's add button: what it adds, said whole. */
+    private void listAdd(int word, int spoken) {
+        TextView add = findViewById(R.id.bar_add);
+        add.setText(word);
+        add.setContentDescription(getString(spoken));
+        add.setVisibility(View.VISIBLE);
+        // NOTE: greyed out while the screen's filters or the sync dock show,
+        // as they were left, or while the tab's first sync is still ahead.
+        boolean enabled = !addHeld();
+        addSyncHeld |= addHeldBySync();
+        add.setEnabled(enabled);
+        add.animate().cancel();
+        add.setAlpha(enabled ? 1f : 0.4f);
     }
 
     /**
-     * Whether the extended FAB stays away: while the list's filters show, or
-     * a sync holds it ({@link #fabHeldBySync}).
+     * Whether something holds a list's add button greyed out: the list
+     * imports or exports, its filters show, or a sync does
+     * ({@link #addHeldBySync}).
      */
-    private boolean fabAway() {
+    private boolean addHeld() {
+        if (listBusy || addHeldBySync()) {
+            return true;
+        }
         switch (screen) {
             case Panels.MAIL:
             case Panels.CONTACTS:
             case Panels.CALENDAR:
             case Panels.FILES:
             case Panels.TASKS:
-                return fabHeldBySync() || headerOf(screen).filtersShown();
+                return headerOf(screen).filtersShown();
             default:
-                return fabHeldBySync();
+                return false;
         }
     }
 
     /**
-     * Whether a sync holds the extended FAB away: its dock shows, or the tab's
-     * first sync is still ahead, which the tab starts a moment after it shows.
+     * Whether a sync holds the add button: its dock shows, or the tab's first
+     * sync is still ahead, which the tab starts a moment after it shows.
      */
-    private boolean fabHeldBySync() {
+    private boolean addHeldBySync() {
         return dockShown || (sync != null && sync.firstSyncAhead(domainOf(screen)));
     }
 
-    /** How long the FAB a sync held waits, once free, before it comes back. */
-    private static final long FAB_BACK_MS = 400;
+    /** How long the button a sync held waits, once free, to light back. */
+    private static final long ADD_BACK_MS = 400;
 
-    /** Whether a sync held the FAB away since it last came back. */
-    private boolean fabSyncHeld;
+    /** Whether a sync held the add button since it last lit back. */
+    private boolean addSyncHeld;
 
-    /** Brings the FAB back, unless something holds it away again. */
-    private final Runnable fabBack =
+    /** Whether the list imports or exports. */
+    private boolean listBusy;
+
+    /** Lights the add button back, unless something holds it again. */
+    private final Runnable addBack =
             () -> {
-                if (!fabAway()) {
-                    fabSyncHeld = false;
-                    scaleFab(1f);
+                if (!addHeld()) {
+                    addSyncHeld = false;
+                    enableAdd(true);
                 }
             };
 
     /**
-     * Shrinks the extended FAB to nothing, or grows it back.
+     * Greys the add button out while something holds it, or lights it back.
      *
      * <p>Back from a sync only once none follows at once (the fill after a
      * first sync, a first sync after a pass), whose dock would flash it.
      */
     @Override
-    public void refreshFab() {
-        main.removeCallbacks(fabBack);
-        if (fabAway()) {
-            fabSyncHeld |= fabHeldBySync();
-            scaleFab(0f);
-        } else if (fabSyncHeld) {
-            main.postDelayed(fabBack, FAB_BACK_MS);
+    public void refreshAdd() {
+        main.removeCallbacks(addBack);
+        if (addHeld()) {
+            addSyncHeld |= addHeldBySync();
+            enableAdd(false);
+        } else if (addSyncHeld) {
+            main.postDelayed(addBack, ADD_BACK_MS);
         } else {
-            scaleFab(1f);
+            enableAdd(true);
         }
     }
 
-    /** Animates the extended FAB to a scale; away, it takes no tap. */
-    private void scaleFab(float scale) {
-        View fab = findViewById(R.id.fab_extended);
-        fab.setClickable(scale > 0f);
-        fab.animate().cancel();
-        fab.animate()
-                .scaleX(scale)
-                .scaleY(scale)
-                .setDuration(150)
-                .setInterpolator(
-                        android.view.animation.AnimationUtils.loadInterpolator(
-                                this, android.R.interpolator.fast_out_slow_in));
+    /** Fades the add button in or out of use; greyed out, it takes no tap. */
+    private void enableAdd(boolean enabled) {
+        View add = findViewById(R.id.bar_add);
+        add.setEnabled(enabled);
+        add.animate().cancel();
+        add.animate().alpha(enabled ? 1f : 0.4f).setDuration(150);
     }
 
     /** The mail item's unread count, hidden at zero. */
@@ -1929,9 +1807,8 @@ public class MainActivity extends Host
     /** A list's add button, inert while the list imports or exports. */
     @Override
     public void setListBusy(boolean busy) {
-        View add = findViewById(R.id.fab_extended);
-        add.setEnabled(!busy);
-        add.setAlpha(busy ? 0.4f : 1f);
+        listBusy = busy;
+        refreshAdd();
     }
 
     /** The composer's send button, inert while the message is written out. */
@@ -1951,10 +1828,10 @@ public class MainActivity extends Host
         findViewById(R.id.bar_filter).setVisibility(View.GONE);
     }
 
-    /** Switches domain from the bottom navigation: a lateral move, no slide. */
+    /** Switches domain from the bottom navigation: a lateral move. */
     private void switchDomain(int target) {
         if (target != screen) {
-            showInstant(target);
+            show(target);
         }
     }
 
@@ -1977,56 +1854,9 @@ public class MainActivity extends Host
         tasksList.reload();
     }
 
-    /** Navigates forward: the screen drops in whole, bar included. */
-    @Override
-    public void show(int panel) {
-        flipper.setInAnimation(this, R.anim.fade_zoom_in);
-        flipper.setOutAnimation(null);
-        boolean moves = flipper.getDisplayedChild() != slotOf(panel);
-        flip(panel);
-        if (moves && findViewById(R.id.fab).getVisibility() == View.VISIBLE) {
-            findViewById(R.id.fab_frame)
-                    .startAnimation(
-                            android.view.animation.AnimationUtils.loadAnimation(
-                                    this, R.anim.fade_zoom_in));
-        }
-    }
-
-    /** Navigates back: the page lifts away whole; a list swaps in place. */
-    @Override
-    public void showBack(int panel) {
-        flipper.setInAnimation(null);
-        // NOTE: by what the flipper shows, which an overlay may cover.
-        View leaving = flipper.getCurrentView();
-        if (flipper.getDisplayedChild() == slotOf(panel) || leaving == null) {
-            flipper.setOutAnimation(null);
-            flip(panel);
-            return;
-        }
-        // NOTE: raised, or a later page would draw over it.
-        android.view.animation.Animation away = liftAway();
-        leaving.setTranslationZ(1f);
-        away.setAnimationListener(
-                new android.view.animation.Animation.AnimationListener() {
-                    @Override
-                    public void onAnimationStart(android.view.animation.Animation animation) {}
-
-                    @Override
-                    public void onAnimationRepeat(android.view.animation.Animation animation) {}
-
-                    @Override
-                    public void onAnimationEnd(android.view.animation.Animation animation) {
-                        leaving.setTranslationZ(0f);
-                    }
-                });
-        flipper.setOutAnimation(away);
-        flip(panel);
-    }
-
     /**
-     * The drop-in (anim/fade_zoom_in.xml) played backwards, for a page or an
-     * overlay leaving: the same curve and length, run from its end to its
-     * start.
+     * The drop-in (anim/fade_zoom_in.xml) played backwards, for an overlay
+     * leaving: the same curve and length, run from its end to its start.
      */
     private android.view.animation.Animation liftAway() {
         android.view.animation.Animation away =
@@ -2092,15 +1922,9 @@ public class MainActivity extends Host
         return barOf(panel).findViewById(R.id.page_back);
     }
 
-    /** Swaps the screen in place, for a lateral move with no direction. */
+    /** Shows a screen in place of the current one, at once. */
     @Override
-    public void showInstant(int panel) {
-        flipper.setInAnimation(null);
-        flipper.setOutAnimation(null);
-        flip(panel);
-    }
-
-    private void flip(int panel) {
+    public void show(int panel) {
         hideKeyboard();
         place(panel);
         screen = panel;
@@ -2113,7 +1937,6 @@ public class MainActivity extends Host
         if (list >= 0) {
             lists.setDisplayedChild(list);
         }
-        // NOTE: showing the shown child again replays its entrance.
         if (flipper.getDisplayedChild() != slotOf(panel)) {
             flipper.setDisplayedChild(slotOf(panel));
         }
@@ -2165,7 +1988,7 @@ public class MainActivity extends Host
     }
 
     /**
-     * One screen's share of the persistent chrome: bars, FAB and backs.
+     * One screen's share of the persistent chrome: bars and backs.
      *
      * <p>One table entry per screen ({@link #setUpScreens}).
      */
@@ -2176,8 +1999,8 @@ public class MainActivity extends Host
         /** Configures the shared chrome, after the common reset. */
         Runnable chrome = () -> {};
 
-        /** The shared FAB's action. */
-        Runnable fab = () -> {};
+        /** The list's add button's action. */
+        Runnable add = () -> {};
 
         /** The main bar's back arrow (shown by the screen's chrome). */
         Runnable barBack = () -> {};
@@ -2189,24 +2012,18 @@ public class MainActivity extends Host
     /** The screens by panel id, as activity_main.xml includes them. */
     private final Map<Integer, Screen> screens = new HashMap<>();
 
-    /** Raises the shared FAB, naming what it does. */
-    private void addFab(int icon, int description) {
-        drawFab(icon, description);
-        findViewById(R.id.fab).setVisibility(View.VISIBLE);
-    }
-
     /** Fills the screen table; every entry reads like one screen's card. */
     private void setUpScreens() {
         Screen contacts = new Screen();
         contacts.chrome =
                 () -> {
-                    listFab(R.string.contacts_new_short, R.drawable.ic_person_add);
+                    listAdd(R.string.bar_add_contact, R.string.contacts_new_short);
                     showDomainBar(Panels.CONTACTS);
                     // NOTE: after the domain bar, which a running
                     // selection then takes over.
                     contactsList.updateSelectionUi();
                 };
-        contacts.fab = () -> editor.addContact(MergedFilter.of(this, PimDomain.CONTACTS));
+        contacts.add = () -> editor.addContact(MergedFilter.of(this, PimDomain.CONTACTS));
         contacts.systemBack =
                 () -> {
                     if (contactsList.isSearchOpen()) {
@@ -2220,69 +2037,58 @@ public class MainActivity extends Host
         Screen mailScreen = new Screen();
         mailScreen.chrome =
                 () -> {
-                    listFab(R.string.compose_new, R.drawable.ic_pencil);
+                    listAdd(R.string.bar_add_message, R.string.compose_new);
                     showDomainBar(Panels.MAIL);
                     // NOTE: reload re-applies a running selection over
                     // the domain bar.
                     mailList.reload();
                 };
-        mailScreen.fab = () -> compose.open();
+        mailScreen.add = () -> compose.open();
         screens.put(Panels.MAIL, mailScreen);
 
         Screen calendar = new Screen();
         calendar.chrome =
                 () -> {
-                    listFab(R.string.event_new, R.drawable.ic_add);
+                    listAdd(R.string.bar_add_event, R.string.event_new);
                     showDomainBar(Panels.CALENDAR);
-                    findViewById(R.id.calendar_modes).setVisibility(View.VISIBLE);
+                    findViewById(R.id.calendar_mode).setVisibility(View.VISIBLE);
                     // NOTE: the agenda's window starts at today, so it is
                     // rebuilt on arrival rather than cached across days.
                     calendarList.reload();
                 };
-        calendar.fab = eventView::composeNew;
+        calendar.add = eventView::composeNew;
         screens.put(Panels.CALENDAR, calendar);
 
         Screen filesScreen = new Screen();
         filesScreen.chrome =
                 () -> {
-                    listFab(R.string.attachment_new_folder, R.drawable.ic_add);
+                    listAdd(R.string.bar_add_folder, R.string.attachment_new_folder);
                     showDomainBar(Panels.FILES);
                     filesList.reload();
                 };
-        filesScreen.fab = () -> filesList.newFolder();
+        filesScreen.add = () -> filesList.newFolder();
         screens.put(Panels.FILES, filesScreen);
 
         Screen tasks = new Screen();
         tasks.chrome =
                 () -> {
-                    listFab(R.string.task_new, R.drawable.ic_add);
+                    listAdd(R.string.bar_add_task, R.string.task_new);
                     showDomainBar(Panels.TASKS);
                     findViewById(R.id.tasks_review).setVisibility(View.VISIBLE);
                     findViewById(R.id.tasks_clarify)
                             .setVisibility(tasksList.hasInbox() ? View.VISIBLE : View.GONE);
                     tasksList.reload();
                 };
-        tasks.fab = () -> taskPage.openNew(Panels.TASKS);
+        tasks.add = () -> taskPage.openNew(Panels.TASKS);
         screens.put(Panels.TASKS, tasks);
 
         Screen task = new Screen();
-        task.chrome =
-                () -> {
-                    pageTitle(Panels.TASK).setText(taskPage.title());
-                    closingBack(Panels.TASK);
-                    addFab(R.drawable.ic_check, R.string.event_save);
-                };
-        task.fab = () -> taskPage.save();
-        task.barBack = () -> showBack(taskPage.back());
-        task.systemBack = () -> showBack(taskPage.back());
+        task.barBack = taskPage::leave;
+        task.systemBack = taskPage::leave;
         screens.put(Panels.TASK, task);
 
         Screen clarifying = new Screen();
-        clarifying.chrome =
-                () -> {
-                    pageTitle(Panels.CLARIFY).setText(clarify.title());
-                    findViewById(R.id.fab).setVisibility(View.GONE);
-                };
+        clarifying.chrome = () -> pageTitle(Panels.CLARIFY).setText(clarify.title());
         clarifying.barBack = this::leaveClarify;
         clarifying.systemBack = this::leaveClarify;
         screens.put(Panels.CLARIFY, clarifying);
@@ -2292,18 +2098,15 @@ public class MainActivity extends Host
                 () -> {
                     // NOTE: the page carries its own large title.
                     pageTitle(Panels.REVIEW).setText("");
-                    findViewById(R.id.fab).setVisibility(View.GONE);
                     review.refresh();
                 };
-        reviewing.barBack = () -> showInstant(Panels.TASKS);
-        reviewing.systemBack = () -> showInstant(Panels.TASKS);
+        reviewing.barBack = () -> show(Panels.TASKS);
+        reviewing.systemBack = () -> show(Panels.TASKS);
         screens.put(Panels.REVIEW, reviewing);
 
         Screen composer = new Screen();
         composer.chrome =
                 () -> {
-                    pageTitle(Panels.COMPOSE).setText(R.string.compose_new);
-                    closingBack(Panels.COMPOSE);
                     setSending(false);
                 };
         composer.barBack = () -> compose.close();
@@ -2313,57 +2116,24 @@ public class MainActivity extends Host
         // NOTE: the message reader is untitled: the page leads with the
         // subject itself.
         Screen message = new Screen();
-        message.chrome = () -> findViewById(R.id.fab).setVisibility(View.GONE);
-        message.barBack = () -> showBack(Panels.MAIL);
-        message.systemBack = () -> showBack(Panels.MAIL);
+        message.barBack = () -> show(Panels.MAIL);
+        message.systemBack = () -> show(Panels.MAIL);
         screens.put(Panels.MESSAGE, message);
 
         Screen entry = new Screen();
-        entry.chrome =
-                () -> {
-                    pageTitle(Panels.EVENT_VIEW).setText(eventView.title());
-                    // NOTE: a new entry has nothing to delete: back leaves
-                    // it unsaved.
-                    findViewById(R.id.bar_delete)
-                            .setVisibility(
-                                    eventView.editable() && !eventView.creating()
-                                            ? View.VISIBLE
-                                            : View.GONE);
-                    if (eventView.editable()) {
-                        closingBack(Panels.EVENT_VIEW);
-                        addFab(R.drawable.ic_check, R.string.event_save);
-                        eventView.gate();
-                    } else {
-                        findViewById(R.id.fab).setVisibility(View.GONE);
-                    }
-                };
-        entry.fab = () -> eventView.save();
-        entry.barBack = () -> eventView.leave();
-        entry.systemBack = () -> eventView.leave();
+        entry.barBack = eventView::leave;
+        entry.systemBack = eventView::leave;
         screens.put(Panels.EVENT_VIEW, entry);
 
         Screen contact = new Screen();
-        contact.chrome =
-                () -> {
-                    pageTitle(Panels.CONTACT).setText(editor.edit().title);
-                    closingBack(Panels.CONTACT);
-                    // NOTE: the books are placed from the form's Address book
-                    // section, as an entry's calendar is picked on its page.
-                    findViewById(R.id.contact_add_field).setVisibility(View.VISIBLE);
-                    addFab(R.drawable.ic_check, R.string.contact_save);
-                    updateSaveEnabled();
-                };
-        contact.fab = editor::save;
-        contact.barBack = editor::close;
-        contact.systemBack = editor::close;
+        contact.barBack = editor::leave;
+        contact.systemBack = editor::leave;
         screens.put(Panels.CONTACT, contact);
 
         Screen auth = new Screen();
         auth.ownBar = true;
         auth.chrome =
                 () -> {
-                    // NOTE: no shared FAB here: every step carries its own
-                    // full-width button.
                     onboarding.refreshStep(authFlipper.getDisplayedChild());
                     applyAuthChrome();
                 };
@@ -2372,47 +2142,34 @@ public class MainActivity extends Host
 
         Screen account = new Screen();
         account.ownBar = true;
-        // NOTE: every setting applies when changed, so no FAB.
-        account.chrome = () -> findViewById(R.id.fab).setVisibility(View.GONE);
         screens.put(Panels.ACCOUNT, account);
 
         Screen filterScreen = new Screen();
         filterScreen.ownBar = true;
-        filterScreen.chrome = () -> findViewById(R.id.fab).setVisibility(View.GONE);
         screens.put(Panels.FILTER, filterScreen);
 
         Screen deleted = new Screen();
         deleted.ownBar = true;
-        deleted.chrome = () -> findViewById(R.id.fab).setVisibility(View.GONE);
         screens.put(Panels.DELETED, deleted);
 
         Screen settings = new Screen();
         settings.ownBar = true;
-        settings.chrome = () -> findViewById(R.id.fab).setVisibility(View.GONE);
         screens.put(Panels.SETTINGS, settings);
     }
 
-    /** Configures the bar and FAB for a screen: all off, then its own set. */
+    /** Configures the bar for a screen: all off, then its own set. */
     @Override
     public void applyChrome(int panel) {
         // NOTE: posted, so the tab is drawn before its first sync's dialog
         // goes up over it.
         main.post(() -> sync.firstSyncIfOwed(domainOf(panel)));
 
-        View fab = findViewById(R.id.fab);
-        fab.setBackgroundTintList(null);
-        fab.setVisibility(View.GONE);
-        findViewById(R.id.fab_extended).setVisibility(View.GONE);
-        inkFab(accentContrast());
-        findViewById(R.id.fab_progress).setVisibility(View.GONE);
-        setFabEnabled(R.id.fab, true);
-
         Screen entry = screens.get(panel);
         if (entry == null) {
             return;
         }
 
-        // NOTE: the overlays carry their own bars, so only the FAB is shared.
+        // NOTE: the overlays carry their own bars.
         if (!entry.ownBar) {
             for (int id :
                     new int[] {
@@ -2420,10 +2177,11 @@ public class MainActivity extends Host
                         R.id.bar_filter,
                         R.id.tasks_clarify,
                         R.id.tasks_review,
-                        R.id.calendar_modes,
+                        R.id.calendar_mode,
                         R.id.contacts_birthdays,
                         R.id.contacts_duplicates,
                         R.id.contacts_transfer,
+                        R.id.bar_add,
                         R.id.selection_close,
                         R.id.selection_all_slot,
                         R.id.bottom_nav,
@@ -2446,18 +2204,11 @@ public class MainActivity extends Host
         entry.chrome.run();
     }
 
-    /** A page's back as a cross, on a create or edit page. */
-    private void closingBack(int panel) {
-        android.widget.ImageButton back = pageBack(panel);
-        back.setImageResource(R.drawable.ic_close);
-        back.setContentDescription(getString(R.string.close));
-    }
-
-    /** The shared FAB's action, per screen. */
-    private void onFabClick() {
+    /** The add button's action, per list. */
+    private void onAddClick() {
         Screen entry = screens.get(screen);
         if (entry != null) {
-            entry.fab.run();
+            entry.add.run();
         }
     }
 
@@ -2529,7 +2280,7 @@ public class MainActivity extends Host
      * Draws under the system bars from API 35, where edge-to-edge is enforced.
      *
      * <p>The insets push the chrome back in: the top pads the app bars, the
-     * bottom lifts the FAB and list clearances above navigation and keyboard,
+     * bottom lifts the bottom bars and pages above navigation and keyboard,
      * the sides pad for landscape bars and cutouts.
      */
     private void applyEdgeToEdge() {
@@ -2591,20 +2342,17 @@ public class MainActivity extends Host
             findViewById(bar).setMinimumHeight(dimen(R.dimen.app_bar_height) + bars.top);
         }
 
-        // NOTE: the base is each view's designed FAB clearance, so
-        // re-applying stays idempotent as the listener fires again; the
-        // bottom folds in the keyboard so the FAB rides above it.
-        padBottom(R.id.fab_frame, 0, bottom);
+        // NOTE: the base is each view's designed clearance, so re-applying
+        // stays idempotent as the listener fires again; the bottom folds in
+        // the keyboard.
         padBottom(R.id.account_list, 24, bottom);
         // NOTE: the bottom navigation takes the system bar's inset, never
-        // the keyboard's, and the extended FAB rides above it.
+        // the keyboard's.
         padBottom(R.id.bottom_nav, 0, bars.bottom);
         padBottom(R.id.selection_actions, 0, bars.bottom);
-        android.view.ViewGroup.MarginLayoutParams extended =
-                (android.view.ViewGroup.MarginLayoutParams)
-                        findViewById(R.id.fab_extended).getLayoutParams();
-        extended.bottomMargin = dimen(R.dimen.fab_above_nav) + bars.bottom;
-        findViewById(R.id.fab_extended).setLayoutParams(extended);
+        padBottom(R.id.contact_actions, 0, bars.bottom);
+        padBottom(R.id.event_actions, 0, bars.bottom);
+        padBottom(R.id.task_actions, 0, bars.bottom);
         // NOTE: the drawer's fixed bottom band takes the inset; the list
         // above it needs none.
         padBottom(R.id.drawer_actions, 8, bottom);

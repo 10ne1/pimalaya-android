@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The message reader: the subject, where the message is filed under
      it, a sender card, then the message itself filling what is left.
-     What is done to the message sits in the bar (message_actions).
+     What is done to the message sits in the bar below (message_bottom).
 
      Everything above the body comes from the list row, which already
      knew the subject, the sender and the date, so it is drawn at once

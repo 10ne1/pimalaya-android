@@ -2,9 +2,8 @@
 <!-- The auth flow, a whole-frame overlay fading in (with a slight
      zoom) over the current screen, its own bar included, over an
      inner flipper holding the steps (email, domains, config, books,
-     result): navigating the flow slides only the step content. The
-     email, domain and result steps carry their own buttons; the shared
-     FAB is the books step's continue. The arrow steps back (leaving from the
+     result): navigating the flow slides only the step content. Each
+     step carries its own buttons. The arrow steps back (leaving from the
      welcome step), the cross always leaves; both land on the drawer,
      empty or not. Invisible rather than gone, so it is measured from
      the first layout pass and the entrance zoom pivots on its centre

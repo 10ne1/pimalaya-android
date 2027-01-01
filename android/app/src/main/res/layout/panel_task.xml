@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A task's page: the entry page's settings-style sections
-     (panel_event_view.xml), its list as a segmented row on top and its
-     Save and Mark done buttons in the chrome. -->
+<!-- A task's page, on the contact's (panel_contact.xml); its bars are in
+     activity_main.xml. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -15,7 +14,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingBottom="96dp" />
+            android:paddingBottom="24dp" />
 
     </ScrollView>
 

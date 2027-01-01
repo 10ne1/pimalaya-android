@@ -32,8 +32,14 @@ public final class EditSession {
     /** The addressbooks dialog's desired state, applied on save. */
     Map<String, Boolean> pendingBookState;
 
-    /** The editor's bar title (the shared bar is retitled per screen). */
-    public CharSequence title = "";
+    /** Whether that state places the contact elsewhere than it stands. */
+    boolean booksMoved;
+
+    /**
+     * Whether the save settles something (a conflict, a merge, a collision),
+     * so it is owed even with no value changed beside it.
+     */
+    boolean settles;
 
     /**
      * Whether the editor resolves a both-sides-edited conflict.

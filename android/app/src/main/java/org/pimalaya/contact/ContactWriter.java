@@ -63,22 +63,17 @@ final class ContactWriter {
         Runnable done =
                 () -> {
                     reloadList.run();
-                    host.showBack(Panels.CONTACTS);
+                    host.show(Panels.CONTACTS);
                 };
         Runnable next = done;
         try {
             ContactFields model = editor.form().collect();
 
             if (editor.edit().card == null) {
-                AccountEntry account = parts.accountFor(editor.edit().accountEmail);
-                if (account == null) {
-                    // NOTE: the account was deleted while the editor was open.
+                if (!create(ContactClient.applyCard(editor.edit().vcard, model))) {
                     host.toast(host.getString(R.string.save_failed));
                     return;
                 }
-                String vcard = ContactClient.applyCard(editor.edit().vcard, model);
-                String id = keyOf(editor.cardIndex(vcard));
-                parts.contacts().save(editor.edit().book.url(), new Card(id, null, null, vcard));
             } else if (editor.edit().resolvingConflict) {
                 saveConflictResolution(model);
             } else if (editor.edit().over != null) {
@@ -99,6 +94,43 @@ final class ContactWriter {
         }
 
         next.run();
+    }
+
+    /**
+     * Stages a new contact in every book ticked for it, nothing when one's
+     * account was deleted while the editor was open.
+     *
+     * <p>One card per account whose cards belong to several books, its other
+     * books there memberships of it, else a UID-sharing copy per book.
+     */
+    private boolean create(String vcard) {
+        List<BookEntry> books = editor.placed();
+        if (books.isEmpty()) {
+            // NOTE: the hidden local book, which the dialog never lists.
+            books =
+                    List.of(
+                            new BookEntry(
+                                    editor.edit().book, editor.edit().accountEmail, true, false,
+                                    false));
+        }
+        for (BookEntry target : books) {
+            if (parts.accountFor(target.accountEmail) == null) {
+                return false;
+            }
+        }
+
+        String id = keyOf(editor.cardIndex(vcard));
+        Map<String, String> holders = new HashMap<>();
+        for (BookEntry target : books) {
+            String url = target.book.url();
+            String holder = holders.putIfAbsent(target.accountEmail, url);
+            if (holder != null && accountLevel(parts.accountFor(target.accountEmail))) {
+                parts.contacts().stageMembership(holder, url, id, true);
+            } else {
+                parts.contacts().save(url, new Card(id, null, null, vcard));
+            }
+        }
+        return true;
     }
 
     /**

@@ -9,9 +9,12 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.os.Looper;
+import android.view.ViewGroup;
+import android.widget.CheckedTextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.json.JSONObject;
 import org.junit.Before;
 import org.junit.Test;
@@ -19,6 +22,7 @@ import org.junit.runner.RunWith;
 import org.pimalaya.R;
 import org.pimalaya.account.AccountCredential;
 import org.pimalaya.account.AccountEntry;
+import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.client.Account;
 import org.pimalaya.client.AccountClient;
@@ -66,7 +70,7 @@ public class ContactWriterGoogleTest {
     @Before
     public void setUp() throws Exception {
         host = Robolectric.buildActivity(StubHost.class).create().get();
-        host.setContentView(R.layout.panel_contact);
+        host.setPage(R.layout.panel_contact, R.id.contact_save, R.id.contact_actions);
         Context context = host;
         pimdir = new PimdirDb(context);
         store = new CardStore(context, pimdir);
@@ -180,6 +184,57 @@ public class ContactWriterGoogleTest {
         assertEquals(List.of(), people.calls);
         assertTrue(stored(CONTACTS), stored(CONTACTS).contains("FN:Jane Edit\r\n"));
         assertTrue(stored(LABEL), stored(LABEL).contains("FN:Jane Edit\r\n"));
+    }
+
+    /** A new contact, its books ticked in the page's dialog. */
+    private String created(boolean contactsBook, boolean label) throws Exception {
+        editor.addContact(MergedFilter.of(host, PimDomain.CONTACTS));
+        ViewGroup picks = dialog().findViewById(R.id.picker_rows);
+        picks.getChildAt(0).performClick();
+        editor.form().load(ContactClient.projectCard(named("Joe")), null, null);
+
+        ContactForm.Where where = editor.form().where.get();
+        where.tap.run();
+        AlertDialog books = dialog();
+        ViewGroup ticks = books.findViewById(R.id.picker_rows);
+        boolean[] wanted = {contactsBook, label};
+        for (int index = 0; index < wanted.length; index++) {
+            CheckedTextView tick = (CheckedTextView) ticks.getChildAt(index);
+            if (tick.isChecked() != wanted[index]) {
+                tick.performClick();
+            }
+        }
+        books.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        String shown = editor.form().where.get().name;
+        editor.save();
+        return shown;
+    }
+
+    private static String named(String name) {
+        return "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:" + name + "\r\nEND:VCARD\r\n";
+    }
+
+    @Test
+    public void aContactCreatedInTwoLabelsIsOnePerson() throws Exception {
+        assertEquals("Contacts, Seed amis", created(true, true));
+        pass();
+        pass();
+
+        assertEquals(people.calls.toString(), 2, people.bodies.size());
+        assertEquals(Set.of("myContacts", "3e1f"), people.groups.get("c2"));
+        assertEquals(List.of(), UnsentContacts.rows(pimdir, store, host));
+        people.calls.clear();
+        pass();
+        assertEquals("nothing left to send", List.of(), people.calls);
+    }
+
+    @Test
+    public void aContactCreatedInTheOtherLabelIsNotInTheFirst() throws Exception {
+        assertEquals("Seed amis", created(false, true));
+
+        assertEquals(1, contacts.list(CONTACTS).size());
+        assertEquals(1, contacts.list(LABEL).size());
     }
 
     /** Jane ticked into the label with a rename staged there alone. */
