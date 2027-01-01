@@ -38,7 +38,8 @@ import java.util.function.Consumer;
  * crash. It becomes a draft of the account's mailbox ({@link MailDrafts}) when
  * its writer says so, by the bar's button or asked as the composer is left, and
  * by itself after a pause in the typing or when the app is left. What was only
- * autosaved is still asked about, and a no puts back what its writer last saved.
+ * autosaved goes on being a draft unless, more being typed since, its writer
+ * answers no, which puts back what they last saved.
  * Sending queues, offline too; both go out right after ({@link #upload}). The
  * account is fixed once opened (a server checks the sender), so with several
  * the picker comes first.
@@ -790,8 +791,8 @@ public final class MessageCompose {
 
     /**
      * Goes on with {@code then} once the open message may go: at once when it
-     * is as it was opened or saved, else as its writer answers, saved to the
-     * drafts, let go, or, cancelled, not at all. An autosave is no answer.
+     * is as it was opened or saved, by an autosave too, else as its writer
+     * answers, saved to the drafts, let go, or, cancelled, not at all.
      */
     private void settle(Runnable then) {
         if (waits(() -> settle(then))) {
@@ -799,6 +800,10 @@ public final class MessageCompose {
         }
         if (untouched()) {
             revert(then);
+            return;
+        }
+        if (autosaveHolds()) {
+            then.run();
             return;
         }
         AlertDialog.Builder ask =
@@ -809,10 +814,13 @@ public final class MessageCompose {
                     .show();
             return;
         }
-        if (opened.isSavedByHand()) {
+        if (opened.autosavedAt > 0) {
+            ask.setMessage(
+                    opened.isSavedByHand()
+                            ? R.string.compose_draft_autosaved_undone
+                            : R.string.compose_draft_autosaved_removed);
+        } else if (opened.isSavedByHand()) {
             ask.setMessage(R.string.compose_draft_kept);
-        } else if (opened.autosavedAt > 0) {
-            ask.setMessage(R.string.compose_draft_autosaved_removed);
         }
         ask.setTitle(R.string.compose_draft_ask)
                 .setPositiveButton(R.string.compose_draft_yes, (dialog, which) -> save(then))
