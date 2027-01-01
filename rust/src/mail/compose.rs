@@ -236,8 +236,8 @@ pub fn subject(raw: &[u8]) -> Option<String> {
 }
 
 /// The bare addresses of one address header, for the envelope; refuses any
-/// mailbox whose address could not be parsed so no recipient is dropped in
-/// silence.
+/// mailbox whose address could not be parsed, or is a word with no domain, so
+/// no recipient is dropped in silence nor left for the server to refuse.
 fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, BridgeError> {
     let Some(header) = header else {
         return Ok(Vec::new());
@@ -250,9 +250,10 @@ fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, Br
             .as_deref()
             .filter(|address| !address.is_empty())
         {
-            Some(address) => out.push(address.to_string()),
-            None => {
-                let bad = mailbox.name.as_deref().unwrap_or_default().trim();
+            Some(address) if address.contains('@') => out.push(address.to_string()),
+            word => {
+                let name = mailbox.name.as_deref().unwrap_or_default();
+                let bad = word.unwrap_or(name).trim();
                 return Err(match bad.is_empty() {
                     true => BridgeError::from("A recipient is not an email address"),
                     false => BridgeError::from(format!("`{bad}` is not an email address")),
@@ -743,15 +744,18 @@ mod tests {
     #[test]
     fn a_named_recipient_that_is_no_address_goes_as_one_typed_alone() {
         let mut draft = draft();
-        draft.to = "Bob <bob>".into();
-        assert_eq!(header_of(&text(&draft), "To"), "bob");
-
-        draft.to = "José <jösé@example.com>".into();
-        let refused = envelope(text(&draft).as_bytes()).err().unwrap();
-        assert_eq!(
-            refused.message,
-            "`jösé@example.com` is not an email address"
-        );
+        for (to, typed) in [
+            ("bob", "bob"),
+            ("Bob <bob>", "bob"),
+            ("José <jösé@example.com>", "jösé@example.com"),
+        ] {
+            draft.to = to.into();
+            let refused = envelope(text(&draft).as_bytes()).err().unwrap();
+            assert_eq!(
+                refused.message,
+                format!("`{typed}` is not an email address")
+            );
+        }
     }
 
     #[test]

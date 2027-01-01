@@ -1576,6 +1576,23 @@ public class UnsentMessageTest {
         assertTrue(source, source.contains(" <lea@example.org>\r\n"));
     }
 
+    /** What is no address is refused the same with a name and without. */
+    @Test
+    public void aNameMakesNoAddressOfAWord() {
+        for (String to : new String[] {"bob", "Bob <bob>"}) {
+            MainActivity host = start().get();
+            type(host);
+            ((ChipField) host.findViewById(R.id.compose_to)).set(to);
+            ShadowDialog.reset();
+            host.compose.send();
+            settled(host);
+            assertNotNull(to, ShadowDialog.getLatestDialog());
+            assertEquals(to, 0, store().outbox().outgoing(JANE).size());
+            host.compose.saveDraft();
+            settled(host);
+        }
+    }
+
     @Test
     public void anAddressTakenBackToBeCorrectedKeepsItsName() {
         MainActivity host = start().get();
