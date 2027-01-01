@@ -610,4 +610,27 @@ public class MessageAttachmentsTest {
         assertEquals((Integer) 1, listed("Drafts").get(0).attachment);
         assertNotNull("left for good", jobs.getPendingJob(MailUpload.JOB));
     }
+
+    /** A capture from another app leaves the composer open under another panel. */
+    @Test
+    public void aDraftNotOpenedAfterAllLeavesNoFile() {
+        MainActivity host = start().get();
+        write(host);
+        attach(host, PDF);
+        host.compose.saveDraft();
+        settled(host);
+        host.compose.close();
+        settled(host);
+
+        write(host);
+        host.show(Panels.MAIL);
+        open(host, listed("Drafts").get(0));
+        press(DialogInterface.BUTTON_NEGATIVE);
+        settled(host);
+        assertEquals(0, directories());
+        open(host, listed("Drafts").get(0));
+        ((AlertDialog) ShadowDialog.getLatestDialog()).cancel();
+        settled(host);
+        assertEquals(0, directories());
+    }
 }

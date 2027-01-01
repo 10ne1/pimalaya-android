@@ -367,7 +367,8 @@ public final class MessageCompose {
                     screen -> {
                         screen.letGo();
                         screen.choose(prefill);
-                    });
+                    },
+                    () -> SAVES.execute(() -> ComposeFiles.drop(prefill.dir)));
         } else {
             choose(prefill);
         }
@@ -878,16 +879,17 @@ public final class MessageCompose {
 
     /** Leaves the composer, asking whether to save when there is anything to. */
     public void close() {
-        settle(MessageCompose::leave);
+        settle(MessageCompose::leave, () -> {});
     }
 
     /**
      * Goes on with {@code then} once the open message may go: at once when it
      * is as it was opened or saved, by an autosave too, else as its writer
-     * answers, saved to the drafts, let go, or, cancelled, not at all.
+     * answers, saved to the drafts, let go, or, cancelled, not at all, which
+     * is {@code stay}.
      */
-    private void settle(Consumer<MessageCompose> then) {
-        if (waits(screen -> screen.settle(then))) {
+    private void settle(Consumer<MessageCompose> then, Runnable stay) {
+        if (waits(screen -> screen.settle(then, stay))) {
             return;
         }
         if (untouched()) {
@@ -895,7 +897,9 @@ public final class MessageCompose {
             return;
         }
         AlertDialog.Builder ask =
-                new AlertDialog.Builder(host).setNegativeButton(android.R.string.cancel, null);
+                new AlertDialog.Builder(host)
+                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> stay.run())
+                        .setOnCancelListener(dialog -> stay.run());
         if (!drafts.keeps(account.email)) {
             ask.setMessage(R.string.compose_discard_confirm)
                     .setPositiveButton(R.string.compose_discard, (dialog, which) -> then.accept(this));
