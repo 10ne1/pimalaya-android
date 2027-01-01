@@ -225,6 +225,16 @@ public final class MessageCompose {
         /** Whether it was being written before, so it has something to lose. */
         boolean resumed;
 
+        /** Whether it says the same as {@code other}, to the same people. */
+        boolean reads(Prefill other) {
+            return Objects.equals(from, other.from)
+                    && to.equals(other.to)
+                    && cc.equals(other.cc)
+                    && bcc.equals(other.bcc)
+                    && subject.equals(other.subject)
+                    && body.equals(other.body);
+        }
+
         /** Whether it says nothing at all. */
         boolean isBlank() {
             return (to + cc + bcc + subject + body).trim().isEmpty();
@@ -644,9 +654,10 @@ public final class MessageCompose {
     /**
      * Keeps what the fields say, if it changed; nothing for one untouched,
      * unless autosaved: its writer still has it open, to find it so again.
+     * During an autosave too, its writer typing on.
      */
     private void keep() {
-        if (!writing || busy) {
+        if (!writing || busy && !quiet) {
             return;
         }
         String content =
@@ -852,7 +863,7 @@ public final class MessageCompose {
                     try {
                         drafts.save(message);
                         message.autosaved = quiet;
-                        kept.keep(KeptMessage.content(message), error -> {});
+                        kept.saved(message);
                     } catch (Exception error) {
                         failure = error;
                     }

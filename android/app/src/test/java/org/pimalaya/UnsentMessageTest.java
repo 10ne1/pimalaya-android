@@ -913,6 +913,48 @@ public class UnsentMessageTest {
         assertEquals("Dinner", listed("Drafts").get(0).subject);
     }
 
+    /** What is typed during an autosave outlives the phone turned before it ends. */
+    @Test
+    public void whatIsTypedDuringAnAutosaveOutlivesARotation() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        passing();
+        synchronized (App.of(context).pimdir().locks().store) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31));
+            awaitBlockedOnStore();
+            subject(controller.get(), "Dinner");
+            controller.recreate();
+        }
+        MainActivity again = controller.get();
+        settled(again);
+        assertEquals(
+                "Dinner",
+                ((EditText) again.findViewById(R.id.compose_subject)).getText().toString());
+        assertEquals("Lunch", listed("Drafts").get(0).subject);
+        pausing(again);
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("Dinner", listed("Drafts").get(0).subject);
+    }
+
+    /** The same, the app stopped right after the autosave. */
+    @Test
+    public void whatIsTypedDuringAnAutosaveOutlivesACrash() throws Exception {
+        MainActivity host = start().get();
+        type(host);
+        passing();
+        synchronized (App.of(context).pimdir().locks().store) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31));
+            awaitBlockedOnStore();
+            subject(host, "Dinner");
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
+        }
+        saved();
+        KeptMessage.forget(context, "nobody@example.org");
+        startAgain();
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("Dinner", listed("Drafts").get(0).subject);
+    }
+
     /** A failing save across a rotation reports the error and keeps the old draft id. */
     @Test
     public void aFailingSaveMidRotationLeavesTheMessageOpenWithItsOldDraftId() throws Exception {

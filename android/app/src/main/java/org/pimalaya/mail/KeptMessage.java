@@ -75,6 +75,37 @@ public final class KeptMessage {
                 });
     }
 
+    /**
+     * Notes that the drafts hold {@code saved} now: what is kept is that
+     * version, or, more having been typed since, goes on from it.
+     */
+    void saved(MessageCompose.Prefill saved) {
+        String content = content(saved);
+        DISK.execute(
+                () -> {
+                    try {
+                        MessageCompose.Prefill typed = null;
+                        try {
+                            typed = load();
+                        } catch (JSONException error) {
+                            Log.w("pimalaya", "unsent message not read", error);
+                        }
+                        if (typed == null || typed.reads(saved)) {
+                            write(content);
+                            return;
+                        }
+                        typed.draftCollection = saved.draftCollection;
+                        typed.draftId = saved.draftId;
+                        typed.savedAt = saved.savedAt;
+                        typed.autosaved = saved.autosaved;
+                        typed.stored = false;
+                        write(content(typed));
+                    } catch (IOException error) {
+                        Log.w("pimalaya", "unsent message not kept", error);
+                    }
+                });
+    }
+
     /** Forgets the message: sent, or discarded. */
     void drop() {
         DISK.execute(
