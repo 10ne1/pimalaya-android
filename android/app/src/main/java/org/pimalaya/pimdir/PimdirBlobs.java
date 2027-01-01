@@ -4,7 +4,10 @@ import android.util.Log;
 
 import org.pimalaya.client.PimdirSql;
 
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -211,6 +214,28 @@ public final class PimdirBlobs {
             return null;
         }
         return body;
+    }
+
+    /**
+     * Reads a message's header section back, its blank line included; null when
+     * the body is not stored. Not checked against its name, the rest unread.
+     */
+    byte[] head(String hash) throws IOException {
+        if (!has(hash)) {
+            return null;
+        }
+        ByteArrayOutputStream head = new ByteArrayOutputStream();
+        try (InputStream in = new BufferedInputStream(new FileInputStream(pathOf(hash)))) {
+            boolean blank = false;
+            for (int read = in.read(); read >= 0; read = in.read()) {
+                head.write(read);
+                if (read == '\n' && blank) {
+                    break;
+                }
+                blank = read == '\n' || blank && read == '\r';
+            }
+        }
+        return head.toByteArray();
     }
 
     /** Reads a body back as text, or null when {@link #get} answers none. */

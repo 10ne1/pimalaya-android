@@ -191,6 +191,16 @@ public final class PimdirQueue {
         }
     }
 
+    /** The header section of the message one action carries, or null for none. */
+    public byte[] head(String hash) {
+        try {
+            return hash == null ? null : blobs.head(hash);
+        } catch (IOException error) {
+            Log.w("pimalaya", "could not read the queued body " + hash, error);
+            return null;
+        }
+    }
+
     /** The body one action carries, or null when the store holds none. */
     public byte[] body(String hash) {
         if (hash == null) {
