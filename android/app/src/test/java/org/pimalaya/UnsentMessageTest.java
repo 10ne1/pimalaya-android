@@ -1611,6 +1611,27 @@ public class UnsentMessageTest {
         }
     }
 
+    /** An autosave that failed is tried again with nothing more typed. */
+    @Test
+    public void anAutosaveThatFailedIsTriedAgain() {
+        MainActivity host = start().get();
+        type(host);
+        android.database.sqlite.SQLiteDatabase db =
+                App.of(context).pimdir().getWritableDatabase();
+        db.execSQL(
+                "CREATE TRIGGER fail_draft_insert BEFORE INSERT ON items"
+                        + " BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+        ShadowToast.reset();
+        pausing(host);
+        assertEquals("Could not save the draft", toast());
+        pausing(host);
+        assertNull("told once", toast());
+        db.execSQL("DROP TRIGGER fail_draft_insert");
+        assertEquals(List.of(), listed("Drafts"));
+        pausing(host);
+        assertEquals(1, listed("Drafts").size());
+    }
+
     /** Save pressed during an autosave has nothing left to store. */
     @Test
     public void savePressedDuringAnAutosaveAddsNoVersion() {
