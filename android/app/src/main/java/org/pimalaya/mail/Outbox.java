@@ -94,7 +94,12 @@ public final class Outbox {
         String key = action.objectHash() + "\n" + action.payload();
         Submission known = derived.get(key);
         if (known == null) {
-            known = Submission.of(action.payload(), queue.body(action.objectHash()));
+            // NOTE: all it reads is in the headers, but for the identity of a
+            // message with no Message-ID; the rest may be many megabytes.
+            known = Submission.of(action.payload(), queue.head(action.objectHash()));
+            if (PimdirItems.derived(known.messageId())) {
+                known = Submission.of(action.payload(), queue.body(action.objectHash()));
+            }
             derived.put(key, known);
         }
         return known;

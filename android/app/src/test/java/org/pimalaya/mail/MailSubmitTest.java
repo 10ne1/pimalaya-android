@@ -20,7 +20,9 @@ import org.robolectric.RuntimeEnvironment;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * The composer's queue, through the real bridge and store.
@@ -33,12 +35,13 @@ public class MailSubmitTest {
     private static final String EMAIL = "jane@example.com";
 
     private MailStore store;
+    private PimdirDb pimdir;
     private MailSubmit submit;
 
     @Before
     public void setUp() {
         Context context = RuntimeEnvironment.getApplication();
-        PimdirDb pimdir = new PimdirDb(context);
+        pimdir = new PimdirDb(context);
         store = new MailStore(context, pimdir);
         store.replaceMailboxes(EMAIL, List.of(new Mailbox("INBOX", "")));
         submit = new MailSubmit(new MailClient(), store, new MailStager(pimdir, Clients.real()));
@@ -98,5 +101,24 @@ public class MailSubmitTest {
         File composed = File.createTempFile("composed", null);
         new MailClient().compose(draft, composed);
         assertArrayEquals(Files.readAllBytes(composed.toPath()), waiting.get(0).source());
+    }
+
+    /** The listing reads no further, a message's files being any size. */
+    @Test
+    public void aQueuedRowIsReadOffItsHeaders() throws Exception {
+        submit.queue(
+                new ComposeDraft(
+                        EMAIL, "", "bob@example.org", "", "", "Hi", "the body", false,
+                        "Wed, 14 Oct 2026 10:00:00 +0200", "<m1@example.com>", "", ""));
+        try (Stream<Path> files = Files.walk(pimdir.blobs().toPath())) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                String stored = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+                Files.write(file, stored.replace("the body", "no matter").getBytes());
+            }
+        }
+        List<MailStore.StoredMessage> rows =
+                new MailStore(RuntimeEnvironment.getApplication(), pimdir).outbox().outgoing();
+        assertEquals("Hi", rows.get(0).subject);
+        assertEquals("m1@example.com", rows.get(0).id);
     }
 }

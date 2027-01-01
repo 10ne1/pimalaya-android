@@ -230,7 +230,7 @@ public final class PimdirItems {
     }
 
     /** Whether a key is one the writer derived (STORAGE §9). */
-    static boolean derived(String linkId) {
+    public static boolean derived(String linkId) {
         return linkId.startsWith("alt:") || linkId.startsWith("hash:") || linkId.startsWith("dup:");
     }
 
