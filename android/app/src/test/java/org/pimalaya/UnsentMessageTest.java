@@ -1668,4 +1668,19 @@ public class UnsentMessageTest {
         input.dispatchKeyEvent(delete);
         assertEquals("Bob <\"bob lee\"@example.org>", to.value());
     }
+
+    /** Punctuation named beside an empty address is an entry like any other. */
+    @Test
+    public void quotedPunctuationWithNoAddressMakesAChip() {
+        MainActivity host = start().get();
+        host.compose.open();
+        ChipField to = host.findViewById(R.id.compose_to);
+        for (String typed : new String[] {"\",\" <>", "\";\" <>", "\"<>\" <>", "\"Doe, Jane\" <>"}) {
+            to.set(typed);
+            assertEquals(typed, 2, to.getChildCount());
+            String value = to.value();
+            to.set(value);
+            assertEquals(value, to.value());
+        }
+    }
 }

@@ -1,10 +1,12 @@
 package org.pimalaya.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 import org.junit.Test;
 
 import java.util.List;
+import java.util.Random;
 
 /** An address field's recipients, as rust/src/mail/recipient.rs has them too. */
 public class RecipientTest {
@@ -64,6 +66,27 @@ public class RecipientTest {
         assertEquals(List.of(bare("bob@x.org")), Recipient.parse("Bob@x.org <bob@x.org>"));
         assertEquals(List.of(bare("Bob")), Recipient.parse("Bob <>"));
         assertEquals(List.of(), Recipient.parse(" , <> "));
+    }
+
+    /** A chip reads its entry again: one entry, and some entry for any typing. */
+    @Test
+    public void anEntryReadsBackWhateverWasTyped() {
+        for (String typed :
+                new String[] {"\",\" <>", "\";\" <>", "\"<>\" <>", "\"Doe, Jane\" <>", "<a b@x.org>"}) {
+            List<Recipient> read = Recipient.parse(typed);
+            assertEquals(typed, 1, read.size());
+            assertEquals(typed, read, Recipient.parse(Recipient.join(read)));
+        }
+        Random random = new Random(1);
+        for (int round = 0; round < 20_000; round++) {
+            StringBuilder typed = new StringBuilder();
+            for (int length = random.nextInt(9); length >= 0; length--) {
+                typed.append("ab@ ,;<>\"\\".charAt(random.nextInt(10)));
+            }
+            for (Recipient one : Recipient.parse(typed.toString())) {
+                assertFalse(typed.toString(), Recipient.parse(one.toString()).isEmpty());
+            }
+        }
     }
 
     @Test
