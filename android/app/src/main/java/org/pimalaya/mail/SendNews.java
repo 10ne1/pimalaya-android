@@ -3,11 +3,11 @@ package org.pimalaya.mail;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.Toast;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
-import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
@@ -20,7 +20,8 @@ import org.pimalaya.pimdir.PimdirSummary;
  *
  * <p>The process's and no screen's: a message goes out long after its composer
  * closed, from a job or a sync. Off screen nothing is said, the outbox showing
- * what did not go.
+ * what did not go. Messages going out in quick succession are counted in one
+ * popup, whichever accounts send them; any other has its own, at once.
  */
 public final class SendNews {
     /** The process holding the news, which the app is. */
@@ -28,6 +29,12 @@ public final class SendNews {
         /** The process's news of what it sends. */
         SendNews sendNews();
     }
+
+    /** Messages further apart than this are each said alone. */
+    static final long APART_MS = 5_000;
+
+    /** How long news waits for more, a full outbox not flickering by. */
+    static final long GATHER_MS = 400;
 
     private final Context context;
     private final BooleanSupplier onScreen;
@@ -37,8 +44,19 @@ public final class SendNews {
     /** The messages said to be on their way with nothing said since, by id. */
     private final Set<String> awaited = ConcurrentHashMap.newKeySet();
 
-    /** What last said a message is on its way, on the main thread. */
+    /** What last said a message is on its way, as all below on the main thread. */
     private Toast sending;
+
+    /** The messages counted together, when the last was, and what said so. */
+    private int sent;
+    private int refused;
+    private long counted;
+    private Toast count;
+
+    /** The news to say next: whether the count moved, and other words. */
+    private boolean recount;
+    private final Set<Integer> others = new LinkedHashSet<>();
+    private boolean due;
 
     /**
      * News said over {@code context} while {@code onScreen}; {@code held} is
@@ -92,27 +110,30 @@ public final class SendNews {
         return new HashSet<>(awaited);
     }
 
-    /** Says what a server answered of the messages handed to it. */
-    public void answered(
-            Collection<String> sent, Collection<String> refused, Collection<String> uncertain) {
-        awaited.removeAll(sent);
-        awaited.removeAll(refused);
-        awaited.removeAll(uncertain);
+    /** The server took {@code messageId}. */
+    public void sent(String messageId) {
+        awaited.remove(messageId);
+        hear(() -> count(1, 0));
+    }
 
-        List<String> news = new ArrayList<>();
-        if (!sent.isEmpty() && !refused.isEmpty()) {
-            news.add(
-                    context.getString(
-                            R.string.message_news_mixed, sent.size(), refused.size()));
-        } else if (!sent.isEmpty()) {
-            news.add(quantity(R.plurals.message_news_sent, sent.size()));
-        } else if (!refused.isEmpty()) {
-            news.add(quantity(R.plurals.message_news_refused, refused.size()));
+    /** The server refused {@code messageId} for good. */
+    public void refused(String messageId) {
+        awaited.remove(messageId);
+        hear(() -> count(0, 1));
+    }
+
+    /** The connection was lost with {@code messageId} handed over: it may have gone. */
+    public void lost(String messageId) {
+        awaited.remove(messageId);
+        hear(() -> others.add(R.string.message_news_lost));
+    }
+
+    /** The app was stopped while sending these: they may have gone. */
+    public void interrupted(Collection<String> messageIds) {
+        if (!messageIds.isEmpty()) {
+            awaited.removeAll(messageIds);
+            hear(() -> others.add(R.string.message_news_interrupted));
         }
-        if (!uncertain.isEmpty()) {
-            news.add(context.getString(R.string.message_news_uncertain));
-        }
-        say(news);
     }
 
     /**
@@ -125,26 +146,72 @@ public final class SendNews {
             some |= waiting.contains(id) && awaited.remove(id);
         }
         if (some) {
-            say(List.of(context.getString(R.string.message_news_waiting)));
+            hear(() -> others.add(R.string.message_news_waiting));
         }
+    }
+
+    /** Notes news on the main thread, to be said with what else comes by then. */
+    private void hear(Runnable news) {
+        main.post(
+                () -> {
+                    news.run();
+                    if (!due) {
+                        due = true;
+                        main.postDelayed(this::say, GATHER_MS);
+                    }
+                });
+    }
+
+    /** Counts a message with those before it, or anew {@link #APART_MS} after the last. */
+    private void count(int taken, int turnedDown) {
+        long now = SystemClock.uptimeMillis();
+        if (now - counted > APART_MS) {
+            forgetCount();
+        }
+        counted = now;
+        sent += taken;
+        refused += turnedDown;
+        recount = true;
+    }
+
+    private void forgetCount() {
+        sent = 0;
+        refused = 0;
+        count = null;
+    }
+
+    /** Says what was heard, in place of a message being on its way. */
+    private void say() {
+        due = false;
+        settle();
+        if (!onScreen.getAsBoolean()) {
+            forgetCount();
+        } else {
+            if (recount) {
+                if (count != null) {
+                    count.cancel();
+                }
+                count = show(countWords());
+            }
+            for (int words : others) {
+                show(context.getString(words));
+            }
+        }
+        recount = false;
+        others.clear();
+    }
+
+    private String countWords() {
+        if (sent > 0 && refused > 0) {
+            return context.getString(R.string.message_news_mixed, sent, refused);
+        }
+        return sent > 0
+                ? quantity(R.plurals.message_news_sent, sent)
+                : quantity(R.plurals.message_news_refused, refused);
     }
 
     private String quantity(int plural, int count) {
         return context.getResources().getQuantityString(plural, count, count);
-    }
-
-    /** Says each in turn, in place of a message being on its way. */
-    private void say(List<String> news) {
-        if (news.isEmpty()) {
-            return;
-        }
-        main.post(
-                () -> {
-                    settle();
-                    if (onScreen.getAsBoolean()) {
-                        news.forEach(this::show);
-                    }
-                });
     }
 
     /** Takes back that a message is on its way. */

@@ -801,28 +801,13 @@ public final class SyncPasses {
      *
      * <p>In order, acknowledged once accepted (STORAGE 15.5): at-least-once. A
      * refusal parks it and goes on; no verdict parks it uncertain and stops;
-     * any other failure counts an attempt and stops. What the server answered
-     * is said at the end ({@link SendNews}).
+     * any other failure counts an attempt and stops. Each answer is told as it
+     * comes ({@link SendNews}).
      */
     private int drainOutbox(AccountEntry account, MailSession session) throws Exception {
-        List<String> sent = new ArrayList<>();
-        List<String> refused = new ArrayList<>();
-        List<String> uncertain = mail.outbox().parkInterrupted(account.email);
-        try {
-            drainOutbox(account, session, sent, refused, uncertain);
-        } finally {
-            SendNews.of(context).answered(sent, refused, uncertain);
-        }
-        return sent.size();
-    }
-
-    private void drainOutbox(
-            AccountEntry account,
-            MailSession session,
-            List<String> sent,
-            List<String> refused,
-            List<String> uncertain)
-            throws Exception {
+        SendNews news = SendNews.of(context);
+        news.interrupted(mail.outbox().parkInterrupted(account.email));
+        int sent = 0;
         for (Outbox.Outgoing waiting : mail.outbox().outgoing(account.email)) {
             String filed;
             mail.outbox().handing(waiting.id);
@@ -831,7 +816,7 @@ public final class SyncPasses {
             } catch (SubmissionRefused refusal) {
                 Log.w("pimalaya", "submission refused: " + AccountEntry.redacted(account.email), refusal);
                 mail.outbox().parkOutgoing(waiting.id, refusal.getMessage());
-                refused.add(waiting.messageId);
+                news.refused(waiting.messageId);
                 continue;
             } catch (SubmissionUncertain unknown) {
                 // NOTE: the message may have gone: parked, never handed
@@ -839,7 +824,7 @@ public final class SyncPasses {
                 // failure of the connection.
                 Log.w("pimalaya", "submission uncertain: " + AccountEntry.redacted(account.email), unknown);
                 mail.outbox().parkUncertain(waiting.id, unknown.getMessage());
-                uncertain.add(waiting.messageId);
+                news.lost(waiting.messageId);
                 throw unknown;
             } catch (Exception error) {
                 mail.outbox().retryOutgoing(waiting.id);
@@ -850,9 +835,11 @@ public final class SyncPasses {
                 mail.policy().aliasSentCopy(waiting.messageId, filed);
             }
             mail.outbox().acknowledge(waiting.id);
-            sent.add(waiting.messageId);
+            sent++;
+            news.sent(waiting.messageId);
             SignInRefusals.note(context, account.email, SignInRefusals.SENDING, null);
         }
+        return sent;
     }
 
     /**

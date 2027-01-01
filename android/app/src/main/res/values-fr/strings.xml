@@ -783,8 +783,9 @@
         <item quantity="other">%1$d messages non envoyés : le serveur les a refusés. Ils sont dans la boîte d\'envoi</item>
     </plurals>
     <string name="message_news_mixed">Envoyés : %1$d ; refusés par le serveur : %2$d, dans la boîte d\'envoi</string>
-    <string name="message_news_uncertain">Peut-être envoyé : voir la boîte d\'envoi</string>
-    <string name="message_news_waiting">Pas encore envoyé : il attend dans la boîte d\'envoi</string>
+    <string name="message_news_lost">Connexion perdue. Peut-être envoyé, donc pas réessayé : voir la boîte d\'envoi</string>
+    <string name="message_news_interrupted">Application arrêtée pendant l\'envoi. Peut-être envoyé : voir la boîte d\'envoi</string>
+    <string name="message_news_waiting">Pas encore envoyé : l\'application réessaiera d\'elle-même</string>
 
     <!-- Le compositeur. -->
     <string name="compose_from_title">Envoyer depuis</string>
