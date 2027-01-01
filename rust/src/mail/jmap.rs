@@ -753,6 +753,8 @@ struct SendPlan {
     drafts: String,
     /// The Sent mailbox it is filed in once sent, if the account has one.
     sent: Option<String>,
+    /// The Trash mailbox, out of which a message sent again is filed.
+    trash: Option<String>,
 }
 
 /// The identity a message from `sender` goes out as ([`identity_for`]),
@@ -794,6 +796,7 @@ fn send_plan(
         identity,
         drafts,
         sent,
+        trash: role("trash"),
     })
 }
 
@@ -827,10 +830,12 @@ fn import_refusal(err: JmapEmailImportItemError) -> BridgeError {
 
 /// The `EmailSubmission/set` sending the imported `email` as the plan's
 /// identity to `recipients`, the blind ones among them, then moving it
-/// from Drafts to Sent, or destroying it with no Sent, as on IMAP.
+/// from Drafts to Sent, or destroying it with no Sent, as on IMAP. One
+/// `held` already leaves the Trash too: deleted since, then sent again.
 fn submission_args(
     plan: &SendPlan,
     email: &str,
+    held: bool,
     sender: &str,
     recipients: &[String],
 ) -> JmapEmailSubmissionSetArgs {
@@ -846,9 +851,13 @@ fn submission_args(
             rcpt_to: recipients.iter().map(|to| address(to)).collect(),
         }),
     };
+    let moved = JmapEmailPatch::default().remove_from_mailbox(&plan.drafts);
+    let moved = match &plan.trash {
+        Some(trash) if held => moved.remove_from_mailbox(trash),
+        _ => moved,
+    };
     let filed = match &plan.sent {
-        Some(sent) => JmapEmailPatch::default()
-            .remove_from_mailbox(&plan.drafts)
+        Some(sent) => moved
             .add_to_mailbox(sent)
             .unset_keyword(JMAP_KEYWORD_DRAFT),
         None => JmapEmailPatch::default(),

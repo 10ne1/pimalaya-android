@@ -119,6 +119,7 @@ fn account(ask: &JmapSendAsk) -> JmapSendReply {
             ("mb-inbox".into(), "Inbox".into(), "inbox".into()),
             ("mb-drafts".into(), "Drafts".into(), "drafts".into()),
             ("mb-sent".into(), "Sent".into(), "sent".into()),
+            ("mb-trash".into(), "Trash".into(), "trash".into()),
         ])),
         JmapSendAsk::Upload(_) => JmapSendReply::Upload(Ok("blob1".into())),
         JmapSendAsk::Import { .. } => JmapSendReply::Import(Ok(imported())),
@@ -254,6 +255,55 @@ fn a_submission_the_server_cannot_tell_of_keeps_its_draft() {
     let (asked, sent) = drive(None, refusing(json!({ "type": "serverPartialFail" })));
 
     assert!(sent.err().unwrap().taken);
+    assert_eq!(kinds(&asked).last(), Some(&"EmailSubmission/set"));
+}
+
+/// The account holding the message already, as `email1`.
+fn holding(
+    mut answer: impl FnMut(&JmapSendAsk) -> JmapSendReply,
+) -> impl FnMut(&JmapSendAsk) -> JmapSendReply {
+    move |ask| match ask {
+        JmapSendAsk::Import { .. } => {
+            let held = json!({ "type": "alreadyExists", "existingId": "email1" });
+            JmapSendReply::Import(Ok(JmapEmailImportOutput {
+                new_state: "e2".into(),
+                created: BTreeMap::new(),
+                not_created: BTreeMap::from([("m0".into(), from_value(held).unwrap())]),
+            }))
+        }
+        ask => answer(ask),
+    }
+}
+
+/// Sent again, a message meets the draft its first try kept: that one is
+/// submitted, and filed in Sent though it was deleted meanwhile.
+#[test]
+fn a_message_sent_again_goes_as_the_draft_kept() {
+    let (asked, sent) = drive(None, holding(account));
+
+    assert!(sent.is_ok());
+    let Some(JmapSendAsk::Submit(args)) = asked.last() else {
+        panic!("not submitted: {:?}", kinds(&asked));
+    };
+    let args = to_value(args).unwrap();
+    assert_eq!(args["create"]["s0"]["emailId"], "email1");
+    assert_eq!(
+        args["onSuccessUpdateEmail"]["#s0"],
+        json!({
+            "mailboxIds/mb-drafts": null,
+            "mailboxIds/mb-trash": null,
+            "mailboxIds/mb-sent": true,
+            "keywords/$draft": null,
+        })
+    );
+}
+
+/// It may be the copy in Sent of a first try that went.
+#[test]
+fn a_message_held_already_outlives_a_refusal() {
+    let (asked, sent) = drive(None, holding(refusing(json!({ "type": "rateLimit" }))));
+
+    assert!(!sent.err().unwrap().taken);
     assert_eq!(kinds(&asked).last(), Some(&"EmailSubmission/set"));
 }
 

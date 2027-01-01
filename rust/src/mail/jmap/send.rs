@@ -15,7 +15,7 @@ use core::convert::identity;
 
 use io_free::{io::Io, vocab::Request};
 use io_jmap::rfc8621::{
-    email::import::JmapEmailImportOutput,
+    email::import::{JmapEmailImportItemError, JmapEmailImportOutput},
     email_submission::set::{JmapEmailSubmissionSetArgs, JmapEmailSubmissionSetOutput},
     identity::JmapIdentity,
 };
@@ -71,7 +71,9 @@ pub enum JmapSendReply {
 /// What no later pass changes is refused for good before anything is
 /// written ([`send_plan`]). Only the submission's own call may have sent it
 /// ([`SendFailure::taken`]): a submission with no verdict keeps its draft,
-/// one refused destroys it.
+/// one refused destroys it. Sent again, the message goes as the one an
+/// earlier try left ([`held`]), which no refusal destroys: it may be the
+/// copy in Sent of a try that went.
 pub async fn jmap_send(
     io: Io<JmapSendCall>,
     composed: &Composed,
@@ -104,17 +106,13 @@ pub async fn jmap_send(
         return Err(out_of_step());
     };
     let imported = imported?;
-    if let Some(err) = imported.not_created.into_values().next() {
-        return Err(SendFailure::unsent(import_refusal(err)));
-    }
-    let email = imported
-        .created
-        .into_values()
-        .next()
-        .and_then(|email| email.id)
-        .ok_or_else(|| SendFailure::unsent("The server imported the message under no id"))?;
+    let held = held(&imported);
+    let email = match &held {
+        Some(email) => email.clone(),
+        None => created(imported)?,
+    };
 
-    let args = submission_args(&plan, &email, sender, recipients);
+    let args = submission_args(&plan, &email, held.is_some(), sender, recipients);
     let JmapSendReply::Submit(out) = call(io, JmapSendAsk::Submit(Box::new(args))).await else {
         return Err(out_of_step());
     };
@@ -125,7 +123,7 @@ pub async fn jmap_send(
             }
             Ok(())
         }
-        Err(failure) if failure.taken => Err(failure),
+        Err(failure) if failure.taken || held.is_some() => Err(failure),
         Err(failure) => {
             let JmapSendReply::Destroy(destroyed) =
                 call(io, JmapSendAsk::Destroy(email.clone())).await
@@ -138,6 +136,30 @@ pub async fn jmap_send(
             Err(failure)
         }
     }
+}
+
+/// The id of the message the server holds already, its `alreadyExists`
+/// naming it (RFC 8621 section 4.8).
+fn held(imported: &JmapEmailImportOutput) -> Option<String> {
+    match imported.not_created.values().next()? {
+        JmapEmailImportItemError::AlreadyExists { existing_id, .. } if !existing_id.is_empty() => {
+            Some(existing_id.clone())
+        }
+        _ => None,
+    }
+}
+
+/// The id of the message imported, or why it was not.
+fn created(imported: JmapEmailImportOutput) -> Result<String, SendFailure> {
+    if let Some(err) = imported.not_created.into_values().next() {
+        return Err(SendFailure::unsent(import_refusal(err)));
+    }
+    imported
+        .created
+        .into_values()
+        .next()
+        .and_then(|email| email.id)
+        .ok_or_else(|| SendFailure::unsent("The server imported the message under no id"))
 }
 
 /// Asks one call, answering its reply.
