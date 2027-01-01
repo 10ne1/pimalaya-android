@@ -191,6 +191,13 @@ tasks.register<Test>("e2eTest") {
     }
 }
 
+// What ships in the APK is locked in gradle.lockfile, which the audit workflow
+// scans for known vulnerabilities. A dependency changed below needs the lock
+// written again (CONTRIBUTING.md, Lint, test).
+configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach {
+    resolutionStrategy.activateDependencyLocking()
+}
+
 dependencies {
     // The app's only door to the native bridge: sockets, JNI and Rust stay inside.
     implementation(project(":client"))

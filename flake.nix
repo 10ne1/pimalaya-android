@@ -407,6 +407,7 @@
             pkgs.gradle
             androidSdk
             pkgs.jdt-language-server
+            pkgs.osv-scanner
           ];
 
           ANDROID_HOME = sdkRoot;

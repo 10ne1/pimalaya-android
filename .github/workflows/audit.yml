@@ -25,3 +25,6 @@ jobs:
           skipPush: true
           extraPullNames: nix-community
       - run: nix develop --command bash -c 'cd rust && cargo deny check'
+      # NOTE: what ships in the APK alone; the build tools and the tests are
+      # in android/gradle/verification-metadata.xml, by checksum.
+      - run: nix develop --command osv-scanner scan source -L android/app/gradle.lockfile

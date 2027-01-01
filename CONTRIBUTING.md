@@ -59,6 +59,12 @@ nix develop --command gradle -p android :app:assembleDebug :app:testDebugUnitTes
 
 Both run in CI on every push to master. The build is the bar: the app is not verified by driving its interface.
 
+The dependencies are audited on every push and once a week, `cargo deny` over the Rust ones and `osv-scanner` over the Java ones shipped in the APK, which android/app/gradle.lockfile lists. After changing one of these, write the lock again:
+
+```sh
+nix develop --command gradle -p android :app:dependencies --configuration releaseRuntimeClasspath --write-locks
+```
+
 ## Commit style
 
 Pimalaya for Android follows the [conventional commits specification](https://www.conventionalcommits.org/en/v1.0.0/#summary).
