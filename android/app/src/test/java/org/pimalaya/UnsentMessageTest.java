@@ -1518,6 +1518,99 @@ public class UnsentMessageTest {
         assertEquals(Panels.MAIL, host.screen);
     }
 
+    /** Send pressed during an autosave is done, whatever follows it. */
+    @Test
+    public void aSendDuringAnAutosaveIsNotLost() {
+        for (String then : new String[] {"left", "turned", "back", "turned and left"}) {
+            ActivityController<MainActivity> controller = start();
+            type(controller.get());
+            subject(controller.get(), then);
+            synchronized (App.of(context).pimdir().locks().store) {
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31));
+                View send = controller.get().findViewById(R.id.bar_send);
+                send.performClick();
+                assertFalse("taken", send.isEnabled());
+                if (then.startsWith("turned")) {
+                    controller.recreate();
+                    assertFalse(controller.get().findViewById(R.id.bar_send).isEnabled());
+                }
+                if (then.endsWith("left")) {
+                    controller.pause().stop();
+                }
+                if (then.equals("back")) {
+                    controller.get().compose.close();
+                }
+            }
+            settled(controller.get());
+            settled(controller.get());
+            List<MailStore.StoredMessage> waiting = store().outbox().outgoing();
+            assertEquals(then, waiting.get(0).subject);
+            assertEquals(List.of(), listed("Drafts"));
+            assertEquals(Panels.MAIL, controller.get().screen);
+            assertFalse(controller.get().compose.isWriting());
+            controller.destroy();
+        }
+        assertEquals(4, store().outbox().outgoing(JANE).size());
+    }
+
+    /** Going back during an autosave is done on the screen a rotation makes. */
+    @Test
+    public void leavingDuringAnAutosaveOutlivesARotation() {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        synchronized (App.of(context).pimdir().locks().store) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31));
+            controller.get().compose.close();
+            controller.recreate();
+        }
+        settled(controller.get());
+        assertEquals(Panels.MAIL, controller.get().screen);
+        assertEquals(1, listed("Drafts").size());
+    }
+
+    /** A reply saved as it opened, the phone turned meanwhile, is that draft. */
+    @Test
+    public void aRotationWhileAnUntouchedReplyIsSavedKeepsOneDraft() throws Exception {
+        received();
+        for (boolean ended : new boolean[] {false, true}) {
+            ActivityController<MainActivity> controller = start();
+            MainActivity host = controller.get();
+            host.messageView.open(listed("INBOX").get(0));
+            settled(host);
+            ArrayList<View> reply = new ArrayList<>();
+            host.getWindow()
+                    .getDecorView()
+                    .findViewsWithText(
+                            reply,
+                            host.getString(R.string.message_reply),
+                            View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+            reply.get(0).performClick();
+            settled(host);
+            synchronized (App.of(context).pimdir().locks().store) {
+                host.findViewById(R.id.bar_draft).performClick();
+                awaitBlockedOnStore();
+                if (!ended) {
+                    controller.recreate();
+                }
+            }
+            if (ended) {
+                saved();
+                controller.recreate();
+            }
+            MainActivity again = controller.get();
+            settled(again);
+            assertTrue(again.compose.isDraft());
+            subject(again, "Re: changed");
+            again.compose.saveDraft();
+            settled(again);
+            assertEquals(1, listed("Drafts").size());
+            delete(again, listed("Drafts"));
+            press(DialogInterface.BUTTON_POSITIVE);
+            settled(again);
+            controller.pause().stop().destroy();
+        }
+    }
+
     /** Save pressed during an autosave has nothing left to store. */
     @Test
     public void savePressedDuringAnAutosaveAddsNoVersion() {
