@@ -520,7 +520,7 @@ public final class SyncPasses {
     public MailPass mailPass(SyncScope scope, boolean listing) {
         progress.account(null);
         MailPass pass = new MailPass();
-        Set<String> queued = queued();
+        Set<String> queued = queued(scope);
         for (AccountEntry account : accountsFor(PimDomain.MAIL)) {
             if (!scope.account(account.email) || (!listing
                             && !queued.contains(account.email)
@@ -560,18 +560,20 @@ public final class SyncPasses {
         return pass;
     }
 
-    /** The accounts with a message in their outbox. */
-    private Set<String> queued() {
+    /** The accounts with a message waiting in an outbox the scope takes. */
+    private Set<String> queued(SyncScope scope) {
         Set<String> queued = new HashSet<>();
-        for (MailStore.StoredMessage waiting : mail.outbox().outgoing()) {
-            queued.add(waiting.accountEmail);
+        for (MailStore.StoredMessage waiting : mail.outbox().waiting()) {
+            if (scope.collection(waiting.accountEmail, waiting.collection)) {
+                queued.add(waiting.accountEmail);
+            }
         }
         return queued;
     }
 
     /** Whether a pass listing nothing would have anything to do. */
     boolean owes(SyncScope scope) {
-        Set<String> queued = queued();
+        Set<String> queued = queued(scope);
         for (AccountEntry account : accountsFor(PimDomain.MAIL)) {
             if (scope.account(account.email)
                     && (queued.contains(account.email) || !owing(account, scope).isEmpty())) {
