@@ -18,10 +18,13 @@ import java.util.regex.Pattern;
 public record Recipient(String name, String address) {
     private static final String QUOTED = "\"(?:[^\"\\\\]++|\\\\.)*+\"";
 
-    /** An entry with its address in angle brackets, else a word. */
+    /**
+     * An entry with its address in angle brackets, else a word; an address
+     * before a name, in a list with no commas, is no part of the name.
+     */
     private static final Pattern ENTRY =
             Pattern.compile(
-                    "((?:" + QUOTED + "|[^\"<>,;]++)*+)<((?:" + QUOTED + "|[^\"<>,;]++)*+)>"
+                    "((?:" + QUOTED + "|[^\"<>,;@]++)*+)<((?:" + QUOTED + "|[^\"<>,;]++)*+)>"
                             + "|((?:" + QUOTED + "|[^\\s,;\"]++|\")++)",
                     Pattern.DOTALL);
 
@@ -42,19 +45,28 @@ public record Recipient(String name, String address) {
 
     /**
      * The recipients of a field or of a pasted list, set apart by commas,
-     * semicolons or, where no name stands before an address, spaces.
+     * semicolons or, where no name stands before an address, spaces. An
+     * address before itself in brackets is one recipient.
      */
     public static List<Recipient> parse(String field) {
         List<Recipient> recipients = new ArrayList<>();
         Matcher entry = ENTRY.matcher(field);
+        int after = -1;
         while (entry.find()) {
             Recipient recipient =
                     entry.group(3) != null
                             ? new Recipient("", entry.group(3))
                             : new Recipient(unquoted(entry.group(1)), entry.group(2));
-            if (!recipient.address.isEmpty()) {
+            boolean repeated =
+                    entry.start() == after
+                            && entry.group(3) == null
+                            && recipient.name.isEmpty()
+                            && recipient.address.equalsIgnoreCase(
+                                    recipients.get(recipients.size() - 1).address);
+            if (!recipient.address.isEmpty() && !repeated) {
                 recipients.add(recipient);
             }
+            after = entry.group(3) != null && !recipient.address.isEmpty() ? entry.end() : -1;
         }
         return recipients;
     }
@@ -86,7 +98,7 @@ public record Recipient(String name, String address) {
 
     /** A name as it is, or in quotes with any of the list's own characters. */
     private static String spelled(String name) {
-        boolean bare = name.chars().noneMatch(character -> "\"\\,;<>".indexOf(character) >= 0);
+        boolean bare = name.chars().noneMatch(character -> "\"\\,;<>@".indexOf(character) >= 0);
         return bare ? name : "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
