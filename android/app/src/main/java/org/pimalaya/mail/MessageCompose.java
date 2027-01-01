@@ -69,7 +69,7 @@ public final class MessageCompose {
     /** Guards {@link #saving} across the save thread and rotating screens. */
     private static final Object SAVE_LOCK = new Object();
 
-    /** The draft save currently in flight, or null. */
+    /** The draft save whose outcome no screen has taken yet, or null. */
     private static InFlight saving;
 
     /** One draft save shared with a screen replacing the one that began it. */
@@ -84,6 +84,15 @@ public final class MessageCompose {
         Runnable then;
         boolean done;
         Exception failure;
+
+        /**
+         * What was asked during an autosave, done once it ends, on the screen
+         * there is then; null for nothing. On the main thread alone.
+         */
+        Consumer<MessageCompose> asked;
+
+        /** Whether that is to send, which nothing asked later replaces. */
+        boolean sends;
 
         InFlight(
                 MessageCompose screen,
@@ -131,11 +140,8 @@ public final class MessageCompose {
     /** Whether the message is being saved, sent or deleted, off this thread. */
     private boolean busy;
 
-    /** Whether {@link #busy} is for an autosave, which holds no button. */
-    private boolean quiet;
-
-    /** What was asked during an autosave, done once it ends; null for nothing. */
-    private Runnable next;
+    /** The autosave {@link #busy} is for, which holds no button; else null. */
+    private InFlight quiet;
 
     /** What the composer asks before letting the message go; null for nothing. */
     private AlertDialog question;
@@ -317,10 +323,10 @@ public final class MessageCompose {
     void open(Prefill prefill) {
         if (writing) {
             settle(
-                    () -> {
-                        stop();
-                        kept.drop();
-                        choose(prefill);
+                    screen -> {
+                        screen.stop();
+                        screen.kept.drop();
+                        screen.choose(prefill);
                     });
         } else {
             choose(prefill);
@@ -387,13 +393,14 @@ public final class MessageCompose {
      * is the unsent message that is kept.
      */
     public void resumeUnsent(Prefill untyped) {
-        if (untyped != null) {
-            choose(untyped);
-            return;
-        }
         InFlight active;
         synchronized (SAVE_LOCK) {
             active = saving;
+        }
+        if (untyped != null) {
+            choose(untyped);
+            attachSave(active);
+            return;
         }
         Prefill unsent = kept.read();
         if (unsent != null) {
@@ -411,6 +418,7 @@ public final class MessageCompose {
         synchronized (SAVE_LOCK) {
             done = active.done;
             if (!done) {
+                saving = active;
                 active.screen = this;
                 active.then = this::keep;
             }
@@ -427,10 +435,12 @@ public final class MessageCompose {
         if (!writing || opened == null) {
             return;
         }
-        quiet = false;
+        synchronized (SAVE_LOCK) {
+            saving = null;
+        }
+        quiet = null;
         busy(false);
-        Runnable asked = next;
-        next = null;
+        Consumer<MessageCompose> asked = save.asked;
         if (save.failure != null) {
             Log.w("pimalaya", "draft not saved", save.failure);
             if (!save.quiet) {
@@ -442,7 +452,7 @@ public final class MessageCompose {
             keptContent = null;
             keep();
             if (asked != null) {
-                asked.run();
+                asked.accept(this);
             }
             return;
         }
@@ -467,7 +477,7 @@ public final class MessageCompose {
             uploadDrafts();
         }
         if (asked != null) {
-            asked.run();
+            asked.accept(this);
         }
     }
 
@@ -565,8 +575,10 @@ public final class MessageCompose {
         keepFailed = false;
         question = null;
         autosaveFailed = false;
-        quiet = false;
-        next = null;
+        quiet = null;
+        synchronized (SAVE_LOCK) {
+            saving = null;
+        }
         busy(false);
         write();
         autosaveLater();
@@ -629,11 +641,12 @@ public final class MessageCompose {
 
     /**
      * Whether {@code action} has to wait: until an autosave ends, which then
-     * does it, or for good while the message is worked on otherwise.
+     * does the last one asked, or for good while the message is worked on
+     * otherwise, a send waiting for that autosave included.
      */
-    private boolean waits(Runnable action) {
-        if (busy && quiet) {
-            next = action;
+    private boolean waits(Consumer<MessageCompose> action) {
+        if (busy && quiet != null && !quiet.sends) {
+            quiet.asked = action;
         }
         return busy;
     }
@@ -657,7 +670,7 @@ public final class MessageCompose {
      * During an autosave too, its writer typing on.
      */
     private void keep() {
-        if (!writing || busy && !quiet) {
+        if (!writing || busy && quiet == null) {
             return;
         }
         String content =
@@ -725,7 +738,7 @@ public final class MessageCompose {
             question.dismiss();
             question = null;
         }
-        if (!waits(this::autosave)) {
+        if (!waits(MessageCompose::autosave)) {
             autosave();
         }
     }
@@ -750,7 +763,7 @@ public final class MessageCompose {
 
     /** Leaves the composer, asking whether to save when there is anything to. */
     public void close() {
-        settle(this::leave);
+        settle(MessageCompose::leave);
     }
 
     /**
@@ -758,19 +771,19 @@ public final class MessageCompose {
      * is as it was opened or saved, by an autosave too, else as its writer
      * answers, saved to the drafts, let go, or, cancelled, not at all.
      */
-    private void settle(Runnable then) {
-        if (waits(() -> settle(then))) {
+    private void settle(Consumer<MessageCompose> then) {
+        if (waits(screen -> screen.settle(then))) {
             return;
         }
         if (untouched()) {
-            then.run();
+            then.accept(this);
             return;
         }
         AlertDialog.Builder ask =
                 new AlertDialog.Builder(host).setNegativeButton(android.R.string.cancel, null);
         if (!drafts.keeps(account.email)) {
             ask.setMessage(R.string.compose_discard_confirm)
-                    .setPositiveButton(R.string.compose_discard, (dialog, which) -> then.run());
+                    .setPositiveButton(R.string.compose_discard, (dialog, which) -> then.accept(this));
             question = ask.show();
             return;
         }
@@ -778,14 +791,14 @@ public final class MessageCompose {
             ask.setMessage(R.string.compose_draft_kept);
         }
         ask.setTitle(R.string.compose_draft_ask)
-                .setPositiveButton(R.string.compose_draft_yes, (dialog, which) -> save(then))
-                .setNeutralButton(R.string.compose_draft_no, (dialog, which) -> then.run());
+                .setPositiveButton(R.string.compose_draft_yes, (dialog, which) -> save(() -> then.accept(this)))
+                .setNeutralButton(R.string.compose_draft_no, (dialog, which) -> then.accept(this));
         question = ask.show();
     }
 
     /** Saves the message to the drafts and stays on it. */
     public void saveDraft() {
-        if (account == null || waits(this::saveDraft) || !savable(untouched())) {
+        if (account == null || waits(MessageCompose::saveDraft) || !savable(untouched())) {
             return;
         }
         save(this::keep);
@@ -839,7 +852,7 @@ public final class MessageCompose {
         line.setText(state);
         line.setVisibility(state.isEmpty() ? View.GONE : View.VISIBLE);
         View save = host.findViewById(R.id.bar_draft);
-        save.setEnabled((!busy || quiet) && savable(untouched));
+        save.setEnabled((!busy || quiet != null && !quiet.sends) && savable(untouched));
         save.setAlpha(save.isEnabled() ? 1f : 0.4f);
     }
 
@@ -853,10 +866,10 @@ public final class MessageCompose {
         boolean uploads = account.server(PimDomain.MAIL).info().filesDrafts();
         keep();
         InFlight current = new InFlight(this, quiet, message, uploads, then);
-        hold(current);
         synchronized (SAVE_LOCK) {
             saving = current;
         }
+        hold(current);
         SAVES.execute(
                 () -> {
                     Exception failure = null;
@@ -870,9 +883,6 @@ public final class MessageCompose {
                     MessageCompose target;
                     Runnable after;
                     synchronized (SAVE_LOCK) {
-                        if (saving == current) {
-                            saving = null;
-                        }
                         current.done = true;
                         current.failure = failure;
                         target = current.screen;
@@ -892,7 +902,7 @@ public final class MessageCompose {
      * one never saved is discarded.
      */
     public void discard() {
-        if (account == null || waits(this::discard)) {
+        if (account == null || waits(MessageCompose::discard)) {
             return;
         }
         boolean saved = isDraft();
@@ -938,8 +948,8 @@ public final class MessageCompose {
 
     /** Waits for {@code save}, holding the bar's buttons if it was asked for. */
     private void hold(InFlight save) {
-        quiet = save.quiet;
-        if (quiet) {
+        quiet = save.quiet ? save : null;
+        if (quiet != null && !save.sends) {
             busy = true;
         } else {
             busy(true);
@@ -999,7 +1009,14 @@ public final class MessageCompose {
     }
 
     private void send(boolean wait) {
-        if (account == null || waits(() -> send(wait))) {
+        if (account == null) {
+            return;
+        }
+        if (waits(screen -> screen.send(wait))) {
+            if (quiet != null) {
+                quiet.sends = true;
+                hold(quiet);
+            }
             return;
         }
         if (recipients(R.id.compose_to).isEmpty()
