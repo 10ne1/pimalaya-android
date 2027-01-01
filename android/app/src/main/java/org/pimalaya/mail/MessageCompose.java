@@ -449,6 +449,9 @@ public final class MessageCompose {
                 autosaveFailed = true;
                 host.toast(host.getString(R.string.compose_draft_failed));
             }
+            if (save.quiet && !away) {
+                autosaveLater();
+            }
             keptContent = null;
             keep();
             if (asked != null) {
