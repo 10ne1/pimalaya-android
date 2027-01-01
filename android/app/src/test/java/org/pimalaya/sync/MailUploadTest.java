@@ -3,6 +3,7 @@ package org.pimalaya.sync;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -231,6 +232,23 @@ public class MailUploadTest {
         MailFixtures.queue(mail, JANE, "m1@example.org", "Hello", DATE);
         assertTrue(MailUpload.run(context, passes));
         assertEquals("still waiting", 1, mail.outbox().outgoing().size());
+    }
+
+    /** No server is asked for a message that no upload hands over. */
+    @Test
+    public void aMessageParkedOrInAnOutboxUntickedIsNotOwed() {
+        connect("imap://127.0.0.1:1");
+        MailFixtures.queue(mail, JANE, "m1@example.org", "Hello", DATE);
+        assertTrue(MailUpload.owed(context, passes));
+        MergedFilter filter = MergedFilter.of(context, PimDomain.MAIL);
+        filter.toggleCollection(mail.outbox().outboxOf(JANE));
+        assertFalse("unticked", MailUpload.owed(context, passes));
+        assertNull(passes.mailPass(filter, false).failure);
+        filter.toggleCollection(mail.outbox().outboxOf(JANE));
+        assertTrue(MailUpload.owed(context, passes));
+
+        mail.outbox().parkOutgoing(mail.outbox().outgoing(JANE).get(0).id, "550 no");
+        assertFalse("refused", MailUpload.owed(context, passes));
     }
 
     /** The first sync is the app's, an upload never begins it. */

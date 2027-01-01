@@ -202,6 +202,13 @@ public final class Outbox {
         return messages;
     }
 
+    /** Those of {@link #outgoing()} a drain would hand over, none parked. */
+    public List<StoredMessage> waiting() {
+        List<StoredMessage> waiting = outgoing();
+        waiting.removeIf(message -> message.queued.failed());
+        return waiting;
+    }
+
     /** One queued submission as a row, read off its payload. */
     private StoredMessage outgoing(PimdirQueue.Action action) {
         Submission submission = submission(action);
