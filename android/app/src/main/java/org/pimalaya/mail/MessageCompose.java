@@ -481,11 +481,11 @@ public final class MessageCompose {
         }
         mailList.reload();
         then.run();
-        if (away) {
-            uploadDrafts();
-        }
         if (asked != null) {
             asked.accept(this);
+        }
+        if (away && !busy) {
+            uploadDrafts();
         }
     }
 
@@ -610,13 +610,18 @@ public final class MessageCompose {
         host.main.postDelayed(keeping, KEEP_MILLIS);
     }
 
-    /** Stops keeping what is typed; what is kept stays. */
+    /** Lets the message go: what is kept stays, and the drafts go out. */
     private void stop() {
+        pause();
+        uploadDrafts();
+    }
+
+    /** Stops keeping what is typed; what is kept stays. */
+    private void pause() {
         writing = false;
         onWriting.accept(false);
         host.main.removeCallbacks(keeping);
         host.main.removeCallbacks(autosaving);
-        uploadDrafts();
     }
 
     /** Autosaves once nothing was typed for a while. */
@@ -896,7 +901,24 @@ public final class MessageCompose {
                         target = current.screen;
                         after = current.then;
                     }
-                    target.host.postAlive(() -> target.finishSave(current, after));
+                    target.ended(
+                            failure == null && !target.host.isChangingConfigurations(),
+                            () -> target.finishSave(current, after));
+                });
+    }
+
+    /**
+     * Goes on with {@code then} on the main thread; the screen gone, {@code
+     * uploads} says whether what was written is to go out all the same.
+     */
+    private void ended(boolean uploads, Runnable then) {
+        host.main.post(
+                () -> {
+                    if (!host.isDestroyed()) {
+                        then.run();
+                    } else if (uploads) {
+                        upload.run();
+                    }
                 });
     }
 
@@ -1055,7 +1077,7 @@ public final class MessageCompose {
         MailStore.StoredMessage parent =
                 opened == null || !server.info().keepsAnswered() ? null : opened.parent;
         keep();
-        stop();
+        pause();
         Prefill sent = typed();
         busy(true);
         host.io.execute(
@@ -1083,16 +1105,21 @@ public final class MessageCompose {
                     }
 
                     Exception outcome = failure;
-                    host.postAlive(
+                    ended(
+                            outcome == null,
                             () -> {
                                 busy(false);
                                 if (outcome != null) {
                                     keptContent = null;
                                     write();
                                     autosaveLater();
+                                    if (away) {
+                                        uploadDrafts();
+                                    }
                                     host.showError(outcome, R.string.compose_failed);
                                     return;
                                 }
+                                owing = false;
                                 upload.run();
                                 host.toast(
                                         host.getString(

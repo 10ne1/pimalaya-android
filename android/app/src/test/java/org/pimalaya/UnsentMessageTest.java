@@ -1635,6 +1635,47 @@ public class UnsentMessageTest {
         assertEquals(1, listed("Drafts").size());
     }
 
+    /** A draft about to be sent is not uploaded first. */
+    @Test
+    public void aSendUploadsOnceTheMessageIsQueued() {
+        MainActivity host = start().get();
+        type(host);
+        pausing(host);
+        upload();
+        synchronized (App.of(context).pimdir().locks().store) {
+            host.findViewById(R.id.bar_send).performClick();
+            assertNull("the draft is about to go", upload());
+        }
+        settled(host);
+        assertNotNull(upload());
+        assertEquals(1, store().outbox().outgoing(JANE).size());
+        assertEquals(List.of(), listed("Drafts"));
+    }
+
+    /** What was written goes out with the screen it was written on gone. */
+    @Test
+    public void theScreenGoneMeanwhileHoldsNoUpload() throws Exception {
+        for (boolean sent : new boolean[] {false, true}) {
+            ActivityController<MainActivity> controller = start();
+            MainActivity host = controller.get();
+            type(host);
+            upload();
+            java.util.concurrent.ExecutorService io = host.io;
+            synchronized (App.of(context).pimdir().locks().store) {
+                if (sent) {
+                    host.compose.send();
+                }
+                controller.pause().stop();
+                upload();
+                controller.destroy();
+            }
+            saved();
+            io.awaitTermination(20, TimeUnit.SECONDS);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertNotNull(sent ? "sent" : "autosaved", upload());
+        }
+    }
+
     /** Save pressed during an autosave has nothing left to store. */
     @Test
     public void savePressedDuringAnAutosaveAddsNoVersion() {
