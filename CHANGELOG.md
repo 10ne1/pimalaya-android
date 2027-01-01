@@ -31,7 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added drafts: saved from the composer into the account's drafts mailbox, opened from it to go on writing.
 
   Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail. The composer's menu, away from the save button, discards a message never saved and deletes a saved draft, which goes to the trash on the server at once, from the list too.
-- Added autosaving the message being written to the drafts, after a pause in the typing and when the app is left. Leaving the composer still asks, and a no puts the draft back as it was.
+- Added autosaving the message being written to the drafts, after a pause in the typing and when the app is left. Leaving the composer asks only when more was typed since, and a no puts the draft back as it was.
 - Added the composer's state in its bar: *Draft*, *Not saved* or when it was saved or autosaved, the save button inert with nothing new to save.
 - Added the recipients on a draft's row, marked *Draft*, in place of the reader's own address.
 - Added sending messages and saved drafts out by themselves, as soon as they are written, on mobile data too.

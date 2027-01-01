@@ -1220,7 +1220,7 @@ public class UnsentMessageTest {
         assertNull(toast());
     }
 
-    /** An autosave is no answer: leaving asks, and No leaves nothing. */
+    /** More typed since the autosave: leaving asks, and No leaves nothing. */
     @Test
     public void noRemovesWhatOnlyAutosaveMade() {
         MainActivity host = start().get();
@@ -1228,6 +1228,7 @@ public class UnsentMessageTest {
         pausing(host);
         assertEquals(1, listed("Drafts").size());
 
+        subject(host, "Dinner");
         host.compose.close();
         assertAsks(
                 host, "If not, the auto-saved draft is removed.", R.string.compose_draft_yes);
@@ -1242,21 +1243,46 @@ public class UnsentMessageTest {
         assertFalse(file.exists());
     }
 
+    /** Nothing typed since an autosave, there is nothing to ask. */
     @Test
-    public void yesKeepsTheAutosavedVersionAsItIs() {
+    public void leavingAfterAnAutosaveAsksNothingAndKeepsTheDraft() {
         MainActivity host = start().get();
         type(host);
         pausing(host);
         String id = listed("Drafts").get(0).id;
         upload();
+        ShadowDialog.reset();
+        ShadowToast.reset();
         host.compose.close();
+        assertNull(ShadowDialog.getLatestDialog());
+        settled(host);
+        assertEquals(Panels.MAIL, host.screen);
+        assertEquals("one version for the server", id, listed("Drafts").get(0).id);
+        assertEquals(1, listed("Drafts").size());
+        assertNull("said already", toast());
+        assertNotNull(upload());
+        passing();
+        assertFalse(file.exists());
+
+        openDraft(host, listed("Drafts").get(0));
+        assertTyped(host);
+    }
+
+    /** The question left open until the message is autosaved under it. */
+    @Test
+    public void yesKeepsTheVersionAutosavedUnderTheQuestion() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.close();
+        pausing(host);
+        String id = listed("Drafts").get(0).id;
         ShadowToast.reset();
         press(DialogInterface.BUTTON_POSITIVE);
         settled(host);
         assertEquals(Panels.MAIL, host.screen);
-        assertEquals("one version for the server", id, listed("Drafts").get(0).id);
+        assertEquals(1, listed("Drafts").size());
+        assertEquals(id, listed("Drafts").get(0).id);
         assertEquals("Saved to Drafts", toast());
-        assertNotNull(upload());
     }
 
     /** No puts a draft back whole, what the composer does not hold included. */
@@ -1282,10 +1308,11 @@ public class UnsentMessageTest {
         assertEquals("Supper", listed("Drafts").get(0).subject);
 
         upload();
+        subject(host, "Breakfast");
         host.compose.close();
         assertAsks(
                 host,
-                "If not, the draft stays as it was last saved.",
+                "If not, the draft goes back to how it was before it was auto-saved.",
                 R.string.compose_draft_yes);
         press(DialogInterface.BUTTON_NEUTRAL);
         settled(host);
@@ -1314,6 +1341,7 @@ public class UnsentMessageTest {
         String saved = source(listed("Drafts").get(0));
         subject(host, "Dinner");
         pausing(host);
+        subject(host, "Supper");
         host.compose.close();
         press(DialogInterface.BUTTON_NEUTRAL);
         settled(host);
@@ -1325,7 +1353,9 @@ public class UnsentMessageTest {
     public void cancelAfterAnAutosaveGoesOnWriting() {
         MainActivity host = start().get();
         type(host);
+        subject(host, "Dinner");
         pausing(host);
+        subject(host, "Lunch");
         host.compose.close();
         press(DialogInterface.BUTTON_NEGATIVE);
         settled(host);
@@ -1377,6 +1407,7 @@ public class UnsentMessageTest {
         pausing(host);
         MailStore.StoredMessage draft = listed("Drafts").get(0);
         MailFixtures.remove(App.of(context).pimdir(), draft);
+        subject(host, "Supper");
         host.compose.close();
         press(DialogInterface.BUTTON_NEUTRAL);
         settled(host);
@@ -1400,10 +1431,11 @@ public class UnsentMessageTest {
         controller.start().resume();
         assertEquals("Draft auto-saved", toast());
         assertTyped(host);
+        ShadowDialog.reset();
         host.compose.close();
-        press(DialogInterface.BUTTON_NEUTRAL);
-        settled(host);
-        assertEquals(List.of(), listed("Drafts"));
+        assertNull(ShadowDialog.getLatestDialog());
+        assertEquals(Panels.MAIL, host.screen);
+        assertEquals(1, listed("Drafts").size());
     }
 
     @Test
@@ -1436,6 +1468,7 @@ public class UnsentMessageTest {
         pausing(host);
         assertEquals("nothing new", id, listed("Drafts").get(0).id);
 
+        subject(host, "Supper");
         host.compose.close();
         press(DialogInterface.BUTTON_NEUTRAL);
         settled(host);

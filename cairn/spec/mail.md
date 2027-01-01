@@ -1316,7 +1316,7 @@ The message SHALL be forgotten when it is queued, saved to the drafts or discard
 - THEN the unsent message stays on disk, nothing is moved to Drafts, and the first screen finishes and sends it
 
 ### Requirement: A message is saved to the drafts when its writer says so
-The composer's bar SHALL offer to save the message to the drafts, staying on it, and, in a menu past the send button and never beside the save one, to throw it away, asking first: *Delete draft* over a message the drafts hold, moved to the trash as from the list, and *Discard* over one never saved, kept nowhere. Leaving the composer, or opening it on another message, SHALL ask whether to save when the message is not as it was opened or last saved: yes saves it, no leaves the draft as it was last saved or keeps none, cancel goes on writing. An autosave is no answer: after one it SHALL ask all the same. Unchanged, it SHALL ask nothing. A new message SHALL always open blank, whatever the drafts hold. An account naming no drafts mailbox SHALL ask to discard instead.
+The composer's bar SHALL offer to save the message to the drafts, staying on it, and, in a menu past the send button and never beside the save one, to throw it away, asking first: *Delete draft* over a message the drafts hold, moved to the trash as from the list, and *Discard* over one never saved, kept nowhere. Leaving the composer, or opening it on another message, SHALL ask whether to save when the message is not as it was opened or last saved, by an autosave too: yes saves it, no leaves the draft as it was last saved or keeps none, cancel goes on writing. Unchanged, it SHALL ask nothing. A new message SHALL always open blank, whatever the drafts hold. An account naming no drafts mailbox SHALL ask to discard instead.
 
 A saved draft SHALL be a message of the account's drafts mailbox, composed as a sent one is but for naming no recipient when there is none yet, marked `\Seen` and `\Draft`: listed at once, with no network too. Saving again SHALL stage a new message, under a `Message-ID` of its own, then the removal of the version it was opened from; a version gone since is removed nowhere, so one changed in another client stays beside it. Sending SHALL remove the draft once the message is queued.
 
@@ -1340,19 +1340,24 @@ The next sync, or the upload before it (What was written goes out by itself), SH
 ### Requirement: A message being written is autosaved to the drafts
 A message open in the composer SHALL be saved to the drafts by itself 30 seconds after the last change, and when the app leaves the screen, a rotation being none. It SHALL be only when it says anything its draft does not: a blank message and one still as it was opened or last saved by its writer SHALL never be. Each autosave SHALL be said in a short notice, *Draft auto-saved*, once the app is back on the screen for one made on leaving it. A button pressed while it runs SHALL answer once it ends. An account naming no drafts mailbox SHALL have none. Such a draft goes out as any other does, once the composer or the app is left.
 
-The draft as its writer last saved it, or as it was opened, SHALL be kept until the question on leaving is answered, over a rotation and a process stopped in the background too. No SHALL put it back in place of the autosaved one, every byte but its `Message-ID`, which a server may refuse a second time, or remove the autosaved one when there was none before, saying nothing; a message typed back to it SHALL have it put back with no question. An autosaved draft gone since, saved, sent or deleted in another client, SHALL have nothing put back. Yes, or the save button pressed while the autosave runs, SHALL make the autosaved draft its writer's with no new version when the text is the same.
+The draft as its writer last saved it, or as it was opened, SHALL be kept until the composer is left, over a rotation and a process stopped in the background too. Leaving with nothing typed since the autosave SHALL ask nothing and keep the autosaved draft. With more typed since, the question SHALL say what no does: put it back in place of the autosaved one, every byte but its `Message-ID`, which a server may refuse a second time, or remove the autosaved one when there was none before, saying nothing; a message typed back to it SHALL have it put back with no question. An autosaved draft gone since, saved, sent or deleted in another client, SHALL have nothing put back. Yes, or the save button pressed while the autosave runs, SHALL make the autosaved draft its writer's with no new version when the text is the same.
 
 #### Scenario: A change let go after an autosave
 - GIVEN a draft to Bob another client wrote, opened and its subject changed
 - WHEN the app is left, then opened again
 - THEN the server holds the draft under the new subject, and the composer is still open on it
-- WHEN the composer is left and the question answered no
+- WHEN a letter is typed, the composer is left and the question answered no
 - THEN the server holds one draft, under the old subject, Bob's name on it
 
 #### Scenario: A new message let go after an autosave
-- GIVEN a new message, autosaved after a pause
+- GIVEN a new message, autosaved after a pause, then typed in again
 - WHEN the composer is left and the question answered no
 - THEN neither Drafts nor the trash holds it
+
+#### Scenario: Left with nothing typed since an autosave
+- GIVEN a new message, autosaved after a pause
+- WHEN the composer is left
+- THEN nothing is asked, and Drafts holds the message
 
 ### Requirement: The composer tells whether the message is saved
 The composer's bar SHALL be titled *Draft* over a message the drafts hold, from its first save or autosave on, and *New message* over any other. Under the title it SHALL say *Auto-saved* and when while an autosave holds what it reads, else *Not saved* while the message is not as it was opened or last saved by its writer, and over a draft with nothing changed *Saved* and when: the time for one saved today, else the day. A message with no draft, still as the composer opened it, SHALL say neither. This SHALL follow what is typed within half a second, in every field, the text's styles included, and SHALL read the same after a rotation. The save button SHALL be inert with nothing new to save, a blank message and one an autosave holds as it reads included, and while the message is saved, sent or deleted.
