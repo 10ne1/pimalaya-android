@@ -5,6 +5,7 @@ import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketException;
 import java.net.URI;
 import java.util.HashMap;
 import java.util.Locale;
@@ -23,7 +24,7 @@ import javax.net.ssl.SSLSocketFactory;
  */
 public final class Transport implements AutoCloseable {
     private static final int CONNECT_TIMEOUT_MS = 10_000;
-    private static final int READ_TIMEOUT_MS = 30_000;
+    static final int READ_TIMEOUT_MS = 30_000;
 
     private static final class Connection {
         final Socket socket;
@@ -47,6 +48,10 @@ public final class Transport implements AutoCloseable {
     private static boolean waitsStopped;
 
     private final Map<String, Connection> connections = new HashMap<>();
+
+    /** How long a read waits for the server, in milliseconds. */
+    private int patience = READ_TIMEOUT_MS;
+
     private int losses;
 
     /**
@@ -242,6 +247,18 @@ public final class Transport implements AutoCloseable {
         connections.clear();
     }
 
+    /** Sets how long a read waits, on the connections open and to come. */
+    void patience(int milliseconds) {
+        patience = milliseconds;
+        for (Connection connection : connections.values()) {
+            try {
+                connection.socket.setSoTimeout(milliseconds);
+            } catch (SocketException closed) {
+                // NOTE: a dead connection, which its next read or write drops.
+            }
+        }
+    }
+
     private Connection connect(String url) throws IOException {
         URI uri = uri(url);
         String scheme = schemeOf(uri);
@@ -256,7 +273,7 @@ public final class Transport implements AutoCloseable {
 
         Socket plain = new Socket();
         plain.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
-        plain.setSoTimeout(READ_TIMEOUT_MS);
+        plain.setSoTimeout(patience);
 
         Socket socket;
         switch (scheme) {
@@ -370,7 +387,7 @@ public final class Transport implements AutoCloseable {
                 (SSLSocket)
                         ((SSLSocketFactory) SSLSocketFactory.getDefault())
                                 .createSocket(plain, host, port, true);
-        socket.setSoTimeout(READ_TIMEOUT_MS);
+        socket.setSoTimeout(plain.getSoTimeout());
         socket.startHandshake();
         if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(host, socket.getSession())) {
             socket.close();
