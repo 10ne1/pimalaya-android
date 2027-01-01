@@ -3,6 +3,7 @@ package org.pimalaya.mail;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 
 /**
  * Which networks mail syncs on: Wi-Fi, and mobile data once turned on.
@@ -41,6 +42,22 @@ public final class MailNetwork {
         return onMobileData(context)
                 ? connected(context.getSystemService(ConnectivityManager.class))
                 : unmetered(context);
+    }
+
+    /**
+     * Whether a network reaching the internet is there, mobile data included:
+     * what the upload of a message written here waits for, whatever mail syncs
+     * on.
+     */
+    public static boolean online(Context context) {
+        ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities network =
+                connected(connectivity)
+                        ? connectivity.getNetworkCapabilities(connectivity.getActiveNetwork())
+                        : null;
+        return network != null
+                && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                && network.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }
 
     private static boolean connected(ConnectivityManager connectivity) {

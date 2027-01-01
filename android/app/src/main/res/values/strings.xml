@@ -911,6 +911,7 @@
     <string name="compose_subject">Subject</string>
     <string name="compose_body">Write your message</string>
     <string name="compose_send">Send</string>
+    <string name="compose_sending">Sending…</string>
     <string name="compose_queued">In the outbox; it goes out as soon as there is a network</string>
     <string name="compose_failed">Could not write the message</string>
     <string name="compose_no_account">No account this app can send from: sending needs an SMTP server, which is discovered when the account is connected</string>

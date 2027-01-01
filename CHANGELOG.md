@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail. The composer's menu, away from the save button, discards a message never saved and deletes a saved draft, which goes to the trash on the server at once, from the list too.
 - Added autosaving the message being written to the drafts, after a pause in the typing and when the app is left. Leaving the composer asks only when more was typed since, and a no lets that alone go.
 - Added the composer's state in its bar: *Draft*, *Not saved* or when it was saved or autosaved, the save button inert with nothing new to save.
-- Added the recipients' names in the composer, beside their addresses, kept by a reply, a draft and the message sent.
+- Added the sender's and the recipients' names in the composer, beside their addresses, the recipients' kept by a reply, a draft and the message sent.
 - Added the recipients on a draft's row, marked *Draft*, in place of the reader's own address.
 - Added sending messages and saved drafts out by themselves, as soon as they are written, on mobile data too.
 - Added the synced mailboxes in the drawer, one tap showing each alone, the inbox with its unread count, the drafts with their count. The account's settings choose which carry one, of the unread messages or of all.

@@ -148,6 +148,8 @@ Each address field of the composer SHALL hold one removable chip per recipient. 
 
 A recipient SHALL keep the display name it comes with, from the message replied to, a draft or a pasted `Name <address>`, and its chip SHALL show the name with the address beside it, never the name alone. The name SHALL go with the recipient in a draft, in the message kept on the phone and in the message sent, quoted or encoded as its header asks. It SHALL be one line, whatever it was decoded from, and SHALL be dropped where it only repeats the address or the address is changed. A name SHALL never make a recipient pass that would be refused without it.
 
+The From row SHALL show the account's sender name with its address, whole, as the message goes out under it, and the address alone when no name is set.
+
 #### Scenario: A pasted list
 - GIVEN `a@x.org, b@y.org` pasted into the To field
 - THEN two chips are shown, and the message is addressed to both
@@ -387,7 +389,12 @@ The waiting messages SHALL be filed under each account's own *Outbox*, which the
 #### Scenario: Composed with no network
 - GIVEN no network
 - WHEN a message is sent
-- THEN its action is queued, the message shows as pending, and the composer closes
+- THEN its action is queued, the message shows as pending, and the composer closes, saying it goes out once there is a network
+
+#### Scenario: Composed on mobile data
+- GIVEN a mobile network reaching the internet, and mail syncing on Wi-Fi only
+- WHEN a message is sent
+- THEN the composer closes saying it is being sent, not that it waits: the upload takes any network
 
 #### Scenario: A refresh over it
 - GIVEN a message waiting to be sent

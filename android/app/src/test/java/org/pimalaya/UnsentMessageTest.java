@@ -13,6 +13,8 @@ import android.app.job.JobScheduler;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.os.Looper;
 import android.text.format.DateUtils;
 import android.view.View;
@@ -29,6 +31,7 @@ import org.pimalaya.mail.KeptMessage;
 import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.MarkdownField;
+import org.pimalaya.mail.SenderName;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.sync.MailUpload;
 import org.pimalaya.ui.ChipField;
@@ -39,6 +42,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowDialog;
+import org.robolectric.shadows.ShadowNetworkCapabilities;
 import org.robolectric.shadows.ShadowToast;
 
 import java.io.File;
@@ -1574,6 +1578,51 @@ public class UnsentMessageTest {
                         .replace("\r\n ", " ");
         assertTrue(source, source.contains("\r\nTo: " + NAMED + "\r\n"));
         assertTrue(source, source.contains(" <lea@example.org>\r\n"));
+    }
+
+    private static String from(MainActivity host) {
+        return ((TextView) host.findViewById(R.id.compose_from)).getText().toString();
+    }
+
+    @Test
+    public void theSenderIsShownUnderItsName() {
+        MainActivity host = start().get();
+        host.compose.open();
+        assertEquals(JANE, from(host));
+        host.compose.close();
+
+        SenderName.set(context, JANE, "Doe, Jane");
+        type(host);
+        assertEquals("Doe, Jane <jane@example.org>", from(host));
+        host.compose.saveDraft();
+        settled(host);
+        host.compose.close();
+
+        openDraft(host, listed("Drafts").get(0));
+        assertEquals("Doe, Jane <jane@example.org>", from(host));
+    }
+
+    /** It waits for a network only when there is none, mobile data being one. */
+    @Test
+    public void sendingSaysWhetherItWaitsForANetwork() {
+        MainActivity host = start().get();
+        ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
+        NetworkCapabilities mobile = ShadowNetworkCapabilities.newInstance();
+        shadowOf(mobile).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        shadowOf(mobile).addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.getActiveNetwork(), mobile);
+        type(host);
+        host.compose.send();
+        settled(host);
+        assertEquals(
+                context.getString(R.string.compose_sending), ShadowToast.getTextOfLatestToast());
+
+        shadowOf(connectivity).setActiveNetworkInfo(null);
+        type(host);
+        host.compose.send();
+        settled(host);
+        assertEquals(
+                context.getString(R.string.compose_queued), ShadowToast.getTextOfLatestToast());
     }
 
     /** What is no address is refused the same with a name and without. */

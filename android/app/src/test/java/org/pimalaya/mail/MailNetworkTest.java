@@ -6,12 +6,14 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
 import android.net.NetworkInfo;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
+import org.robolectric.shadows.ShadowNetworkCapabilities;
 import org.robolectric.shadows.ShadowNetworkInfo;
 
 /** Which networks mail syncs on, before and after mobile data is turned on. */
@@ -73,5 +75,32 @@ public class MailNetworkTest {
         MailNetwork.setOnMobileData(context, true);
         assertFalse(MailNetwork.allowed(context));
         assertFalse(MailNetwork.unmetered(context));
+    }
+
+    /** Gives the active network these capabilities. */
+    private void can(int... capabilities) {
+        NetworkCapabilities network = ShadowNetworkCapabilities.newInstance();
+        for (int capability : capabilities) {
+            shadowOf(network).addCapability(capability);
+        }
+        ConnectivityManager connectivity = context.getSystemService(ConnectivityManager.class);
+        shadowOf(connectivity).setNetworkCapabilities(connectivity.getActiveNetwork(), network);
+    }
+
+    /** What is sent goes on mobile data whatever mail syncs on. */
+    @Test
+    public void onlineIsAnyNetworkReachingTheInternet() {
+        on(ConnectivityManager.TYPE_MOBILE);
+        can(
+                NetworkCapabilities.NET_CAPABILITY_INTERNET,
+                NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+        assertFalse(MailNetwork.allowed(context));
+        assertTrue(MailNetwork.online(context));
+
+        can(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        assertFalse("a sign-in page in the way", MailNetwork.online(context));
+
+        offline();
+        assertFalse(MailNetwork.online(context));
     }
 }
