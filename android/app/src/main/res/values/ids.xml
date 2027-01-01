@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Views built in code and looked up. -->
+    <item name="account_delete_google" type="id" />
+</resources>

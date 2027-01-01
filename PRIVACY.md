@@ -80,7 +80,7 @@ The app shares Google user data with no one. It sends it nowhere but back to Goo
 
 ### Retention and deletion
 
-The app keeps Google user data only while the account exists in the app; "Data retention and deletion" below says what removing the account or uninstalling the app deletes. You can revoke the app's access to your Google account at any time at https://myaccount.google.com/permissions, after which the app can no longer reach it.
+The app keeps Google user data only while the account exists in the app; "Data retention and deletion" below says what removing the account or uninstalling the app deletes. Removing the account also revokes the app's access to your Google account, on every device signed in with the app, unless you untick that box when confirming. You can also revoke the app's access to your Google account at any time at https://myaccount.google.com/permissions, after which the app can no longer reach it.
 
 ### Limited Use
 

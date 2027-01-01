@@ -17,6 +17,7 @@ use jni::{
     Env, EnvUnowned,
     errors::Error,
     objects::{JClass, JObject, JString},
+    sys::jboolean,
 };
 use serde::Serialize;
 use serde_json::{from_str, to_string};
@@ -25,8 +26,8 @@ use crate::{
     account::{
         self, AccountInfo,
         oauth::{
-            AuthorizationRequest, CodeExchange, TokenRefresh, authorize_url, domain_scope,
-            grant_resources, session_params, validate_redirect,
+            AuthorizationRequest, CodeExchange, TokenRefresh, TokenRevocation, authorize_url,
+            domain_scope, grant_resources, session_params, validate_redirect,
         },
     },
     client::Client,
@@ -587,6 +588,49 @@ pub extern "system" fn Java_org_pimalaya_client_Native_oauthRefreshAccessToken<'
                     scope: &scope,
                 }) {
                 Ok(tokens) => to_string(&tokens).unwrap_or_else(|err| error_json(err.to_string())),
+                Err(err) => error_json(err),
+            },
+        };
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
+/// `Native.oauthRevokeToken`: ends a grant at the revocation endpoint.
+///
+/// The secret rides along if issued (empty: none); `refresh` tells which
+/// token is given. Returns `{}`, for a grant already ended too.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_oauthRevokeToken<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    transport: JObject<'local>,
+    revocation_endpoint: JString<'local>,
+    client_id: JString<'local>,
+    client_secret: JString<'local>,
+    token: JString<'local>,
+    refresh: jboolean,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let revocation_endpoint = read_string(env, &revocation_endpoint);
+        let client_id = read_string(env, &client_id);
+        let client_secret = read_string(env, &client_secret);
+        let secret = (!client_secret.is_empty()).then_some(client_secret.as_str());
+        let token = read_string(env, &token);
+
+        let json = match parse_url(&revocation_endpoint) {
+            Err(err) => error_json(err),
+            Ok(url) => match Client::new(JniHost::new(env, &transport, None)).oauth_revoke_token(
+                &TokenRevocation {
+                    revocation_endpoint: &url,
+                    client_id: &client_id,
+                    client_secret: secret,
+                    token: &token,
+                    refresh,
+                },
+            ) {
+                Ok(()) => "{}".to_string(),
                 Err(err) => error_json(err),
             },
         };

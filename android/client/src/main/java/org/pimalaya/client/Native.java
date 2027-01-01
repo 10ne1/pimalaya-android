@@ -167,6 +167,20 @@ final class Native {
             String refreshToken,
             String scope);
 
+    /**
+     * Ends a grant at its server (RFC 7009), replying an empty object.
+     *
+     * <p>{@code refresh} tells a refresh token from an access one. A grant
+     * already ended is no error.
+     */
+    static native String oauthRevokeToken(
+            Transport transport,
+            String revocationEndpoint,
+            String clientId,
+            String clientSecret,
+            String token,
+            boolean refresh);
+
     /** Whether a grant over the JSON {@code bases} signed in as the address. */
     static native String checkGrant(
             Transport transport, String bases, String scope, String token, String address);

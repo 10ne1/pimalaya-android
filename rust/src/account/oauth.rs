@@ -24,6 +24,10 @@ use io_oauth::{
         refresh_access_token::{Oauth20AccessTokenRefreshParams, oauth20_access_token_refresh},
         state::Oauth20State,
     },
+    rfc7009::revoke::{
+        Oauth20TokenRevokeErrorCode, Oauth20TokenRevokeErrorParams, Oauth20TokenRevokeParams,
+        Oauth20TokenTypeHint, oauth20_token_revoke,
+    },
     rfc7591::register::{
         Oauth20ClientInformation, Oauth20ClientRegisterParams, oauth20_client_register,
     },
@@ -301,6 +305,20 @@ pub struct TokenRefresh<'a> {
     pub scope: &'a str,
 }
 
+/// The RFC 7009 §2.1 revocation [`Client::oauth_revoke_token`] runs.
+pub struct TokenRevocation<'a> {
+    /// The revocation endpoint, https only.
+    pub revocation_endpoint: &'a Url,
+    /// The client the grant is for.
+    pub client_id: &'a str,
+    /// The client secret, when the registration issued one.
+    pub client_secret: Option<&'a str>,
+    /// The token to end.
+    pub token: &'a str,
+    /// Whether `token` is the refresh token, else the access one.
+    pub refresh: bool,
+}
+
 /// OAuth operations: metadata, registration and token exchanges.
 impl<H: Host> Client<H> {
     /// Fetches an authorization server's RFC 8414 metadata from its issuer.
@@ -407,6 +425,29 @@ impl<H: Host> Client<H> {
         }
     }
 
+    /// Ends a grant at the revocation endpoint (RFC 7009), one already
+    /// ended included.
+    pub fn oauth_revoke_token(&mut self, revocation: &TokenRevocation) -> Result<(), BridgeError> {
+        let TokenRevocation {
+            revocation_endpoint,
+            client_id,
+            client_secret,
+            token,
+            refresh,
+        } = *revocation;
+        require_https(revocation_endpoint, "revocation endpoint")?;
+        let mut params = Oauth20TokenRevokeParams::new(client_id, token);
+        params.client_secret = client_secret.map(SecretString::from);
+        params.token_type_hint = Some(match refresh {
+            true => Oauth20TokenTypeHint::RefreshToken,
+            false => Oauth20TokenTypeHint::AccessToken,
+        });
+
+        let send = HttpSendParams::new(oauth_post_request(revocation_endpoint));
+        let coroutine = oauth20_token_revoke(IO, send, params);
+        revoked(self.oauth_run(revocation_endpoint, coroutine)?)
+    }
+
     /// Runs one OAuth exchange on `endpoint`'s stream, unthrottled, a
     /// library failure answered by its message.
     fn oauth_run<T, E>(
@@ -451,6 +492,19 @@ fn refresh_error(err: Oauth20AccessTokenErrorParams) -> BridgeError {
         message: oauth_error(err),
         status,
         ..Default::default()
+    }
+}
+
+/// A revocation's answer, a token already dead being what was asked.
+fn revoked(response: Result<(), Oauth20TokenRevokeErrorParams>) -> Result<(), BridgeError> {
+    match response {
+        Ok(()) => Ok(()),
+        Err(err) if err.error == Oauth20TokenRevokeErrorCode::InvalidToken => Ok(()),
+        Err(err) => Err(match err.error_description {
+            Some(description) => format!("OAuth error {:?}: {description}", err.error),
+            None => format!("OAuth error {:?}", err.error),
+        }
+        .into()),
     }
 }
 
@@ -771,5 +825,22 @@ mod tests {
         assert_eq!(refused(br#"{"error":"invalid_grant"}"#), Some(401));
         assert_eq!(refused(br#"{"error":"invalid_client"}"#), None);
         assert_eq!(refused(br#"{"error":"invalid_scope"}"#), None);
+    }
+
+    /// A token already dead is revoked; any other refusal is a failure.
+    #[test]
+    fn a_dead_token_counts_as_revoked() {
+        let answered =
+            |body: &[u8]| revoked(Err(Oauth20TokenRevokeErrorParams::try_from(body).unwrap()));
+
+        assert!(revoked(Ok(())).is_ok());
+        assert!(answered(br#"{"error":"invalid_token"}"#).is_ok());
+        assert_eq!(
+            answered(br#"{"error":"invalid_request","error_description":"Bad Request"}"#)
+                .unwrap_err()
+                .message,
+            "OAuth error InvalidRequest: Bad Request"
+        );
+        assert!(answered(br#"{"error":"internal_failure"}"#).is_err());
     }
 }

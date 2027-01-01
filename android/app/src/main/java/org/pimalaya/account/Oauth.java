@@ -22,6 +22,9 @@ public final class Oauth {
     /** Google's token endpoint. */
     public static final String GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 
+    /** Where a Google grant is ended, every device of the user's included. */
+    public static final String GOOGLE_REVOCATION_ENDPOINT = "https://oauth2.googleapis.com/revoke";
+
     /** People API scope, for the Google Contacts API backend. */
     public static final String GOOGLE_PEOPLE_SCOPE = "https://www.googleapis.com/auth/contacts";
 

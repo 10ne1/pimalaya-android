@@ -724,7 +724,7 @@ dependencies = [
 [[package]]
 name = "io-oauth"
 version = "0.8.0"
-source = "git+https://github.com/io-free/io-oauth?branch=master#f23fa07fa75f83c99930f331593a1f8c2e79f9cc"
+source = "git+https://github.com/io-free/io-oauth?branch=master#4547095ae67b7087f097f7d8d53221e1a0523fa1"
 dependencies = [
  "base64-codec",
  "io-free",

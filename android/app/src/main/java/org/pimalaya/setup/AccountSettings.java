@@ -1251,7 +1251,8 @@ public final class AccountSettings {
     /**
      * Confirms, then removes the account and everything under it.
      *
-     * <p>Leaves its settings screen for the drawer underneath.
+     * <p>Leaves its settings screen for the drawer underneath. A Google account
+     * also offers, ticked, to end the app's access at Google.
      */
     private void confirmDeleteAccount(String email) {
         // NOTE: a running pass would write the account back as it goes.
@@ -1259,10 +1260,13 @@ public final class AccountSettings {
             host.toast(host.getString(R.string.sync_busy));
             return;
         }
+        CheckBox google =
+                GoogleAccess.heldBy(AccountEntry.find(accounts, email)) ? googleBox() : null;
         new AlertDialog.Builder(host)
                 .setTitle(R.string.delete_account_confirm)
                 .setMessage(
                         ((TextView) deleteFooter.findViewById(R.id.account_delete_note)).getText())
+                .setView(google == null ? null : inset(google))
                 .setPositiveButton(
                         R.string.delete_account,
                         (dialog, which) -> {
@@ -1286,14 +1290,85 @@ public final class AccountSettings {
                                             host.toast(host.getString(R.string.sync_busy));
                                             return;
                                         }
-                                        deleteAccount(email);
-                                        if (host.screen == Panels.ACCOUNT) {
-                                            leave();
+                                        if (google != null && google.isChecked()) {
+                                            endGoogleAccess(email);
+                                        } else {
+                                            deleteAndLeave(email);
                                         }
                                     });
                         })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /** The box ending the app's access at Google with the account, ticked. */
+    private CheckBox googleBox() {
+        CheckBox box = new CheckBox(host);
+        box.setId(R.id.account_delete_google);
+        box.setText(R.string.delete_account_google);
+        box.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        box.setTextColor(host.resolveColor(android.R.attr.textColorPrimary));
+        box.setMinHeight(host.dp(48));
+        box.setChecked(true);
+        return box;
+    }
+
+    /** A dialog's own view, its box standing under the message's text. */
+    private View inset(View box) {
+        LinearLayout frame = new LinearLayout(host);
+        frame.setPadding(host.dp(18), host.dp(12), host.dp(24), 0);
+        frame.addView(
+                box,
+                new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT));
+        return frame;
+    }
+
+    /**
+     * Ends the app's access at Google, then removes the account.
+     *
+     * <p>A failure removes nothing: the tokens that end it go with the account.
+     */
+    private void endGoogleAccess(String email) {
+        View button = deleteFooter.findViewById(R.id.account_delete);
+        button.setEnabled(false);
+        host.io.execute(
+                () -> {
+                    boolean ended;
+                    try {
+                        // NOTE: as stored, a renewal having moved on from the
+                        // page's own copy.
+                        AccountEntry stored = AccountEntry.find(parts.accounts().loadAll(), email);
+                        if (stored != null) {
+                            GoogleAccess.end(parts.clients().account(), stored);
+                        }
+                        ended = true;
+                    } catch (Exception error) {
+                        Log.w("pimalaya", "google access kept for " + AccountEntry.redacted(email) + ": " + error);
+                        ended = false;
+                    }
+                    boolean done = ended;
+                    host.postAlive(
+                            () -> {
+                                button.setEnabled(true);
+                                if (!done) {
+                                    host.toast(host.getString(R.string.delete_account_google_failed));
+                                } else if (sync.isSyncing()) {
+                                    host.toast(host.getString(R.string.sync_busy));
+                                } else {
+                                    deleteAndLeave(email);
+                                }
+                            });
+                });
+    }
+
+    /** Removes the account, then leaves its page if it still shows. */
+    private void deleteAndLeave(String email) {
+        deleteAccount(email);
+        if (host.screen == Panels.ACCOUNT && email.equals(settingsEmail)) {
+            leave();
+        }
     }
 
     private void deleteAccount(String email) {

@@ -162,6 +162,27 @@ public class AccountClient {
         return OauthTokens.from(reply);
     }
 
+    /**
+     * Ends a grant at its server, so that none of its tokens works anymore.
+     *
+     * <p>A grant already ended is no error; anything else throws.
+     */
+    public void revoke(
+            Transport transport,
+            String revocationEndpoint,
+            OauthGrant grant,
+            String token,
+            boolean refresh) {
+        Replies.object(
+                Native.oauthRevokeToken(
+                        transport,
+                        revocationEndpoint,
+                        grant.clientId(),
+                        grant.clientSecret() == null ? "" : grant.clientSecret(),
+                        token,
+                        refresh));
+    }
+
     /** The address a grant signed in as when not {@code address}, else null. */
     public String grantRefusal(
             Transport transport, List<String> bases, String scope, String token, String address) {

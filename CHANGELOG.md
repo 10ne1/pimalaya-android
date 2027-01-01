@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
   The calendar one is Google Calendar's full scope; a sign-in from a build asking the narrower pair keeps syncing until the next sign-in.
 - Added signing in again, for an account whose password changed or whose sign-in ended.
+- Added the end of the app's access at Google when a Google account is removed, a box of the confirmation keeping it.
 - Added an offline-first store, pimdir v1 (storage-v1.0.0, sync-v1.0.0, search-v1.0.0), shown at once and written by every action.
 - Added incremental sync on every backend, with a three-way merge keeping both sides' edits.
 - Added a conflict page for the contacts, entries and tasks edited on both sides.
