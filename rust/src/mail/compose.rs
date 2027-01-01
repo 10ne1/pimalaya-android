@@ -23,7 +23,7 @@ use serde::Deserialize;
 
 use crate::{
     error::BridgeError,
-    mail::{base64, base64_len, header_block, markdown},
+    mail::{base64, base64_len, header_block, markdown, recipient::Recipient},
 };
 
 /// How long a header line may run before it folds (RFC 5322 section
@@ -51,7 +51,8 @@ pub struct Draft {
     /// The sender's display name, empty when there is none.
     #[serde(default)]
     pub from_name: String,
-    /// The recipients, comma separated as the composer's field spells them.
+    /// The recipients, as the composer's field spells them
+    /// ([`crate::mail::recipient`]).
     pub to: String,
     /// The carbon copies, comma separated; empty when there are none.
     #[serde(default)]
@@ -108,14 +109,15 @@ pub struct Composed {
 /// prepared for sending, so the outbox holds one self-contained document;
 /// [`envelope`] strips it at submission.
 pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
-    let sender = addresses(&draft.from)
+    let sender = Recipient::parse(&draft.from)
         .into_iter()
         .next()
         .ok_or_else(|| BridgeError::from("The message has no sender"))?;
+    let sender = Recipient::new(&draft.from_name, &sender.address);
 
-    let to = addresses(&draft.to);
-    let cc = addresses(&draft.cc);
-    let bcc = addresses(&draft.bcc);
+    let to = Recipient::parse(&draft.to);
+    let cc = Recipient::parse(&draft.cc);
+    let bcc = Recipient::parse(&draft.bcc);
     if !draft.unfinished && to.is_empty() && cc.is_empty() && bcc.is_empty() {
         return Err("The message has no recipient".into());
     }
@@ -132,7 +134,7 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
     if !references.is_empty() {
         let _ = write!(headers, "References: {}\r\n", references.join("\r\n "));
     }
-    headers.push_str(&header("From", &mailbox(&draft.from_name, &sender)));
+    headers.push_str(&address_header("From", &[sender]));
     if !to.is_empty() {
         headers.push_str(&address_header("To", &to));
     }
@@ -303,14 +305,14 @@ fn header(name: &str, value: &str) -> String {
 
 /// One address-list header: each recipient encoded on its own, the comma
 /// left outside any encoded word so the list stays split at every recipient.
-fn address_header(name: &str, recipients: &[String]) -> String {
+fn address_header(name: &str, recipients: &[Recipient]) -> String {
     let mut words = Vec::new();
     for (index, recipient) in recipients.iter().enumerate() {
-        let mut encoded = encode_words(recipient);
-        if index + 1 < recipients.len() {
-            if let Some(last) = encoded.last_mut() {
-                last.push(',');
-            }
+        let mut encoded = recipient.words();
+        if index + 1 < recipients.len()
+            && let Some(last) = encoded.last_mut()
+        {
+            last.push(',');
         }
         words.extend(encoded);
     }
@@ -345,7 +347,7 @@ fn fold_header(name: &str, words: &[String]) -> String {
 ///
 /// Word by word, so one non-ASCII name among ASCII ones leaves the rest
 /// readable, as section 5 asks and a client with no decoder still shows.
-fn encode_words(value: &str) -> Vec<String> {
+pub fn encode_words(value: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut pending = String::new();
 
@@ -377,7 +379,7 @@ fn encode_words(value: &str) -> Vec<String> {
 /// One run of non-ASCII text as RFC 2047 base64 encoded words, split so
 /// no word runs past [`MAX_ENCODED_WORD`] and no split lands inside a
 /// character.
-fn encoded_words(text: &str) -> Vec<String> {
+pub fn encoded_words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
     let mut chunk = String::new();
 
@@ -427,30 +429,6 @@ fn quoted_printable(body: &str) -> String {
         width = 0;
     }
     encoded
-}
-
-/// One address with its display name, encoded where it needs to be.
-fn mailbox(name: &str, address: &str) -> String {
-    match name.is_empty() {
-        true => address.to_string(),
-        // NOTE: unquoted, as an encoded word must not sit in a quoted
-        // string (RFC 2047 section 5) and a literal name is plain ASCII.
-        false => format!("{name} <{address}>"),
-    }
-}
-
-/// The addresses of one comma-separated field, blanks dropped.
-///
-/// The composer's fields are bare addresses: display names are the address
-/// book's business, and accepting `Ada <ada@example.org>` would mean
-/// parsing RFC 5322's address grammar.
-fn addresses(field: &str) -> Vec<String> {
-    field
-        .split(',')
-        .map(str::trim)
-        .filter(|address| !address.is_empty())
-        .map(str::to_string)
-        .collect()
 }
 
 #[cfg(test)]
@@ -685,6 +663,95 @@ mod tests {
         for line in message.lines() {
             assert!(line.len() <= 76, "line too long: {line}");
         }
+    }
+
+    /// What a named recipient's header says, by this parser and by eye.
+    #[test]
+    fn a_recipient_goes_out_under_its_name() {
+        for (to, written) in [
+            (
+                "Bob Lee <bob@example.com>, ann@example.com",
+                "Bob Lee <bob@example.com>, ann@example.com",
+            ),
+            (
+                "\"Doe, Jane\" <jane@example.com>",
+                "\"Doe, Jane\" <jane@example.com>",
+            ),
+            (
+                "J. Doe (ACME) <jane@example.com>",
+                "\"J. Doe (ACME)\" <jane@example.com>",
+            ),
+            (
+                "Léa Martin <lea@example.com>",
+                "=?UTF-8?B?TMOpYQ==?= Martin <lea@example.com>",
+            ),
+            (
+                "\"Martin, Léa\" <lea@example.com>",
+                "=?UTF-8?B?TWFydGluLCBMw6lh?= <lea@example.com>",
+            ),
+            (
+                "=?UTF-8?B?eA==?= <x@example.com>",
+                "=?UTF-8?B?PT9VVEYtOD9CP2VBPT0/PQ==?= <x@example.com>",
+            ),
+        ] {
+            let mut draft = draft();
+            draft.to = to.into();
+            let message = text(&draft);
+            assert_eq!(header_of(&message, "To"), written);
+
+            let list = MimeCst::parse(message.as_bytes())
+                .root
+                .header::<TO>()
+                .unwrap();
+            let read: Vec<_> = list
+                .mailboxes()
+                .map(|one| {
+                    let name = one.name.as_deref().unwrap_or_default();
+                    Recipient::new(name, one.address.as_deref().unwrap())
+                })
+                .collect();
+            assert_eq!(read, Recipient::parse(to));
+        }
+    }
+
+    #[test]
+    fn a_sender_name_with_a_comma_is_one_sender() {
+        let mut draft = draft();
+        draft.from_name = "Lovelace, Ada".into();
+        let message = text(&draft);
+        assert!(message.contains("From: \"Lovelace, Ada\" <ada@example.org>\r\n"));
+        let composed = envelope(message.as_bytes()).unwrap();
+        assert_eq!(composed.sender, "ada@example.org");
+    }
+
+    #[test]
+    fn a_long_list_of_names_folds_within_the_limit() {
+        let mut draft = draft();
+        draft.to = (0..12)
+            .map(|index| format!("\"Person, Number {index}\" <person{index}@example.org>"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let message = text(&draft);
+        for line in message.lines() {
+            assert!(line.len() <= MAX_LINE, "line too long: {line}");
+        }
+        assert_eq!(header_of(&message, "To"), draft.to);
+        assert_eq!(envelope(message.as_bytes()).unwrap().recipients.len(), 12);
+    }
+
+    /// Named, it would parse as an address and be handed to the server.
+    #[test]
+    fn a_named_recipient_that_is_no_address_goes_as_one_typed_alone() {
+        let mut draft = draft();
+        draft.to = "Bob <bob>".into();
+        assert_eq!(header_of(&text(&draft), "To"), "bob");
+
+        draft.to = "José <jösé@example.com>".into();
+        let refused = envelope(text(&draft).as_bytes()).err().unwrap();
+        assert_eq!(
+            refused.message,
+            "`jösé@example.com` is not an email address"
+        );
     }
 
     #[test]

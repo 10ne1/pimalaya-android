@@ -12,8 +12,9 @@ import org.json.JSONObject;
  *
  * @param from the sender, as the address alone
  * @param fromName the sender's display name, empty when there is none
- * @param to the recipients, comma separated
- * @param cc the carbon copies, comma separated
+ * @param to the recipients, comma separated, each an address or {@code Name
+ *     <address>} (rust/src/mail/recipient.rs)
+ * @param cc the carbon copies, spelled the same
  * @param bcc the blind carbon copies, which reach the envelope and no header
  * @param subject the subject, as typed
  * @param body the text, as typed

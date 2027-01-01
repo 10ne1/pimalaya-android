@@ -14,8 +14,8 @@ import org.json.JSONObject;
  * @param subject the decoded {@code Subject}, empty when there is none
  * @param from the sender's display name, empty when they sent none
  * @param fromAddress the sender's address itself
- * @param to every {@code To} address, comma separated, as the header reads
- * @param cc every {@code Cc} address, comma separated
+ * @param to every {@code To} recipient, as {@link ComposeDraft} spells them
+ * @param cc every {@code Cc} recipient, spelled the same
  * @param date when the message was sent, RFC 3339; empty when unreadable
  * @param kind {@link #HTML}, {@link #PLAIN} or empty
  * @param body the body itself, decoded to text

@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.AttributeSet;
 import android.view.KeyEvent;
@@ -19,7 +20,8 @@ import org.pimalaya.R;
 
 /**
  * A field of removable chips, then the input: the composer's recipients, one
- * chip per address, and the task sheet's categories ({@link #tags}).
+ * chip per address, under its name where it has one ({@link Recipient}), and
+ * the task sheet's categories ({@link #tags}).
  *
  * <p>A typed separator (comma, semicolon, space), the keyboard's action and
  * focus loss all make a chip, so a pasted list splits by itself. Backspace on
@@ -34,10 +36,21 @@ public final class ChipField extends ViewGroup {
     private static final int GAP_DP = 4;
 
     private final EditText input;
-    private final List<String> addresses = new ArrayList<>();
+
+    /** The chips' entries; a recipient as its field spells it. */
+    private final List<String> entries = new ArrayList<>();
 
     /** What ends an entry as it is typed; spaces too for an address. */
     private String separators = "[,; ]";
+
+    /** Whether the entries are tags rather than recipients. */
+    private boolean tags;
+
+    /**
+     * The recipient whose address was taken back to be corrected, its name
+     * given back if the address stays; null for none.
+     */
+    private Recipient taken;
 
     /** How a chip's remove action is described, its entry the argument. */
     private int removeLabel = R.string.compose_remove_recipient;
@@ -88,13 +101,17 @@ public final class ChipField extends ViewGroup {
                     if (code != KeyEvent.KEYCODE_DEL
                             || event.getAction() != KeyEvent.ACTION_DOWN
                             || input.length() > 0
-                            || addresses.isEmpty()) {
+                            || entries.isEmpty()) {
                         return false;
                     }
-                    String last = addresses.remove(addresses.size() - 1);
+                    String last = entries.remove(entries.size() - 1);
                     removeViewAt(getChildCount() - 2);
+                    if (!tags) {
+                        taken = Recipient.parse(last).get(0);
+                        last = taken.address();
+                    }
                     input.setText(last);
-                    input.setSelection(last.length());
+                    input.setSelection(input.length());
                     return true;
                 });
         input.setOnFocusChangeListener(
@@ -112,6 +129,7 @@ public final class ChipField extends ViewGroup {
      * chip's remove action described by {@code removeLabel}.
      */
     public void tags(int removeLabel) {
+        tags = true;
         separators = "[,;]";
         this.removeLabel = removeLabel;
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
@@ -119,14 +137,8 @@ public final class ChipField extends ViewGroup {
 
     /** The entries, the one still typed included, trimmed. */
     public List<String> entries() {
-        List<String> all = new ArrayList<>();
-        for (String entry : addresses) {
-            all.add(entry.trim());
-        }
-        String pending = input.getText().toString().trim();
-        if (!pending.isEmpty()) {
-            all.add(pending);
-        }
+        List<String> all = new ArrayList<>(entries);
+        all.addAll(split(input.getText().toString()));
         return all;
     }
 
@@ -139,46 +151,63 @@ public final class ChipField extends ViewGroup {
      * The recipients comma separated, as the bridge reads them, input included.
      */
     public String value() {
-        List<String> all = new ArrayList<>(addresses);
-        String pending = input.getText().toString().trim();
-        if (!pending.isEmpty()) {
-            all.add(pending);
-        }
-        return String.join(", ", all);
+        return String.join(", ", entries());
     }
 
     /** Empties the field. */
     public void clear() {
-        addresses.clear();
+        entries.clear();
+        taken = null;
         removeViews(0, getChildCount() - 1);
         input.setText("");
     }
 
-    /** Replaces the field's recipients with the comma separated addresses. */
-    public void set(String addresses) {
+    /** Replaces the field's recipients with the comma separated ones. */
+    public void set(String recipients) {
         clear();
-        commit(addresses);
+        commit(recipients);
     }
 
-    /** Turns every address in the text into a chip, leaving the input empty. */
-    private void commit(String text) {
-        for (String address : text.split(separators + "+")) {
-            if (!address.isBlank()) {
-                addChip(address.trim());
+    /** The entries a text holds, trimmed, blanks dropped. */
+    private List<String> split(String text) {
+        List<String> all = new ArrayList<>();
+        if (tags) {
+            for (String tag : text.split(separators + "+")) {
+                if (!tag.isBlank()) {
+                    all.add(tag.trim());
+                }
             }
+            return all;
+        }
+        for (Recipient recipient : Recipient.parse(text)) {
+            boolean same =
+                    taken != null
+                            && recipient.name().isEmpty()
+                            && recipient.address().equalsIgnoreCase(taken.address());
+            all.add((same ? new Recipient(taken.name(), recipient.address()) : recipient).toString());
+        }
+        return all;
+    }
+
+    /** Turns every entry of the text into a chip, leaving the input empty. */
+    private void commit(String text) {
+        for (String entry : split(text)) {
+            addChip(entry);
         }
         if (input.length() > 0) {
             input.setText("");
         }
     }
 
-    private void addChip(String address) {
-        addresses.add(address);
+    private void addChip(String entry) {
+        entries.add(entry);
+        String shown = tags ? entry : Recipient.parse(entry).get(0).shown();
 
         TextView chip = new TextView(getContext());
-        chip.setText(address);
+        chip.setText(shown);
         chip.setTextSize(14);
         chip.setSingleLine(true);
+        chip.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         chip.setBackgroundResource(R.drawable.recipient_chip);
         chip.setPadding(dp(12), dp(6), dp(8), dp(6));
         chip.setCompoundDrawablePadding(dp(4));
@@ -186,10 +215,10 @@ public final class ChipField extends ViewGroup {
         close.setBounds(0, 0, dp(16), dp(16));
         chip.setCompoundDrawablesRelative(null, null, close, null);
         chip.setContentDescription(
-                getContext().getString(removeLabel, address));
+                getContext().getString(removeLabel, shown));
         chip.setOnClickListener(
                 view -> {
-                    addresses.remove(indexOfChild(view));
+                    entries.remove(indexOfChild(view));
                     removeView(view);
                     changed();
                 });

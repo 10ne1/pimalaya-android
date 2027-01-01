@@ -15,6 +15,7 @@ public class MailReplyTest {
         MailReply.People people =
                 MailReply.replyAll(
                         SELF,
+                        "",
                         "bob@example.org",
                         "Jane <JANE@Example.com>, carol@example.org",
                         "jane@example.com, dave@example.org");
@@ -24,11 +25,26 @@ public class MailReplyTest {
     }
 
     @Test
+    public void everyoneKeepsTheirName() {
+        MailReply.People people =
+                MailReply.replyAll(
+                        SELF,
+                        "Lee, Bob",
+                        "bob@example.org",
+                        "Jane <jane@example.com>, Carol Ray <carol@example.org>, Friends",
+                        "\"Poe, Dave\" <dave@example.org>, Carol <Carol@example.org>");
+
+        assertEquals(
+                "\"Lee, Bob\" <bob@example.org>, Carol Ray <carol@example.org>", people.to());
+        assertEquals("\"Poe, Dave\" <dave@example.org>", people.cc());
+    }
+
+    @Test
     public void aMessageTheAccountSentAnswersItsRecipients() {
         MailReply.People people =
-                MailReply.replyAll(SELF, "Jane@example.com", "bob@example.org", "");
+                MailReply.replyAll(SELF, "Jane", "Jane@example.com", "Bob <bob@example.org>", "");
 
-        assertEquals("bob@example.org", people.to());
+        assertEquals("Bob <bob@example.org>", people.to());
         assertEquals("", people.cc());
     }
 
@@ -37,6 +53,7 @@ public class MailReplyTest {
         MailReply.People people =
                 MailReply.replyAll(
                         SELF,
+                        "",
                         "bob@example.org",
                         "carol@example.org",
                         "bob@example.org, carol@example.org");
@@ -47,9 +64,9 @@ public class MailReplyTest {
 
     @Test
     public void beforeTheBodyLoadsTheReplyGoesToTheSenderAlone() {
-        MailReply.People people = MailReply.replyAll(SELF, "bob@example.org", null, null);
+        MailReply.People people = MailReply.replyAll(SELF, "Bob", "bob@example.org", null, null);
 
-        assertEquals("bob@example.org", people.to());
+        assertEquals("Bob <bob@example.org>", people.to());
         assertEquals("", people.cc());
     }
 
@@ -58,14 +75,6 @@ public class MailReplyTest {
         assertEquals("Re: Hi", MailReply.prefixed("Re:", "Hi"));
         assertEquals("RE: Hi", MailReply.prefixed("Re:", "RE: Hi"));
         assertEquals("Fwd: Re: Hi", MailReply.prefixed("Fwd:", "Re: Hi"));
-    }
-
-    @Test
-    public void addressesDropDisplayNamesAndSeparators() {
-        assertEquals(
-                List.of("bob@example.org", "carol@example.org", "dave@example.org"),
-                MailReply.addressesOf(
-                        "\"Bob, B\" <bob@example.org>; carol@example.org,dave@example.org"));
     }
 
     @Test

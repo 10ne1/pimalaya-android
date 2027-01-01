@@ -1503,4 +1503,103 @@ public class UnsentMessageTest {
         host.compose.close();
         assertAsks(host, "Discard this message?", R.string.compose_discard);
     }
+
+    private static final String NAMED =
+            "Ann Lee <ann@example.org>, \"Doe, Jane\" <jane@example.org>, bob@example.org";
+
+    private static final String COPIED = "Léa Noël <lea@example.org>";
+
+    /** A message written to people with names, in all three fields. */
+    private static void typeNamed(MainActivity host) {
+        type(host);
+        ((ChipField) host.findViewById(R.id.compose_to)).set(NAMED);
+        ((ChipField) host.findViewById(R.id.compose_cc)).set(COPIED);
+        ((ChipField) host.findViewById(R.id.compose_bcc)).set(COPIED);
+    }
+
+    private static void assertNamed(MainActivity host) {
+        assertEquals(NAMED, chips(host, R.id.compose_to));
+        assertEquals(COPIED, chips(host, R.id.compose_cc));
+        assertEquals(COPIED, chips(host, R.id.compose_bcc));
+        assertEquals(
+                "Doe, Jane <jane@example.org>",
+                ((android.widget.TextView)
+                                ((ChipField) host.findViewById(R.id.compose_to)).getChildAt(1))
+                        .getText()
+                        .toString());
+    }
+
+    @Test
+    public void aDraftKeepsItsRecipientsNamesSaveAfterSave() {
+        MainActivity host = start().get();
+        typeNamed(host);
+        for (int version = 0; version < 2; version++) {
+            subject(host, "Version " + version);
+            host.compose.saveDraft();
+            settled(host);
+            assertBar(host, R.string.message_draft, SAVED, false);
+            host.compose.close();
+            assertEquals(1, listed("Drafts").size());
+
+            openDraft(host, listed("Drafts").get(0));
+            assertNamed(host);
+            assertBar(host, R.string.message_draft, SAVED, false);
+        }
+    }
+
+    @Test
+    public void aCrashAndARotationKeepTheRecipientsNames() {
+        ActivityController<MainActivity> controller = start();
+        typeNamed(controller.get());
+        controller.recreate();
+        assertNamed(controller.get());
+        passing();
+
+        MainActivity again = startAgain().get();
+        openDraft(again, listed("Drafts").get(0));
+        assertNamed(again);
+    }
+
+    @Test
+    public void sendingNamesTheRecipients() {
+        MainActivity host = start().get();
+        typeNamed(host);
+        host.compose.send();
+        settled(host);
+
+        List<MailStore.StoredMessage> queued = store().outbox().outgoing();
+        assertEquals(1, queued.size());
+        String source =
+                new String(store().source(queued.get(0)), java.nio.charset.StandardCharsets.UTF_8)
+                        .replace("\r\n ", " ");
+        assertTrue(source, source.contains("\r\nTo: " + NAMED + "\r\n"));
+        assertTrue(source, source.contains(" <lea@example.org>\r\n"));
+    }
+
+    @Test
+    public void anAddressTakenBackToBeCorrectedKeepsItsName() {
+        MainActivity host = start().get();
+        host.compose.open();
+        ChipField to = host.findViewById(R.id.compose_to);
+        EditText input = (EditText) to.getChildAt(0);
+        input.setText("Ann Lee <ann@example.org>, Bob <bob@example.org>");
+        assertEquals("pasted", 3, to.getChildCount());
+
+        android.view.KeyEvent delete =
+                new android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DEL);
+        input.dispatchKeyEvent(delete);
+        assertEquals("bob@example.org", input.getText().toString());
+        assertEquals("Ann Lee <ann@example.org>, Bob <bob@example.org>", to.value());
+        input.append(",");
+        assertEquals("Ann Lee <ann@example.org>, Bob <bob@example.org>", to.value());
+
+        input.dispatchKeyEvent(delete);
+        input.setText("rob@example.org,");
+        assertEquals("Ann Lee <ann@example.org>, rob@example.org", to.value());
+
+        to.set("Bob <\"bob lee\"@example.org>");
+        input.dispatchKeyEvent(delete);
+        assertEquals("Bob <\"bob lee\"@example.org>", to.value());
+    }
 }

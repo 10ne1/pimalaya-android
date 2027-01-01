@@ -26,7 +26,7 @@ use serde::Serialize;
 
 use crate::{
     error::BridgeError,
-    mail::{MAX_DEPTH, MessageAttachment, MessageBody, derivable},
+    mail::{MAX_DEPTH, MessageAttachment, MessageBody, derivable, recipient::Recipient},
     offline::{summary::SummaryJson, wire::sorted},
 };
 
@@ -239,7 +239,8 @@ pub struct Description {
     pub summary: Option<SummaryJson>,
 }
 
-/// A header's addresses as one line, the way a header reads them.
+/// A header's addresses as one line, as the composer's fields spell them, so
+/// a reply reads each name back whole ([`crate::mail::recipient`]).
 fn header_addresses(header: Option<MimeAddressList>) -> String {
     let Some(header) = header else {
         return String::new();
@@ -248,11 +249,9 @@ fn header_addresses(header: Option<MimeAddressList>) -> String {
     header
         .mailboxes()
         .map(|mailbox| {
+            let name = mailbox.name.as_deref().unwrap_or_default();
             let address = mailbox.address.as_deref().unwrap_or_default();
-            match mailbox.name.as_deref().map(str::trim) {
-                Some(name) if !name.is_empty() => format!("{name} <{address}>"),
-                _ => address.to_string(),
-            }
+            Recipient::new(name, address).to_string()
         })
         .collect::<Vec<_>>()
         .join(", ")

@@ -748,6 +748,7 @@ public final class MessageView implements FilesList.Origins {
         MailReply.People people =
                 MailReply.replyAll(
                         message.accountEmail,
+                        message.fromName,
                         message.fromAddress,
                         body != null ? body.to() : null,
                         body != null ? body.cc() : null);

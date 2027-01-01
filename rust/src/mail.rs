@@ -23,6 +23,7 @@ pub mod listing;
 pub mod markdown;
 pub mod msgraph;
 pub mod read;
+pub mod recipient;
 pub mod session;
 pub mod smtp;
 #[cfg(test)]

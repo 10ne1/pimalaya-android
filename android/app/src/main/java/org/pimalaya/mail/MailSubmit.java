@@ -5,10 +5,12 @@ import org.pimalaya.client.ComposeDraft;
 import org.pimalaya.client.Flags;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.pimdir.PimdirSummary;
+import org.pimalaya.ui.Recipient;
 
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.TimeZone;
@@ -40,7 +42,7 @@ public final class MailSubmit {
     /**
      * What the composer's fields say, read on the main thread.
      *
-     * <p>Address fields comma separated; the reply's headers empty outside one;
+     * <p>Address fields as {@link Recipient} spells them; the reply's headers empty outside one;
      * the body Markdown when the message is rich.
      */
     public record Draft(
@@ -113,6 +115,7 @@ public final class MailSubmit {
         if (sent == null) {
             return;
         }
+        List<Recipient> recipients = Recipient.parse(to);
         engine.mutateAdd(
                 sent,
                 PimdirSummary.bare(messageId),
@@ -125,7 +128,7 @@ public final class MailSubmit {
                         subject,
                         null,
                         sender,
-                        to.split(",")[0].trim(),
+                        recipients.isEmpty() ? "" : recipients.get(0).address(),
                         date,
                         source.length,
                         false),

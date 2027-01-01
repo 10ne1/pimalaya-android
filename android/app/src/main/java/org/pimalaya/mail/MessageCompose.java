@@ -22,6 +22,7 @@ import org.pimalaya.ui.Host;
 import org.pimalaya.ui.Panels;
 import org.pimalaya.ui.Picker;
 import org.pimalaya.ui.PillField;
+import org.pimalaya.ui.Recipient;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -184,6 +185,7 @@ public final class MessageCompose {
         /** The account to send from, when the message has one; null to ask. */
         String from;
 
+        /** The recipients as {@link Recipient} spells them, as in both copies. */
         String to = "";
         String cc = "";
         String bcc = "";
@@ -946,30 +948,25 @@ public final class MessageCompose {
     private boolean untouched() {
         Prefill prefill = opened != null ? opened : new Prefill();
         return !prefill.resumed
-                && recipients(R.id.compose_to).equals(normalized(prefill.to))
-                && recipients(R.id.compose_cc).equals(normalized(prefill.cc))
-                && recipients(R.id.compose_bcc).equals(normalized(prefill.bcc))
+                && recipients(R.id.compose_to).equals(asField(prefill.to))
+                && recipients(R.id.compose_cc).equals(asField(prefill.cc))
+                && recipients(R.id.compose_bcc).equals(asField(prefill.bcc))
                 && value(R.id.compose_subject).equals(prefill.subject.trim())
                 && body().markdown().trim().equals(loaded.trim());
     }
 
-    /** Addresses as a recipient field reads them back once chipped. */
-    private static String normalized(String addresses) {
-        List<String> all = new ArrayList<>();
-        for (String address : addresses.split("[,; ]+")) {
-            if (!address.isEmpty()) {
-                all.add(address);
-            }
-        }
-        return String.join(", ", all);
+    /** Recipients as their field reads them back once chipped. */
+    private static String asField(String recipients) {
+        return Recipient.join(Recipient.parse(recipients));
     }
 
     /**
      * Told of a mail sent with {@link #sendAndWait}: its subject, its first
-     * recipient and the `Message-ID` it was queued under, bare.
+     * recipient, null for none in its To, and the `Message-ID` it was queued
+     * under, bare.
      */
     public interface Waiting {
-        void sent(String subject, String recipient, String messageId);
+        void sent(String subject, Recipient recipient, String messageId);
     }
 
     /** Who files a Waiting For on a send that waits; set by the host. */
@@ -1033,10 +1030,10 @@ public final class MessageCompose {
                         kept.drop();
                         drafts.remove(sent);
                         if (wait && waiting != null) {
-                            String to = draft.to() == null ? "" : draft.to();
+                            List<Recipient> to = Recipient.parse(draft.to());
                             waiting.sent(
                                     draft.subject(),
-                                    to.split(",")[0].trim(),
+                                    to.isEmpty() ? null : to.get(0),
                                     PimdirSummary.bare(queued));
                         }
                     } catch (Exception error) {

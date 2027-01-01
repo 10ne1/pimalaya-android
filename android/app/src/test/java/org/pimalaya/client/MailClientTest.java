@@ -666,17 +666,17 @@ public class MailClientTest {
                         + "OyBjaGFyc2V0PXV0Zi04DQpDb250ZW50LVRyYW5zZmVyLUVuY29kaW5nOiBx"
                         + "dW90ZWQtcHJpbnRhYmxlDQoNCg0K",
                     "RGF0ZTogV2VkLCAxNCBPY3QgMjAyNiAxMDowMDowMCArMDIwMA0KTWVzc2Fn"
-                        + "ZS1JRDogPGZpeGVkLTE2QGV4YW1wbGUuY29tPg0KRnJvbTogRG9lLCBKYW5l"
-                        + "IDxqYW5lQGV4YW1wbGUuY29tPg0KVG86ICJTbWl0aCwgQm9iIiA8Ym9iQGV4"
-                        + "YW1wbGUub3JnPg0KQmNjOiBoaWRkZW5AZXhhbXBsZS5vcmcNClN1YmplY3Q6"
-                        + "IEZ3ZDogcmVwb3J0DQpNSU1FLVZlcnNpb246IDEuMA0KQ29udGVudC1UeXBl"
-                        + "OiB0ZXh0L3BsYWluOyBjaGFyc2V0PXV0Zi04DQpDb250ZW50LVRyYW5zZmVy"
-                        + "LUVuY29kaW5nOiBxdW90ZWQtcHJpbnRhYmxlDQoNCmEgdmVyeSBsb25nIGxp"
-                        + "bmUgeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
-                        + "eHh4eHh4eHh4eHh4eHh4eD0NCnh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
+                        + "ZS1JRDogPGZpeGVkLTE2QGV4YW1wbGUuY29tPg0KRnJvbTogIkRvZSwgSmFu"
+                        + "ZSIgPGphbmVAZXhhbXBsZS5jb20+DQpUbzogIlNtaXRoLCBCb2IiIDxib2JA"
+                        + "ZXhhbXBsZS5vcmc+DQpCY2M6IGhpZGRlbkBleGFtcGxlLm9yZw0KU3ViamVj"
+                        + "dDogRndkOiByZXBvcnQNCk1JTUUtVmVyc2lvbjogMS4wDQpDb250ZW50LVR5"
+                        + "cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTgNCkNvbnRlbnQtVHJhbnNm"
+                        + "ZXItRW5jb2Rpbmc6IHF1b3RlZC1wcmludGFibGUNCg0KYSB2ZXJ5IGxvbmcg"
+                        + "bGluZSB4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
+                        + "eHh4eHh4eHh4eHh4eHh4eHh4PQ0KeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
                         + "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
-                        + "eHh4eD0NCnh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
-                        + "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgNCg0K");
+                        + "eHh4eHh4PQ0KeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4"
+                        + "eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eA0KDQo=");
 
     @Test
     public void aDraftIsWrittenAsBefore() throws Exception {
