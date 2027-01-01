@@ -237,7 +237,13 @@ public class MailClient {
         // leaves it queued for the outbox instead.
         String json;
         synchronized (session) {
-            json = Native.submitMessage(session.transport(), session.handle(), source, payload);
+            Transport transport = session.transport();
+            transport.patience(patience(source.length));
+            try {
+                json = Native.submitMessage(transport, session.handle(), source, payload);
+            } finally {
+                transport.patience(Transport.READ_TIMEOUT_MS);
+            }
         }
 
         JSONObject reply = Replies.read(json);
@@ -252,6 +258,14 @@ public class MailClient {
                     : new PimalayaException(error, status);
         }
         return reply.isNull("messageId") ? null : reply.optString("messageId", null);
+    }
+
+    /**
+     * How long a submission of {@code size} octets waits for its answer: a
+     * server may check the whole of it, or hand it to another, before it does.
+     */
+    static int patience(int size) {
+        return Transport.READ_TIMEOUT_MS + size / 250;
     }
 
     /**
