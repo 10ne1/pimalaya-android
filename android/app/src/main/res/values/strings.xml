@@ -920,8 +920,6 @@
     <string name="compose_more">More actions</string>
     <string name="compose_draft_ask">Save to Drafts?</string>
     <string name="compose_draft_kept">If not, the draft stays as it was last saved.</string>
-    <string name="compose_draft_autosaved_undone">If not, the draft goes back to how it was before it was auto-saved.</string>
-    <string name="compose_draft_autosaved_removed">If not, the auto-saved draft is removed.</string>
     <string name="compose_draft_yes">Yes</string>
     <string name="compose_draft_no">No</string>
     <string name="compose_draft_save">Save draft</string>
