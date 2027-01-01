@@ -16,6 +16,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.pimalaya.R;
 
 /**
@@ -41,7 +42,7 @@ public final class ChipField extends ViewGroup {
     private final List<String> entries = new ArrayList<>();
 
     /** What ends an entry as it is typed; spaces too for an address. */
-    private String separators = "[,; ]";
+    private String separators = "[,;\\s]";
 
     /** Whether the entries are tags rather than recipients. */
     private boolean tags;
@@ -84,9 +85,8 @@ public final class ChipField extends ViewGroup {
 
                     @Override
                     public void afterTextChanged(Editable text) {
-                        String typed = text.toString();
-                        if (typed.matches(".*" + separators + ".*")) {
-                            commit(typed);
+                        if (ended(text.toString())) {
+                            commit(text.toString());
                         }
                         changed();
                     }
@@ -189,9 +189,19 @@ public final class ChipField extends ViewGroup {
         return all;
     }
 
+    /** Whether a text holds what ends an entry, outside an address's quotes. */
+    private boolean ended(String text) {
+        String open = tags ? text : text.replaceAll("\"[^\"]*\"", "");
+        return Pattern.compile(separators).matcher(open).find();
+    }
+
     /** Turns every entry of the text into a chip, leaving the input empty. */
     private void commit(String text) {
-        for (String entry : split(text)) {
+        List<String> ended = split(text);
+        if (!ended.isEmpty()) {
+            taken = null;
+        }
+        for (String entry : ended) {
             addChip(entry);
         }
         if (input.length() > 0) {
