@@ -1161,11 +1161,6 @@ public class UnsentMessageTest {
         settled(host);
     }
 
-    /** What the store holds of a draft, its Message-ID aside. */
-    private String source(MailStore.StoredMessage draft) {
-        return MailFixtures.source(store(), draft).replaceFirst("(?m)^Message-ID: .*\r\n", "");
-    }
-
     /** What Android shows of toasts since the last look. */
     private static String toast() {
         String said = ShadowToast.getTextOfLatestToast();
@@ -1220,27 +1215,33 @@ public class UnsentMessageTest {
         assertNull(toast());
     }
 
-    /** More typed since the autosave: leaving asks, and No leaves nothing. */
+    /** More typed since the autosave: leaving asks, and No lets that alone go. */
     @Test
-    public void noRemovesWhatOnlyAutosaveMade() {
+    public void noKeepsTheAutosavedVersion() {
         MainActivity host = start().get();
         type(host);
         pausing(host);
-        assertEquals(1, listed("Drafts").size());
+        String id = listed("Drafts").get(0).id;
+        upload();
 
         subject(host, "Dinner");
         host.compose.close();
         assertAsks(
-                host, "If not, the auto-saved draft is removed.", R.string.compose_draft_yes);
+                host,
+                "If not, the draft stays as it was last saved.",
+                R.string.compose_draft_yes);
         ShadowToast.reset();
         press(DialogInterface.BUTTON_NEUTRAL);
         settled(host);
         assertEquals(Panels.MAIL, host.screen);
-        assertEquals(List.of(), listed("Drafts"));
-        assertEquals("no bin for it", List.of(), listed("Trash"));
+        assertEquals(1, listed("Drafts").size());
+        assertEquals(id, listed("Drafts").get(0).id);
         assertNull("nothing said", toast());
+        assertNotNull("the autosaved one", upload());
         passing();
         assertFalse(file.exists());
+        openDraft(host, listed("Drafts").get(0));
+        assertTyped(host);
     }
 
     /** Nothing typed since an autosave, there is nothing to ask. */
@@ -1268,85 +1269,41 @@ public class UnsentMessageTest {
         assertTyped(host);
     }
 
-    /** The question left open until the message is autosaved under it. */
+    /** No is an answer on what was typed: no autosave runs ahead of it. */
     @Test
-    public void yesKeepsTheVersionAutosavedUnderTheQuestion() {
+    public void nothingIsAutosavedUnderTheQuestion() {
         MainActivity host = start().get();
         type(host);
         host.compose.close();
         pausing(host);
-        String id = listed("Drafts").get(0).id;
-        ShadowToast.reset();
-        press(DialogInterface.BUTTON_POSITIVE);
-        settled(host);
-        assertEquals(Panels.MAIL, host.screen);
-        assertEquals(1, listed("Drafts").size());
-        assertEquals(id, listed("Drafts").get(0).id);
-        assertEquals("Saved to Drafts", toast());
-    }
+        pausing(host);
+        assertEquals(List.of(), listed("Drafts"));
+        press(DialogInterface.BUTTON_NEGATIVE);
+        pausing(host);
+        assertEquals("cancelled, it goes on", 1, listed("Drafts").size());
 
-    /** No puts a draft back whole, what the composer does not hold included. */
-    @Test
-    public void noPutsTheDraftBackAsItWasOpened() throws Exception {
-        MailFixtures.file(
-                context,
-                App.of(context).pimdir(),
-                JANE,
-                "From: jane@example.org\r\n"
-                        + "To: Ann Lee <ann@example.org>\r\n"
-                        + "Date: Tue, 29 Dec 2026 10:00:00 +0200\r\n"
-                        + "message-id:\r\n <one@example.org>\r\n"
-                        + "Subject: Lunch\r\n\r\n"
-                        + "Message-ID: in the text\r\n");
-        MailStore.StoredMessage draft = listed("Drafts").get(0);
-        MainActivity host = start().get();
-        openDraft(host, draft);
         subject(host, "Dinner");
-        pausing(host);
-        subject(host, "Supper");
-        pausing(host);
-        assertEquals("Supper", listed("Drafts").get(0).subject);
-
-        upload();
-        subject(host, "Breakfast");
         host.compose.close();
-        assertAsks(
-                host,
-                "If not, the draft goes back to how it was before it was auto-saved.",
-                R.string.compose_draft_yes);
+        pausing(host);
         press(DialogInterface.BUTTON_NEUTRAL);
         settled(host);
-        assertEquals(Panels.MAIL, host.screen);
-        assertEquals(1, listed("Drafts").size());
-        MailStore.StoredMessage back = listed("Drafts").get(0);
-        assertEquals(
-                "From: jane@example.org\r\n"
-                        + "To: Ann Lee <ann@example.org>\r\n"
-                        + "Date: Tue, 29 Dec 2026 10:00:00 +0200\r\n"
-                        + "Subject: Lunch\r\n\r\n"
-                        + "Message-ID: in the text\r\n",
-                source(back));
-        assertFalse("a server may refuse the one it had", back.id.equals(draft.id));
-        assertEquals("in its place in the list", draft.stamp, back.stamp);
-        assertNotNull("the server may have the autosaved one", upload());
+        assertEquals("Lunch", listed("Drafts").get(0).subject);
     }
 
-    /** No goes back to the last save by hand, not to what was opened. */
+    /** The app left under the question, which may never be answered. */
     @Test
-    public void noPutsBackTheLastSaveByHand() {
-        MainActivity host = start().get();
+    public void leavingTheAppUnderTheQuestionSavesAndTakesItBack() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
         type(host);
-        host.compose.saveDraft();
-        settled(host);
-        String saved = source(listed("Drafts").get(0));
-        subject(host, "Dinner");
-        pausing(host);
-        subject(host, "Supper");
         host.compose.close();
-        press(DialogInterface.BUTTON_NEUTRAL);
+        AlertDialog question = (AlertDialog) ShadowDialog.getLatestDialog();
+        controller.pause().stop();
         settled(host);
+        assertFalse(question.isShowing());
         assertEquals(1, listed("Drafts").size());
-        assertEquals(saved, source(listed("Drafts").get(0)));
+        controller.start().resume();
+        assertTyped(host);
     }
 
     @Test
@@ -1366,53 +1323,20 @@ public class UnsentMessageTest {
         assertNotNull("asked again", ShadowDialog.getLatestDialog());
     }
 
-    /** Typed back to what was saved, the autosaved version goes by itself. */
+    /** What was autosaved, then sent or deleted elsewhere, is not saved again. */
     @Test
-    public void aChangeTakenBackPutsTheDraftBack() {
-        MainActivity host = start().get();
-        type(host);
-        host.compose.saveDraft();
-        settled(host);
-        String saved = source(listed("Drafts").get(0));
-        for (boolean leaving : new boolean[] {false, true}) {
-            subject(host, "Dinner");
-            pausing(host);
-            assertEquals("Dinner", listed("Drafts").get(0).subject);
-            subject(host, "Lunch");
-            assertBar(host, R.string.message_draft, SAVED, false);
-            ShadowDialog.reset();
-            ShadowToast.reset();
-            if (leaving) {
-                host.compose.close();
-                settled(host);
-                assertEquals(Panels.MAIL, host.screen);
-            } else {
-                pausing(host);
-            }
-            assertNull(ShadowDialog.getLatestDialog());
-            assertNull(toast());
-            assertEquals(1, listed("Drafts").size());
-            assertEquals(saved, source(listed("Drafts").get(0)));
-        }
-    }
-
-    /** Saved, sent or deleted in another client, a draft is not brought back. */
-    @Test
-    public void noBringsNothingBackOnceTheAutosavedVersionIsGone() throws Exception {
-        MainActivity host = start().get();
-        type(host);
-        host.compose.saveDraft();
-        settled(host);
-        subject(host, "Dinner");
-        pausing(host);
-        MailStore.StoredMessage draft = listed("Drafts").get(0);
-        MailFixtures.remove(App.of(context).pimdir(), draft);
-        subject(host, "Supper");
-        host.compose.close();
-        press(DialogInterface.BUTTON_NEUTRAL);
-        settled(host);
-        assertEquals(Panels.MAIL, host.screen);
+    public void aDraftGoneElsewhereIsNotBroughtBackByTheNextStart() {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        pausing(controller.get());
+        passing();
+        assertTrue(file.exists());
+        delete(controller.get(), listed("Drafts"));
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(controller.get());
+        startAgain();
         assertEquals(List.of(), listed("Drafts"));
+        assertFalse(file.exists());
     }
 
     @Test
@@ -1447,33 +1371,46 @@ public class UnsentMessageTest {
         assertEquals(List.of(), listed("Drafts"));
     }
 
-    /** The version to put back outlives the screen and the process. */
+    /** A screen made anew, by a rotation or by Android, finds it autosaved. */
     @Test
-    public void noPutsTheDraftBackAfterARotation() {
-        ActivityController<MainActivity> controller = start();
-        type(controller.get());
-        controller.get().compose.saveDraft();
-        settled(controller.get());
-        String saved = source(listed("Drafts").get(0));
-        subject(controller.get(), "Dinner");
-        pausing(controller.get());
-        String id = listed("Drafts").get(0).id;
-
-        controller.recreate();
-        MainActivity host = controller.get();
-        View bar = host.findViewById(R.id.compose_bar);
-        TextView line = bar.findViewById(R.id.page_state);
-        assertTrue(line.getText().toString(), line.getText().toString().startsWith("Auto-saved "));
-        assertFalse("nothing new to save", host.findViewById(R.id.bar_draft).isEnabled());
-        pausing(host);
-        assertEquals("nothing new", id, listed("Drafts").get(0).id);
-
-        subject(host, "Supper");
-        host.compose.close();
-        press(DialogInterface.BUTTON_NEUTRAL);
-        settled(host);
-        assertEquals(1, listed("Drafts").size());
-        assertEquals(saved, source(listed("Drafts").get(0)));
+    public void anAutosavedMessageOpensAgainAsOne() {
+        for (boolean killed : new boolean[] {false, true}) {
+            ActivityController<MainActivity> controller = start();
+            type(controller.get());
+            pausing(controller.get());
+            passing();
+            String id = listed("Drafts").get(0).id;
+            if (killed) {
+                App.of(context).state.untyped = null;
+                android.os.Bundle state = new android.os.Bundle();
+                controller.pause().stop().saveInstanceState(state);
+                controller.destroy();
+                App.of(context).state.untyped = null;
+                controller =
+                        Robolectric.buildActivity(
+                                MainActivity.class, new Intent(Intent.ACTION_MAIN));
+                controller.setup(state);
+            } else {
+                controller.recreate();
+            }
+            MainActivity host = controller.get();
+            assertTyped(host);
+            TextView line = host.findViewById(R.id.compose_bar).findViewById(R.id.page_state);
+            assertTrue(
+                    line.getText().toString(),
+                    line.getText().toString().startsWith("Auto-saved "));
+            assertFalse("nothing new to save", host.findViewById(R.id.bar_draft).isEnabled());
+            pausing(host);
+            assertEquals("nothing new", id, listed("Drafts").get(0).id);
+            ShadowDialog.reset();
+            host.compose.close();
+            assertNull(ShadowDialog.getLatestDialog());
+            assertEquals(Panels.MAIL, host.screen);
+            delete(host, listed("Drafts"));
+            press(DialogInterface.BUTTON_POSITIVE);
+            settled(host);
+            controller.pause().stop().destroy();
+        }
     }
 
     /** Killed after an autosave, the message is in the drafts already. */
@@ -1535,24 +1472,24 @@ public class UnsentMessageTest {
         assertEquals(Panels.MAIL, host.screen);
     }
 
-    /** Save pressed during an autosave is its writer's answer, asked no more. */
+    /** Save pressed during an autosave has nothing left to store. */
     @Test
-    public void savePressedDuringAnAutosaveSavesByHand() {
+    public void savePressedDuringAnAutosaveAddsNoVersion() {
         MainActivity host = start().get();
         type(host);
         synchronized (App.of(context).pimdir().locks().store) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31));
-            assertTrue(host.findViewById(R.id.bar_draft).isEnabled());
             host.findViewById(R.id.bar_draft).performClick();
         }
         settled(host);
+        String id = listed("Drafts").get(0).id;
         settled(host);
-        assertBar(host, R.string.message_draft, SAVED, false);
         assertEquals(1, listed("Drafts").size());
+        assertEquals(id, listed("Drafts").get(0).id);
+        assertFalse(host.findViewById(R.id.bar_draft).isEnabled());
         ShadowDialog.reset();
         host.compose.close();
         assertNull(ShadowDialog.getLatestDialog());
-        assertEquals(Panels.MAIL, host.screen);
     }
 
     @Test

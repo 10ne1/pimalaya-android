@@ -54,43 +54,6 @@ public final class MailFixtures {
                 .save(message);
     }
 
-    /** Files {@code source} among the drafts of {@code from}, as another client wrote it. */
-    public static void file(Context context, PimdirDb pimdir, String from, String source)
-            throws Exception {
-        byte[] bytes = source.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        org.pimalaya.client.Derived derived =
-                org.pimalaya.client.PimdirSql.derive(PimdirSummary.MAIL, bytes);
-        new MailStager(pimdir, Clients.real())
-                .mutateAdd(
-                        new MailStore(context, pimdir).draftsOf(from),
-                        derived.linkId(),
-                        bytes,
-                        org.pimalaya.client.Flags.of(
-                                org.pimalaya.client.Flags.Marker.SEEN,
-                                org.pimalaya.client.Flags.Marker.DRAFT),
-                        derived.summary(),
-                        derived.sortKey());
-    }
-
-    /** A stored message's source. */
-    public static String source(MailStore store, MailStore.StoredMessage message) {
-        try {
-            return new String(
-                    java.nio.file.Files.readAllBytes(store.sourceFile(message).toPath()),
-                    java.nio.charset.StandardCharsets.UTF_8);
-        } catch (java.io.IOException error) {
-            throw new AssertionError(error);
-        }
-    }
-
-    /** Takes a message off the phone, as a sync told by the server does. */
-    public static void remove(PimdirDb pimdir, MailStore.StoredMessage message)
-            throws JSONException {
-        MailStager stager = new MailStager(pimdir, Clients.real());
-        stager.mutateRemove(
-                message.collection, stager.offline.handleFor(message.collection, message.id));
-    }
-
     /** Files one message in {@code collection} as the sync would, read or not. */
     public static void received(
             PimdirDb pimdir, String collection, String handle, boolean seen)

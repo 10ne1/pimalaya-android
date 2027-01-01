@@ -12,7 +12,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
-import java.util.Base64;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -93,7 +92,7 @@ public final class KeptMessage {
         await(() -> null);
     }
 
-    /** The message kept, marked {@code resumed}; null for none. */
+    /** The message kept, {@code resumed} unless a draft holds it; null for none. */
     MessageCompose.Prefill read() {
         return await(this::load);
     }
@@ -184,11 +183,9 @@ public final class KeptMessage {
                             .put("references", message.references)
                             .put("draftCollection", message.draftCollection)
                             .put("draftId", message.draftId)
-                            .put("autosavedAt", message.autosavedAt)
-                            .put("stored", message.stored)
-                            .put(
-                                    "original",
-                                    Base64.getEncoder().encodeToString(message.original));
+                            .put("savedAt", message.savedAt)
+                            .put("autosaved", message.autosaved)
+                            .put("stored", message.stored);
             if (message.parent != null) {
                 content.put("parentCollection", message.parent.collection)
                         .put("parentId", message.parent.id);
@@ -202,7 +199,8 @@ public final class KeptMessage {
     private static MessageCompose.Prefill parse(String content) throws JSONException {
         JSONObject read = new JSONObject(content);
         MessageCompose.Prefill message = new MessageCompose.Prefill();
-        message.resumed = true;
+        message.stored = read.optBoolean("stored");
+        message.resumed = !message.stored;
         message.from = read.getString("from");
         message.to = read.getString("to");
         message.cc = read.getString("cc");
@@ -214,9 +212,8 @@ public final class KeptMessage {
         message.references = read.getString("references");
         message.draftCollection = read.optString("draftCollection", "");
         message.draftId = read.optString("draftId", "");
-        message.autosavedAt = read.optLong("autosavedAt");
-        message.stored = read.optBoolean("stored");
-        message.original = Base64.getDecoder().decode(read.optString("original", ""));
+        message.savedAt = read.optLong("savedAt");
+        message.autosaved = read.optBoolean("autosaved");
         message.parentCollection = read.optString("parentCollection", "");
         message.parentId = read.optString("parentId", "");
         return message;
