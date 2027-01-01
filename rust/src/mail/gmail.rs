@@ -1071,14 +1071,8 @@ impl<H: Host> Gmail<'_, H> {
         let coroutine = gmail_message_send(IO, &auth, "me", &message);
         match self.run_at(GMAIL_API_BASE, quota::MESSAGES_SEND, coroutine) {
             Ok(Ok(sent)) => Ok(sent.id),
-            Ok(Err(err)) => Err(SendFailure {
-                taken: send_taken(&err),
-                error: coroutine_error(&err),
-            }),
-            Err(error) => Err(SendFailure {
-                taken: self.client.sent(),
-                error,
-            }),
+            Ok(Err(err)) => Err(SendFailure::handed(coroutine_error(&err), send_taken(&err))),
+            Err(error) => Err(SendFailure::handed(error, self.client.sent())),
         }
     }
 

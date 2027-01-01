@@ -915,11 +915,11 @@ fn submission_failure(
 ) -> Result<JmapEmailSubmissionSetOutput, SendFailure> {
     match result {
         Ok(Ok(out)) => Ok(out),
-        Ok(Err(err)) => Err(SendFailure {
-            taken: submission_taken(&err),
-            error: coroutine_error(&err),
-        }),
-        Err(error) => Err(SendFailure { taken: sent, error }),
+        Ok(Err(err)) => Err(SendFailure::handed(
+            coroutine_error(&err),
+            submission_taken(&err),
+        )),
+        Err(error) => Err(SendFailure::handed(error, sent)),
     }
 }
 
