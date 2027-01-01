@@ -501,6 +501,24 @@ public final class PimdirStorage {
     }
 
     /**
+     * The checkpoint a collection's handles were listed under, null for none.
+     *
+     * <p>The stored one, else the open round's: both are made under one handle
+     * space, since a listing finding another has the collection rebuilt
+     * (SYNC §8).
+     */
+    public String checkpointOf(String engineCollection) throws JSONException {
+        JSONObject state = new JSONObject();
+        syncState(
+                store.getReadableDatabase(),
+                collectionOf(engineCollection),
+                sourceOf(engineCollection),
+                state);
+        JSONObject holder = state.has("checkpoint") ? state : state.optJSONObject("round");
+        return holder == null ? null : holder.optString("checkpoint", null);
+    }
+
+    /**
      * The open round's unstamped based bindings in its scope (SYNC §5).
      *
      * <p>What its last page finds absent unless listed; undated members count
@@ -870,18 +888,16 @@ public final class PimdirStorage {
 
     /**
      * Whether this source binds the server {@code handle} live in another
-     * collection of its account than {@code engineCollection} and {@code
-     * engineHidden}.
+     * collection of its account than {@code engineCollection}.
      *
      * <p>On a source listed account-wide, where one handle names a message in
      * every mailbox, what a removal from one mailbox must leave in place; a
      * Message-ID names none, two messages sharing one.
      */
-    public boolean liveElsewhere(String engineCollection, String handle, String engineHidden) {
+    public boolean liveElsewhere(String engineCollection, String handle) {
         Map<String, Object> values = accountWide(engineCollection, null);
         values.remove("link_id");
         values.put("handle", handle);
-        values.put("hidden", collectionOf(engineHidden));
         SQLiteDatabase db = store.getReadableDatabase();
         try (Cursor cursor = PimdirDb.query(db, "LIVE_ELSEWHERE", values)) {
             return cursor.moveToFirst();
@@ -2655,6 +2671,32 @@ public final class PimdirStorage {
             }
         }
         return bound;
+    }
+
+    /**
+     * Whether a handle still names what a pending create copies from it.
+     *
+     * <p>By the key the canonical origin reads, the create's or the one its
+     * mint derives from: a collection rebuilt since the create was loaded
+     * gives the handle to another member (SYNC §8).
+     */
+    public boolean originates(String engineCollection, String handle, String linkId) {
+        String[] held = bound(engineCollection, List.of(handle)).get(handle);
+        return held != null && identitiesOf(linkId).contains(held[0]);
+    }
+
+    /**
+     * Every identity a collection holds: its link ids, and the keys each
+     * minted one derives from.
+     */
+    public Set<String> identities(String engineCollection) {
+        Set<String> identities = new HashSet<>();
+        SQLiteDatabase db = store.getReadableDatabase();
+        for (String linkId : items.linkIdsOf(db, collectionOf(engineCollection))) {
+            identities.add(linkId);
+            identities.addAll(mintedFrom(linkId));
+        }
+        return identities;
     }
 
     /**

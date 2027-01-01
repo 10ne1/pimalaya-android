@@ -23,7 +23,7 @@ use crate::{
     },
     error::BridgeError,
     mail::{
-        session::{FlagWrite, Mail, MailSession, MessageFetch, Refused},
+        session::{FlagWrite, Mail, MailSession, MessageFetch, MessageTransfer, Refused},
         smtp,
     },
 };
@@ -154,10 +154,40 @@ fn mark(script: &Script, session: &mut MailSession) -> Result<(), BridgeError> {
     let seen = FlagWrite {
         mailbox: "INBOX",
         id: "5",
+        listed: None,
         flag: "\\Seen",
         add: true,
     };
     call(script, session, |mail| mail.set_flag(&seen))
+}
+
+/// A write on message 5 of the inbox, listed under a checkpoint.
+type Write = fn(&mut Mail<'_, '_, Script>, Option<&str>) -> Result<(), BridgeError>;
+
+/// Every write naming message 5 of the inbox by its UID.
+const WRITES: [Write; 4] = [
+    |mail, listed| {
+        mail.set_flag(&FlagWrite {
+            mailbox: "INBOX",
+            id: "5",
+            listed,
+            flag: "\\Seen",
+            add: true,
+        })
+    },
+    |mail, listed| mail.relocate(&archived(listed)).map(drop),
+    |mail, listed| mail.copy(&archived(listed)),
+    |mail, listed| mail.destroy("INBOX", "5", listed),
+];
+
+/// Message 5 of the inbox on its way to the archive.
+fn archived(listed: Option<&str>) -> MessageTransfer<'_> {
+    MessageTransfer {
+        mailbox: "INBOX",
+        id: "5",
+        listed,
+        target: "Archive",
+    }
 }
 
 /// Reads message 5 of the inbox into a file: its content.
@@ -269,6 +299,104 @@ fn an_imap_session_signs_in_once_for_every_call() {
         script.seen(),
         ["TAG UID STORE 5 +FLAGS.SILENT (\\Seen)"; 3],
         "a refusal keeps the connection and its mailbox"
+    );
+}
+
+/// A mailbox stating another UIDVALIDITY than the one a UID was listed
+/// under is written nothing, whichever the write: the UID names another
+/// message. The refusal is none for good, so the change stays staged.
+#[test]
+fn a_uid_listed_before_a_renumbering_is_not_written() {
+    for capabilities in [CAPABLE, "QRESYNC UIDPLUS"] {
+        for write in WRITES {
+            let script = Script::new(READY);
+            script.then(sign_in(capabilities));
+            let mut session = open(&script, account("jane", IMAP, "")).unwrap();
+            script.seen();
+
+            script.then([answer(EXAMINED)]);
+            let listed = Some("6:9");
+            let err = call(&script, &mut session, |mail| write(mail, listed)).unwrap_err();
+
+            assert_eq!(
+                err.message,
+                "IMAP mailbox INBOX was renumbered since it was listed, \
+                 the next sync lists it again"
+            );
+            assert!(!err.refused);
+            assert_eq!(err.status, None);
+            let seen = script.seen();
+            assert!(
+                seen == ["TAG SELECT INBOX"] || seen == ["TAG EXAMINE INBOX"],
+                "{seen:?}"
+            );
+        }
+    }
+}
+
+/// A mailbox open already is not selected again for a write, whose UID is
+/// still compared with what it stated; one listed under no known
+/// UIDVALIDITY is written, as is one listed under the mailbox's own.
+#[test]
+fn a_mailbox_open_already_is_written_by_the_uids_it_stated() {
+    let script = Script::new(READY);
+    let mut session = opened(&script);
+    let [flag, _, _, destroy] = WRITES;
+
+    script.then([answer(EXAMINED), answer(DONE)]);
+    call(&script, &mut session, |mail| flag(mail, Some("7:9"))).unwrap();
+    let store = "TAG UID STORE 5 +FLAGS.SILENT (\\Seen)";
+    assert_eq!(script.seen(), ["TAG SELECT INBOX", store]);
+
+    for write in [flag, destroy] {
+        call(&script, &mut session, |mail| write(mail, Some("8:1"))).unwrap_err();
+        assert!(script.seen().is_empty());
+    }
+
+    for unknown in [None, Some("0:0"), Some("")] {
+        script.then([answer(DONE)]);
+        call(&script, &mut session, |mail| flag(mail, unknown)).unwrap();
+        assert_eq!(script.seen(), [store]);
+    }
+}
+
+/// A mailbox renumbered since the store listed it is said so, by a delta
+/// and by a round alike, no message listed by a UID the store holds for
+/// another.
+#[test]
+fn a_listing_of_a_renumbered_mailbox_lists_nothing() {
+    let script = Script::new(READY);
+    let mut session = opened(&script);
+    let mut listed = |listing: &str, steps: usize| {
+        script.then((0..steps).map(|_| answer(EXAMINED)));
+        let request = from_str(listing).unwrap();
+        let mut client = Client::new(script.clone());
+        let mut mail = Mail {
+            session: &mut session,
+            client: &mut client,
+        };
+        let page = mail.enumerate("INBOX", &request).unwrap();
+        assert!(page.items.is_empty());
+        (page.renumbered, script.seen().join(", "))
+    };
+
+    assert_eq!(
+        listed(r#"{"listing":{"kind":"delta","checkpoint":"6:9"}}"#, 2),
+        (
+            true,
+            "TAG SELECT INBOX (QRESYNC (6 9)), TAG EXAMINE INBOX".into()
+        )
+    );
+    assert_eq!(
+        listed(r#"{"listing":{"kind":"round"},"held":"6:9"}"#, 1),
+        (true, "TAG EXAMINE INBOX".into())
+    );
+    assert_eq!(
+        listed(
+            r#"{"listing":{"kind":"round","cursor":"6:40"},"held":"6:9"}"#,
+            1
+        ),
+        (true, "TAG EXAMINE INBOX".into())
     );
 }
 

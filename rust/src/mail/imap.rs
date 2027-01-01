@@ -164,11 +164,11 @@ pub struct ImapState {
     /// The account's server and credential, and the session signed in,
     /// none until it opens or once an opening failed.
     endpoint: PimEndpoint<ImapPimConfig>,
-    /// The mailbox selected on this connection, and how ([`Access`]).
+    /// The mailbox selected on this connection ([`Selected`]).
     ///
     /// A run of commands on one mailbox selects once. Every path that
     /// selects records it, so a skipped select is one that happened.
-    selected: Option<(String, Access)>,
+    selected: Option<Selected>,
     /// What was read of the mailbox last examined, while it has not
     /// moved ([`Cache`]).
     cache: Option<Cache>,
@@ -202,6 +202,15 @@ struct Header {
     received: Option<Timestamp>,
 }
 
+/// The mailbox open on a connection, how, and the UIDVALIDITY its SELECT
+/// or EXAMINE stated, which says what its UIDs name.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Selected {
+    mailbox: String,
+    access: Access,
+    validity: Option<NonZeroU32>,
+}
+
 /// How a mailbox was opened, since the two are not interchangeable.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Access {
@@ -209,6 +218,37 @@ enum Access {
     Read,
     /// SELECT: what a STORE or a MOVE needs.
     Write,
+}
+
+impl Selected {
+    /// `mailbox` opened as `access`, the server answering `data`.
+    fn new(mailbox: &str, access: Access, data: &ExamineData) -> Self {
+        Self {
+            mailbox: mailbox.into(),
+            access,
+            validity: data.uid_validity,
+        }
+    }
+
+    /// Refuses a command naming UIDs listed under `listed` when the mailbox
+    /// stated another UIDVALIDITY: each names another message now
+    /// (RFC 3501 2.3.1.1).
+    ///
+    /// Not a refusal for good: the change stays staged, and the listing
+    /// finding the mailbox renumbered moves it onto its message's new UID.
+    /// One the listing or the server states none of is not compared.
+    fn names(&self, listed: Option<NonZeroU32>) -> Result<(), BridgeError> {
+        if !renumbered(listed, self.validity) {
+            return Ok(());
+        }
+        let mailbox = &self.mailbox;
+        Err(
+            format!(
+                "IMAP mailbox {mailbox} was renumbered since it was listed, the next sync lists it again"
+            )
+            .into(),
+        )
+    }
 }
 
 impl ImapState {
@@ -539,7 +579,9 @@ impl<'a, H: Host> ImapSession<'a, H> {
     ///
     /// Every member is named by the header fields Annex A reads. The
     /// checkpoint is taken at a round's first EXAMINE, so what moves during
-    /// the round is the next delta's.
+    /// the round is the next delta's. A mailbox renumbered since the store
+    /// listed it is said so, never listed as if its UIDs still named the
+    /// messages held ([`MailPage::renumbered`]).
     pub fn list_page(
         &mut self,
         mailbox: &str,
@@ -564,18 +606,22 @@ impl<'a, H: Host> ImapSession<'a, H> {
                     }
                     return Ok(MailPage::delta(items, delta.vanished, delta.checkpoint));
                 }
-                self.round_page(mailbox, None, &request.scope, false)
+                let held = listed_under(Some(checkpoint));
+                self.round_page(mailbox, held, None, &request.scope, false)
             }
             Listing::Round { cursor, band } => {
-                self.round_page(mailbox, cursor.as_deref(), &request.scope, *band)
+                let held = listed_under(request.held.as_deref());
+                self.round_page(mailbox, held, cursor.as_deref(), &request.scope, *band)
             }
         }
     }
 
-    /// One page of a round over `scope`, below `cursor` when resumed.
+    /// One page of a round over `scope`, below `cursor` when resumed, the
+    /// UIDs the store holds listed under the UIDVALIDITY `held`.
     fn round_page(
         &mut self,
         mailbox: &str,
+        held: Option<NonZeroU32>,
         cursor: Option<&str>,
         scope: &Scope,
         band: bool,
@@ -583,6 +629,9 @@ impl<'a, H: Host> ImapSession<'a, H> {
         // NOTE: examined on every page, cache or no cache: the UIDVALIDITY
         // is what says whether the cursor still names these UIDs.
         let data = self.examine(mailbox)?;
+        if renumbered(held, data.uid_validity) {
+            return Ok(MailPage::renumbered());
+        }
         let validity = data.uid_validity.map(NonZeroU32::get).unwrap_or(0);
 
         let below = match cursor {
@@ -922,7 +971,7 @@ impl<'a, H: Host> ImapSession<'a, H> {
                 return Ok(None);
             }
         };
-        self.state.selected = Some((mailbox.into(), Access::Write));
+        self.state.selected = Some(Selected::new(mailbox, Access::Write, &data));
         self.state.observe(mailbox, &data);
 
         Ok(delta_of(mailbox, &data, skipped, validity, modseq))
@@ -1215,6 +1264,8 @@ fn write_source(dir: &Path, uid: u32, bytes: &[u8]) -> Result<ImapSource, Bridge
 ///
 /// SELECT, as a read-only mailbox refuses STORE and MOVE. Silent variants
 /// throughout: the echoing form's untagged FETCH is parsed for nothing.
+/// `listed` is the UIDVALIDITY the UID was listed under: a mailbox
+/// renumbered since is written nothing ([`Selected::names`]).
 impl<H: Host> ImapSession<'_, H> {
     /// SELECT a mailbox, then add or remove one marker on one message,
     /// addressed by UID.
@@ -1222,10 +1273,11 @@ impl<H: Host> ImapSession<'_, H> {
         &mut self,
         mailbox: &str,
         uid: &str,
+        listed: Option<NonZeroU32>,
         flag: &str,
         add: bool,
     ) -> Result<(), BridgeError> {
-        self.select(mailbox)?;
+        self.select(mailbox, listed)?;
 
         // NOTE: owned, so the coroutine outlives the borrowed marker.
         let owned = flag.to_string();
@@ -1261,11 +1313,12 @@ impl<H: Host> ImapSession<'_, H> {
         &mut self,
         mailbox: &str,
         uid: &str,
+        listed: Option<NonZeroU32>,
         target: &str,
     ) -> Result<Option<String>, BridgeError> {
         let copied = match relocation(self.state.capabilities()) {
             Relocation::Move => {
-                self.select(mailbox)?;
+                self.select(mailbox, listed)?;
                 let (set, into) = (uids(uid)?, mailbox_name(target)?);
                 let options = ImapMessageMoveOptions { uid: true };
                 self.write(|app, imap| app.imap_message_move(imap, set, into, options))?
@@ -1278,6 +1331,7 @@ impl<H: Host> ImapSession<'_, H> {
                         .parse()
                         .map_err(|_| format!("Invalid message id `{uid}`"))?,
                     set: uids(uid)?,
+                    listed,
                     target: target.to_string(),
                     into: mailbox_name(target)?,
                     disposal: disposal(self.state.capabilities()),
@@ -1322,10 +1376,20 @@ impl<H: Host> ImapSession<'_, H> {
     /// Whether `target` holds a message with the `Message-ID` of message
     /// `uid` of `mailbox`; false when it carries none, which nothing could
     /// tell apart.
-    fn copied(&mut self, mailbox: &str, uid: &str, target: &str) -> Result<bool, BridgeError> {
+    fn copied(
+        &mut self,
+        mailbox: &str,
+        uid: &str,
+        listed: Option<NonZeroU32>,
+        target: &str,
+    ) -> Result<bool, BridgeError> {
         let number: u32 = uid
             .parse()
             .map_err(|_| format!("Invalid message id `{uid}`"))?;
+        if !self.opened(mailbox) {
+            self.examine(mailbox)?;
+        }
+        self.names(listed)?;
         let id = self
             .fetch_header_fields(mailbox, &[number])?
             .into_iter()
@@ -1355,11 +1419,17 @@ impl<H: Host> ImapSession<'_, H> {
     }
 
     /// Copies one message into `target`, unless it holds its `Message-ID`.
-    pub fn copy(&mut self, mailbox: &str, uid: &str, target: &str) -> Result<(), BridgeError> {
-        if self.copied(mailbox, uid, target)? {
+    pub fn copy(
+        &mut self,
+        mailbox: &str,
+        uid: &str,
+        listed: Option<NonZeroU32>,
+        target: &str,
+    ) -> Result<(), BridgeError> {
+        if self.copied(mailbox, uid, listed, target)? {
             return Ok(());
         }
-        self.select(mailbox)?;
+        self.select(mailbox, listed)?;
         let (set, into) = (uids(uid)?, mailbox_name(target)?);
         let options = ImapMessageCopyOptions { uid: true };
         self.write(|app, imap| app.imap_message_copy(imap, set, into, options))?;
@@ -1372,8 +1442,13 @@ impl<H: Host> ImapSession<'_, H> {
     ///
     /// The marker alone otherwise: a plain EXPUNGE is mailbox-wide, so it
     /// would take every message another client had marked.
-    pub fn destroy(&mut self, mailbox: &str, uid: &str) -> Result<(), BridgeError> {
-        self.select(mailbox)?;
+    pub fn destroy(
+        &mut self,
+        mailbox: &str,
+        uid: &str,
+        listed: Option<NonZeroU32>,
+    ) -> Result<(), BridgeError> {
+        self.select(mailbox, listed)?;
         self.dispose(uid)
     }
 
@@ -1448,7 +1523,7 @@ impl<H: Host> ImapSession<'_, H> {
     /// Whether the mailbox is already open, either way: both a SELECT and
     /// an EXAMINE allow a read.
     fn opened(&self, mailbox: &str) -> bool {
-        matches!(&self.state.selected, Some((open, _)) if open == mailbox)
+        matches!(&self.state.selected, Some(open) if open.mailbox == mailbox)
     }
 
     /// EXAMINE one mailbox, whether or not it is already open, and answer
@@ -1471,16 +1546,29 @@ impl<H: Host> ImapSession<'_, H> {
             Ok(output) => examined(output)?,
             Err(err) => return Err(examine_failure(&err)),
         };
-        self.state.selected = Some((mailbox.into(), Access::Read));
+        self.state.selected = Some(Selected::new(mailbox, Access::Read, &data));
         self.state.observe(mailbox, &data);
 
         Ok(data)
     }
 
-    /// SELECT one mailbox for writing, unless it already is.
-    fn select(&mut self, mailbox: &str) -> Result<(), BridgeError> {
-        if self.state.selected.as_ref() == Some(&(mailbox.into(), Access::Write)) {
-            return Ok(());
+    /// Refuses a command naming UIDs of the mailbox open listed under
+    /// another UIDVALIDITY ([`Selected::names`]).
+    fn names(&self, listed: Option<NonZeroU32>) -> Result<(), BridgeError> {
+        match &self.state.selected {
+            Some(open) => open.names(listed),
+            None => Ok(()),
+        }
+    }
+
+    /// SELECT one mailbox for writing, unless it already is, for a command
+    /// naming UIDs listed under `listed` ([`Selected::names`]).
+    fn select(&mut self, mailbox: &str, listed: Option<NonZeroU32>) -> Result<(), BridgeError> {
+        if let Some(open) = &self.state.selected
+            && open.mailbox == mailbox
+            && open.access == Access::Write
+        {
+            return open.names(listed);
         }
 
         let name: Mailbox<'static> = mailbox
@@ -1496,15 +1584,15 @@ impl<H: Host> ImapSession<'_, H> {
         // NOTE: a write moves what a read cached, and no EXAMINE says so
         // before the next read.
         self.state.cache = None;
-        match self.attempt(|app, imap| {
+        let data = match self.attempt(|app, imap| {
             app.imap_mailbox_select(imap, name, ImapMailboxSelectOptions::default())
         })? {
-            Ok(_) => {}
+            Ok(output) => taken(output).0,
             Err(err) => return Err(examine_failure(&err)),
-        }
-        self.state.selected = Some((mailbox.into(), Access::Write));
+        };
+        self.state.selected = Some(Selected::new(mailbox, Access::Write, &data));
 
-        Ok(())
+        self.names(listed)
     }
 }
 
@@ -2149,6 +2237,21 @@ fn decode_cursor(cursor: &str) -> Option<(u32, u64)> {
     let (validity, modseq) = cursor.split_once(':')?;
 
     Some((validity.parse().ok()?, modseq.parse().ok()?))
+}
+
+/// The UIDVALIDITY a listing's checkpoint was made under, [`None`] for no
+/// checkpoint or one stating none.
+pub fn listed_under(checkpoint: Option<&str>) -> Option<NonZeroU32> {
+    let (validity, _) = decode_cursor(checkpoint?)?;
+    NonZeroU32::new(validity)
+}
+
+/// Whether a mailbox stating the UIDVALIDITY `stated` numbers its messages
+/// anew since UIDs were listed under `listed`, both being known.
+fn renumbered(listed: Option<NonZeroU32>, stated: Option<NonZeroU32>) -> bool {
+    listed
+        .zip(stated)
+        .is_some_and(|(listed, stated)| listed != stated)
 }
 
 #[cfg(test)]

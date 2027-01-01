@@ -10,8 +10,9 @@ import org.pimalaya.pimdir.PimdirCollections;
  * What mail remembers of each account outside the store, a prefs file each.
  *
  * <p>The trash, single-message erase, All Mail and account-wide listing,
- * inbox-only ticks, released links, provider-aliased sent copies. File names
- * and keys are those installed versions wrote: nothing lost on upgrade.
+ * inbox-only ticks, released links, provider-aliased sent copies, deletes for
+ * good. File names and keys are those installed versions wrote: nothing lost
+ * on upgrade.
  */
 public final class MailPolicy {
     /** Which accounts keep an All Mail collection (Gmail), by account id. */
@@ -33,6 +34,9 @@ public final class MailPolicy {
 
     /** Sent copies a provider filed under its own Message-ID, by that id. */
     private static final String SENT_ALIAS_PREFS = "mail-sent-alias";
+
+    /** Gmail messages being deleted for good, by {@link MailOwed#key}. */
+    private static final String ERASED_PREFS = "mail-erased";
 
 
     private final Context context;
@@ -154,6 +158,46 @@ public final class MailPolicy {
                 .edit()
                 .remove(filed)
                 .apply();
+    }
+
+    /**
+     * Remembers that the user deletes a message for good.
+     *
+     * <p>Its removal names no destination, as a move whose target landed
+     * first does: this alone tells the two apart when it is pushed.
+     */
+    void markErased(String collection, String linkId) {
+        context.getSharedPreferences(ERASED_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(MailOwed.key(collection, linkId), true)
+                .apply();
+    }
+
+    /** Whether the user deletes a message for good. */
+    boolean erased(String collection, String linkId) {
+        return context.getSharedPreferences(ERASED_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(MailOwed.key(collection, linkId), false);
+    }
+
+    /** Forgets an erase, pushed or overruled by a move out of the trash. */
+    void forgetErased(String collection, String linkId) {
+        context.getSharedPreferences(ERASED_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .remove(MailOwed.key(collection, linkId))
+                .apply();
+    }
+
+    /** Forgets every erase of one account, with the account. */
+    void forgetErased(String accountId) {
+        SharedPreferences erased =
+                context.getSharedPreferences(ERASED_PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor kept = erased.edit();
+        for (String key : erased.getAll().keySet()) {
+            if (key.startsWith(PimdirAccount.collectionId(accountId, ""))) {
+                kept.remove(key);
+            }
+        }
+        kept.apply();
     }
 
     /** Remembers that an account keeps its inbox alone ticked to begin with. */

@@ -152,6 +152,7 @@ fn an_expired_history_lists_a_labels_ids_by_their_markers_alone() {
         },
         scope: Scope::default(),
         covered: true,
+        held: None,
         received: Some(1_700_000_000_500),
     };
     assert_eq!(

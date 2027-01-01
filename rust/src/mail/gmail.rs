@@ -1035,8 +1035,21 @@ impl<H: Host> Gmail<'_, H> {
         Ok(())
     }
 
-    /// Deletes one message for good, bypassing the trash ([`converged`]).
-    pub fn destroy_message(&mut self, id: &str) -> Result<(), BridgeError> {
+    /// Deletes one message for good, bypassing the trash ([`converged`]),
+    /// while Gmail still files it under the label `from` ([`belongs`]).
+    ///
+    /// Its labels are read right before: one taken out of the trash since
+    /// the user deleted it is filed elsewhere, and a delete takes it from
+    /// everywhere, so nothing is asked.
+    pub fn destroy_message(&mut self, id: &str, from: &str) -> Result<(), BridgeError> {
+        let Some(message) = self.message(id, Read::Minimal)? else {
+            return Ok(());
+        };
+        if !belongs(&message.label_ids, from) {
+            debug!("gmail message {id} left {from} since its delete, kept");
+            return Ok(());
+        }
+
         let auth = Auth::bearer(self.token);
         let coroutine = gmail_message_delete(IO, &auth, "me", id);
         converged(self.run(quota::MESSAGES_DELETE, coroutine))?;

@@ -7,18 +7,22 @@ import org.json.JSONObject;
  * What one page of a mailbox's listing is asked: the engine's enumerate
  * yield, with what only the store knows.
  *
- * <p>Mirrors rs/mail/listing.rs {@code MailRequest} 50 (pimdir SYNC 4, 5).
+ * <p>Mirrors rs/mail/listing.rs {@code MailRequest} 51 (pimdir SYNC 4, 5).
  *
  * @param covered whether the store's coverage holds the scope already (Graph
  *     tells a first chunk from the round making its delta link)
+ * @param held the checkpoint the store holds the mailbox under, its handles
+ *     bound since, for IMAP to tell a renumbered one; null for none, and for
+ *     a listing rebuilding it
  * @param listing a delta from the checkpoint, or a round over the scope
  * @param received the oldest reception the account holds, in epoch
  *     milliseconds (where a Gmail round lists from); null for none
  * @param scope the {@code Date} range listed
  */
-public record MailRequest(boolean covered, Listing listing, Long received, Scope scope) {
+public record MailRequest(
+        boolean covered, String held, Listing listing, Long received, Scope scope) {
     /**
-     * A delta or a round (rs/mail/listing.rs {@code Listing} 73).
+     * A delta or a round (rs/mail/listing.rs {@code Listing} 81).
      *
      * @param kind {@code delta} or {@code round}
      * @param checkpoint a delta's checkpoint; null on a round
@@ -43,7 +47,7 @@ public record MailRequest(boolean covered, Listing listing, Long received, Scope
 
     /**
      * A scope {@code [since, until)} on the {@code Date} header, RFC 3339
-     * instants in UTC (rs/mail/listing.rs {@code Scope} 90).
+     * instants in UTC (rs/mail/listing.rs {@code Scope} 98).
      *
      * @param since the inclusive floor; null for none
      * @param until the exclusive ceiling; null for none
@@ -68,6 +72,9 @@ public record MailRequest(boolean covered, Listing listing, Long received, Scope
                             .put("listing", listing.toJson())
                             .put("scope", scope.toJson())
                             .put("covered", covered);
+            if (held != null) {
+                request.put("held", held);
+            }
             if (received != null) {
                 request.put("received", received);
             }

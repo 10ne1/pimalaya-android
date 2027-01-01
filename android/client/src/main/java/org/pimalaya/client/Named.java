@@ -9,7 +9,7 @@ import org.json.JSONObject;
 /**
  * One listed message, named by its meta (pimdir SYNC 4).
  *
- * <p>Mirrors rs/mail/listing.rs {@code Named} 335. A Graph delta or a Gmail
+ * <p>Mirrors rs/mail/listing.rs {@code Named} 374. A Graph delta or a Gmail
  * round lists some by id and markers alone: no summary, which the driver
  * names before the page reaches the engine.
  *

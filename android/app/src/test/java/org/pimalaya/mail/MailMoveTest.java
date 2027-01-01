@@ -770,6 +770,12 @@ public class MailMoveTest {
     private static final String OPENED =
             "Message-ID: <42@example.org>\r\nFrom: a@example.org\r\nSubject: Hello\r\n\r\nbody\r\n";
 
+    /** Marks the account as the roster of a Gmail one does. */
+    private void onGmail() {
+        MailPolicy.markAccountWide(context, accountId, true);
+        MailPolicy.markAllMail(context, accountId, true);
+    }
+
     /**
      * A Gmail inbox message opened, then deleted: its server, on a session.
      *
@@ -777,7 +783,7 @@ public class MailMoveTest {
      * delta; the body stored and read staged, as the reader leaves them.
      */
     private Server openedThenDeletedOnGmail() throws Exception {
-        MailPolicy.markAccountWide(context, accountId, true);
+        onGmail();
         Server server =
                 new Server(MailWire.session(new Account("google://jane@gmail.com", "", "t", null)));
         server.pages.put("INBOX", round(new JSONArray().put(named("42", "Hello")), "h0"));
@@ -913,9 +919,9 @@ public class MailMoveTest {
     /** A Gmail delete for good from the trash, held nowhere else, destroys. */
     @Test
     public void aGmailDeleteForGoodFromTheTrashDestroys() throws Exception {
-        MailPolicy.markAccountWide(context, accountId, true);
+        onGmail();
         file(trash, named("7", "Old"));
-        stager().mutateRemove(trash, "7");
+        stager().stageDelete(rowIn("Trash"));
 
         Server server = new Server();
         server.listed = new JSONArray().put(named("7", "Old"));
@@ -930,10 +936,10 @@ public class MailMoveTest {
      */
     @Test
     public void aGmailDeleteForGoodBesideAnotherMessageOfItsIdDestroys() throws Exception {
-        MailPolicy.markAccountWide(context, accountId, true);
+        onGmail();
         file(inbox, named("8", "Other").put("linkId", "m@example.org"));
         file(trash, named("7", "Old").put("linkId", "m@example.org"));
-        stager().mutateRemove(trash, "7");
+        stager().stageDelete(rowIn("Trash"));
 
         Server server = new Server();
         server.listed = new JSONArray().put(named("7", "Old").put("linkId", "m@example.org"));
@@ -948,7 +954,7 @@ public class MailMoveTest {
      */
     @Test
     public void aGmailRemovalOfAMessageHeldElsewhereUnderAnotherKeyLeaves() throws Exception {
-        MailPolicy.markAccountWide(context, accountId, true);
+        onGmail();
         String archive = store.collectionOf(EMAIL, "Archive");
         file(inbox, named("7", "Old").put("linkId", "dup:m@example.org#7"));
         file(archive, named("7", "Old").put("linkId", "m@example.org"));
@@ -1058,6 +1064,59 @@ public class MailMoveTest {
         assertFalse("destroyed: " + server.calls, server.calls.contains("destroy Trash 42"));
         assertTrue("left the trash: " + server.calls, server.calls.contains("detach Trash 42"));
         assertNotNull("in the inbox", rowIn("INBOX"));
+    }
+
+    /**
+     * A message erased from Gmail's trash while the store still holds it in
+     * the sent mail, a row no pass refreshed since the trash took it out of
+     * there: the delete for good the user confirmed, whatever that row says.
+     */
+    @Test
+    public void aGmailEraseBesideAStaleRowDestroys() throws Exception {
+        onGmail();
+        file(sent, named("7", "Old"));
+        file(trash, named("7", "Old"));
+        assertEquals(MailStager.Deletion.ERASED, stager().stageDelete(rowIn("Trash")));
+
+        Server server = new Server();
+        server.listed = new JSONArray().put(named("7", "Old"));
+        sync(server, trash);
+
+        assertEquals(List.of("destroy Trash 7"), server.calls);
+    }
+
+    /** The same erase staged before the trash's listing lands the row. */
+    @Test
+    public void aGmailEraseBesideAStaleRowBeforeTheTrashLandsItDestroys() throws Exception {
+        file(sent, named("42", "Hello"));
+        Server server = deletedNotLandedOnGmail();
+
+        assertEquals(MailStager.Deletion.ERASED, stager().stageDelete(rowIn("Trash")));
+        passAfterTheTrash(server);
+
+        assertTrue("deleted on the server: " + server.calls,
+                server.calls.contains("destroy Trash 42"));
+        assertFalse("taken out of the trash: " + server.calls,
+                server.calls.contains("detach Trash 42"));
+    }
+
+    /**
+     * A restore whose target landed first, the message trashed again on
+     * another client before the trash's pass: no row holds it elsewhere any
+     * more, and the restore is still no delete for good.
+     */
+    @Test
+    public void aGmailRestoreTrashedAgainElsewhereIsNeverDestroyed() throws Exception {
+        Server server = deletedNotLandedOnGmail();
+        stager().stageMove(rowIn("Trash"), inbox);
+        server.pages.put("INBOX", delta(new JSONArray().put(named("42", "Hello")), "h2"));
+        sync(server, inbox);
+        server.pages.put("INBOX", delta(new JSONArray(), "h3", "42"));
+        server.pages.put("Trash", delta(new JSONArray().put(named("42", "Hello")), "h3"));
+        pass(server);
+
+        assertFalse("destroyed: " + server.calls, server.calls.contains("destroy Trash 42"));
+        assertTrue("left the trash: " + server.calls, server.calls.contains("detach Trash 42"));
     }
 
     /** A delete for good staged while the move into the trash is in flight. */

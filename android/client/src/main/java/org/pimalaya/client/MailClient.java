@@ -188,6 +188,7 @@ public class MailClient {
                                         open.handle(),
                                         message.mailbox(),
                                         message.id(),
+                                        message.listed(),
                                         flag.wire(),
                                         add)));
     }
@@ -253,6 +254,7 @@ public class MailClient {
                                                 open.handle(),
                                                 message.mailbox(),
                                                 message.id(),
+                                                message.listed(),
                                                 target)));
         return reply.isNull("assigned") ? null : reply.optString("assigned", null);
     }
@@ -270,6 +272,7 @@ public class MailClient {
                             session.handle(),
                             message.mailbox(),
                             message.id(),
+                            message.listed(),
                             target));
         }
     }
@@ -297,7 +300,9 @@ public class MailClient {
      * Deletes one message for good.
      *
      * <p>On IMAP {@code \Deleted} then {@code UID EXPUNGE} with UIDPLUS, the
-     * marker alone otherwise.
+     * marker alone otherwise. On Gmail, where one id names the message under
+     * every label, only while it still carries its mailbox's, read right
+     * before: one taken out of the trash since is left as it is.
      */
     public void destroy(MailSession session, MessageRef message) {
         Replies.object(
@@ -308,7 +313,8 @@ public class MailClient {
                                         open.transport(),
                                         open.handle(),
                                         message.mailbox(),
-                                        message.id())));
+                                        message.id(),
+                                        message.listed())));
     }
 
     /** Appends one message to {@code mailbox}; IMAP only, run once. */

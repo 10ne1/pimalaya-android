@@ -35,9 +35,9 @@ use log::debug;
 use crate::{
     error::{BridgeError, chain, host_failure},
     mail::imap::{
-        Access, Cache, Disposal, WriteFailure, copy_owed, examine_failure, examined, header,
-        header_items, leaves_out_of_step, message_id_search, observe, refuses_as_it_stands,
-        taken_fetch, unread_check, whole,
+        Access, Cache, Disposal, Selected, WriteFailure, copy_owed, examine_failure, examined,
+        header, header_items, leaves_out_of_step, message_id_search, observe, refuses_as_it_stands,
+        taken, taken_fetch, unread_check, whole,
     },
 };
 
@@ -51,6 +51,8 @@ pub struct ImapRelocate {
     pub uid: u32,
     /// [`Self::uid`] as a command takes it.
     pub set: SequenceSet,
+    /// The UIDVALIDITY [`Self::uid`] was listed under, if known.
+    pub listed: Option<NonZeroU32>,
     /// The mailbox the message goes to.
     pub target: String,
     /// [`Self::target`] as a command takes it.
@@ -60,9 +62,9 @@ pub struct ImapRelocate {
 }
 
 /// What a relocation finds open on the connection and leaves so: the
-/// mailbox open and how, and what was read of the one last examined.
+/// mailbox open, and what was read of the one last examined.
 pub struct ImapOpened<'a> {
-    pub selected: &'a mut Option<(String, Access)>,
+    pub selected: &'a mut Option<Selected>,
     pub cache: &'a mut Option<Cache>,
 }
 
@@ -77,6 +79,9 @@ pub enum ImapRelocateError {
     Write(ImapClientError),
     /// An answer was read in part, or a value is none IMAP spells.
     Unread(BridgeError),
+    /// The mailbox was renumbered since the UID was listed
+    /// ([`Selected::names`]).
+    Renumbered(BridgeError),
 }
 
 impl ImapRelocateError {
@@ -88,7 +93,7 @@ impl ImapRelocateError {
     /// [`BridgeError::refused`] ([`refuses_as_it_stands`]).
     pub fn bridge(&self) -> (BridgeError, bool) {
         let (err, bridge) = match self {
-            Self::Unread(err) => return (err.clone(), false),
+            Self::Unread(err) | Self::Renumbered(err) => return (err.clone(), false),
             Self::Open(err) => (err, examine_failure(err)),
             Self::Read(err) => (err, chain(err).into()),
             Self::Write(err) => (
@@ -115,7 +120,8 @@ impl ImapRelocateError {
 /// and searches the target for it; copies it unless found there; then
 /// marks it `\Deleted`, and expunges that one message where the server
 /// can ([`Disposal::Expunge`]). A message naming no `Message-ID`, or whose
-/// header the server refuses, is always copied.
+/// header the server refuses, is always copied. A mailbox renumbered since
+/// the UID was listed is written nothing ([`Selected::names`]).
 pub async fn imap_relocate<V: ImapIo>(
     io: Io<V>,
     imap: &mut ImapCommands,
@@ -128,12 +134,14 @@ pub async fn imap_relocate<V: ImapIo>(
         source,
         uid,
         set,
+        listed,
         target,
         into,
         disposal,
     } = relocate;
+    let left = (mailbox.as_str(), &source, listed);
 
-    select(io, imap, selected, cache, &mailbox, &source).await?;
+    select(io, imap, selected, cache, left).await?;
 
     let options = ImapMessageFetchOptions {
         uid: true,
@@ -170,7 +178,7 @@ pub async fn imap_relocate<V: ImapIo>(
             let examine = imap_mailbox_examine(io, imap.handle, into.clone(), options);
             let data = imap.run(examine).await.map_err(ImapRelocateError::Open)?;
             let data = examined(data).map_err(ImapRelocateError::Unread)?;
-            *selected = Some((target.clone(), Access::Read));
+            *selected = Some(Selected::new(&target, Access::Read, &data));
             observe(cache, &target, &data);
 
             let criteria = message_id_search(id).map_err(ImapRelocateError::Unread)?;
@@ -189,14 +197,14 @@ pub async fn imap_relocate<V: ImapIo>(
     let copied = match copy_owed(id.as_deref(), &found) {
         false => None,
         true => {
-            select(io, imap, selected, cache, &mailbox, &source).await?;
+            select(io, imap, selected, cache, left).await?;
             let options = ImapMessageCopyOptions { uid: true };
             let copy = imap_message_copy(io, imap.handle, set.clone(), into, options);
             imap.run(copy).await.map_err(ImapRelocateError::Write)?
         }
     };
 
-    select(io, imap, selected, cache, &mailbox, &source).await?;
+    select(io, imap, selected, cache, left).await?;
     let options = ImapMessageStoreOptions { uid: true };
     let deleted = vec![Flag::Deleted];
     let store = imap_message_store_silent(
@@ -217,33 +225,36 @@ pub async fn imap_relocate<V: ImapIo>(
     Ok(copied)
 }
 
-/// SELECTs `mailbox` for writing unless it already is, nothing recorded
-/// open nor cached until the server says it is.
+/// SELECTs a mailbox (its name, as a command takes it, and the UIDVALIDITY
+/// the UID was listed under) for writing unless it already is, nothing
+/// recorded open nor cached until the server says it is.
 async fn select<V: ImapIo>(
     io: Io<V>,
     imap: &mut ImapCommands,
-    selected: &mut Option<(String, Access)>,
+    selected: &mut Option<Selected>,
     cache: &mut Option<Cache>,
-    mailbox: &str,
-    name: &Mailbox<'static>,
+    (mailbox, name, listed): (&str, &Mailbox<'static>, Option<NonZeroU32>),
 ) -> Result<(), ImapRelocateError> {
-    if matches!(selected, Some((open, Access::Write)) if open == mailbox) {
-        return Ok(());
-    }
+    let open = match selected.take() {
+        Some(open) if open.mailbox == mailbox && open.access == Access::Write => open,
+        _ => {
+            *cache = None;
+            let options = ImapMailboxSelectOptions::default();
+            let select = imap_mailbox_select(io, imap.handle, name.clone(), options);
+            let output = imap.run(select).await.map_err(ImapRelocateError::Open)?;
+            Selected::new(mailbox, Access::Write, &taken(output).0)
+        }
+    };
 
-    *selected = None;
-    *cache = None;
-    let options = ImapMailboxSelectOptions::default();
-    let select = imap_mailbox_select(io, imap.handle, name.clone(), options);
-    imap.run(select).await.map_err(ImapRelocateError::Open)?;
-    *selected = Some((mailbox.to_string(), Access::Write));
-
-    Ok(())
+    selected
+        .insert(open)
+        .names(listed)
+        .map_err(ImapRelocateError::Renumbered)
 }
 
 #[cfg(test)]
 mod tests {
-    use core::{future::Future, pin::pin};
+    use core::{future::Future, num::NonZeroU32, pin::pin};
 
     use io_free::{
         buffer::{Handle, ReadBuffer},
@@ -260,7 +271,7 @@ mod tests {
     use crate::{
         error::BridgeError,
         mail::imap::{
-            Access, Cache, Disposal, MAILBOX_REFUSED, assigned, mailbox_name,
+            Access, Cache, Disposal, MAILBOX_REFUSED, Selected, assigned, mailbox_name,
             relocate::{ImapOpened, ImapRelocate, ImapRelocateError, imap_relocate},
             uids,
         },
@@ -291,6 +302,7 @@ mod tests {
             source: mailbox_name("INBOX").unwrap(),
             uid: 1,
             set: uids("1").unwrap(),
+            listed: NonZeroU32::new(3),
             target: "Archive".into(),
             into: mailbox_name("Archive").unwrap(),
             disposal,
@@ -300,8 +312,17 @@ mod tests {
     /// What the connection holds open, and what was read of it.
     #[derive(Default)]
     struct Opened {
-        selected: Option<(String, Access)>,
+        selected: Option<Selected>,
         cache: Option<Cache>,
+    }
+
+    /// `mailbox` opened as `access`, its UIDVALIDITY unstated.
+    fn open(mailbox: &str, access: Access) -> Option<Selected> {
+        Some(Selected {
+            mailbox: mailbox.into(),
+            access,
+            validity: None,
+        })
     }
 
     /// Runs `coroutine` by hand: the n-th command it writes, tagged `An`,
@@ -401,7 +422,7 @@ mod tests {
         let copied = relocate(&mut opened, relocation(Disposal::Expunge), &exchange);
 
         assert_eq!(copied.unwrap(), Some("6".into()));
-        assert_eq!(opened.selected, Some(("INBOX".into(), Access::Write)));
+        assert_eq!(opened.selected, open("INBOX", Access::Write));
         assert!(opened.cache.is_none(), "a write moves what a read cached");
     }
 
@@ -437,7 +458,7 @@ mod tests {
     #[test]
     fn a_message_naming_no_message_id_is_copied_unsearched() {
         let mut opened = Opened {
-            selected: Some(("INBOX".into(), Access::Write)),
+            selected: open("INBOX", Access::Write),
             cache: None,
         };
         let header = fetched("Subject: hi\r\n\r\n");
@@ -484,7 +505,7 @@ mod tests {
     #[test]
     fn a_mailbox_refused_fails_the_relocation_before_any_write() {
         let mut opened = Opened {
-            selected: Some(("Archive".into(), Access::Read)),
+            selected: open("Archive", Access::Read),
             cache: None,
         };
         let exchange = [(
@@ -498,6 +519,24 @@ mod tests {
         assert_eq!(err.status, Some(MAILBOX_REFUSED), "{}", err.message);
         assert!(!out_of_step);
         assert!(opened.selected.is_none());
+    }
+
+    /// A mailbox renumbered since the UID was listed is left untouched: the
+    /// header of the UID, another message's, is not even read.
+    #[test]
+    fn a_relocation_from_a_renumbered_mailbox_copies_nothing() {
+        let mut opened = Opened::default();
+        let exchange = [(
+            "SELECT INBOX\r\n",
+            "* OK [UIDVALIDITY 4] ok\r\nTAG OK [READ-WRITE] done\r\n",
+        )];
+
+        let err = relocate(&mut opened, relocation(Disposal::Expunge), &exchange).unwrap_err();
+
+        assert!(matches!(err, ImapRelocateError::Renumbered(_)));
+        let (err, out_of_step) = err.bridge();
+        assert!(err.message.contains("INBOX was renumbered"), "{err}");
+        assert!(!err.refused && !out_of_step);
     }
 
     /// A COPY refused as it stands is a refusal the push answers `Refused`,

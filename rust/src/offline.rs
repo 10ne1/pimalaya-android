@@ -36,6 +36,7 @@ use io_pimdir::{
     mutate::{PimdirMutateParams, PimdirMutation, pimdir_mutate},
     object::{PimdirHash, PimdirHeldObject},
     placement::{PimdirHandle, PimdirLinkId, PimdirPlacement},
+    rekey::{PimdirRekeyReport, pimdir_rekey},
     remote::{
         PimdirEnumerate, PimdirFetchedBody, PimdirFetchedItem, PimdirListing, PimdirPushOutcome,
         PimdirPushResult, PimdirTier,
@@ -44,6 +45,7 @@ use io_pimdir::{
     sync::{PimdirPushRights, PimdirSyncOptions, PimdirSyncParams, PimdirSyncReport, pimdir_sync},
     upgrade::{PimdirUpgradeOptions, PimdirUpgradeParams, pimdir_upgrade},
 };
+use log::debug;
 use serde::Deserialize;
 use serde_json::{from_str, to_value};
 
@@ -99,6 +101,8 @@ pub struct Driver<H> {
     /// The collection the run last loaded, which a lookup names so the
     /// store reads the holders' server object ids of its source (SYNC §6).
     loaded: Option<String>,
+    /// Whether the run rebuilds a renumbered collection (SYNC §8).
+    rekeys: bool,
 }
 
 impl OfflineSync<'_> {
@@ -124,12 +128,58 @@ impl OfflineSync<'_> {
 /// The engine's verbs, run to completion through the Java driver.
 impl<H: Host> Driver<H> {
     /// Reconciles a collection with its remote, returning the sync report.
+    ///
+    /// One whose listing says its remote renumbered it is rebuilt onto its
+    /// new handles first, then reconciled: what was staged on a member is
+    /// pushed for that member, by its new handle (SYNC §8). A rebuild that
+    /// parks writes nothing, and the report says so as a parked round does.
     pub fn sync(&mut self, sync: &OfflineSync) -> Result<SyncReportJson, BridgeError> {
+        match self.reconcile(sync) {
+            Err(err) if err.renumbered => debug!("{}: {err}, rebuild it", sync.collection),
+            reconciled => return reconciled,
+        }
+
+        let rekeyed = self.rekey(sync)?;
+        if rekeyed.parked.is_some() {
+            return Ok(SyncReportJson::from(&PimdirSyncReport {
+                parked: rekeyed.parked,
+                ..Default::default()
+            }));
+        }
+
+        let mut report = self.reconcile(sync)?;
+        report.pulled += rekeyed.pulled;
+        Ok(report)
+    }
+
+    /// Runs one sync of the collection.
+    fn reconcile(&mut self, sync: &OfflineSync) -> Result<SyncReportJson, BridgeError> {
         let mut report = PimdirSyncReport::default();
         self.drive(|io| pimdir_sync(io, sync.params(), &mut report))?
             .map_err(|err| err.to_string())?;
 
         Ok(SyncReportJson::from(&report))
+    }
+
+    /// Rebuilds the collection onto the handles its remote gave its members
+    /// anew (SYNC §8).
+    ///
+    /// Summaries loaded by the void handles are forgotten on both sides of
+    /// it: each names another member now.
+    fn rekey(&mut self, sync: &OfflineSync) -> Result<PimdirRekeyReport, BridgeError> {
+        self.dated = Dated::default();
+        self.rekeys = true;
+        let (collection, accept) = (sync.collection.into(), sync.accept_absences);
+        let rekeyed = self.drive(|io| pimdir_rekey(io, collection, accept));
+        self.rekeys = false;
+        self.dated = Dated::default();
+
+        let report = rekeyed?.map_err(|err| err.to_string())?;
+        debug!(
+            "{}: {} rekeyed, {} pulled, {} dropped",
+            sync.collection, report.rekeyed, report.pulled, report.dropped
+        );
+        Ok(report)
     }
 
     /// Raises `collection`'s `handles` to the full tier, returning the
@@ -223,8 +273,9 @@ fn sync_options(content: bool) -> PimdirSyncOptions {
 struct Dated(BTreeMap<(String, String), PimdirSummary>);
 
 impl Dated {
-    /// Records the summaries a load reply carried.
-    fn record(&mut self, output: &PimdirEngineOutput) {
+    /// Records the summaries a load reply carried, by link id alone when
+    /// the run `rekeys` the collection, its handles being void.
+    fn record(&mut self, output: &PimdirEngineOutput, rekeys: bool) {
         let PimdirEngineOutput::Store(PimdirStoreOutput::Load(loaded)) = output else {
             return;
         };
@@ -235,8 +286,10 @@ impl Dated {
                     let key = (collection.clone(), link_key(link.as_str()));
                     self.0.insert(key, summary.clone());
                 }
-                let key = (collection, placement.handle.as_str().to_string());
-                self.0.insert(key, summary.clone());
+                if !rekeys {
+                    let key = (collection, placement.handle.as_str().to_string());
+                    self.0.insert(key, summary.clone());
+                }
             }
         }
     }
@@ -293,6 +346,7 @@ impl<H: Host> Driver<H> {
             host,
             dated: Dated::default(),
             loaded: None,
+            rekeys: false,
         }
     }
 
@@ -316,17 +370,18 @@ impl<H: Host> Driver<H> {
             if let PimdirEngineYield::Store(PimdirStoreYield::Load(params)) = &request {
                 self.loaded = Some(params.collection.as_str().into());
             }
-            let envelope = request_json(&request, self.loaded.as_deref());
+            let envelope = request_json(&request, self.loaded.as_deref(), self.rekeys);
             let output = parse_output(&request, &self.host.serve(&envelope)?)?;
-            self.dated.record(&output);
+            self.dated.record(&output, self.rekeys);
             answer.reply(output);
         }
     }
 }
 
 /// Serializes one engine request to its JSON envelope, a lookup naming
-/// `loaded`, the collection the run last loaded.
-fn request_json(request: &PimdirEngineYield, loaded: Option<&str>) -> String {
+/// `loaded`, the collection the run last loaded, and a listing whether the
+/// run `rekeys` it.
+fn request_json(request: &PimdirEngineYield, loaded: Option<&str>, rekeys: bool) -> String {
     use PimdirEngineYield::{Remote, Store};
 
     let envelope = match request {
@@ -345,7 +400,7 @@ fn request_json(request: &PimdirEngineYield, loaded: Option<&str>) -> String {
             writes: ops.iter().map(WriteOpJson::from).collect(),
         },
         Remote(PimdirRemoteYield::Enumerate(params)) => {
-            enumerate_json(params.collection.as_str(), &params.request)
+            enumerate_json(params.collection.as_str(), &params.request, rekeys)
         }
         Remote(PimdirRemoteYield::Fetch(params)) => YieldJson::Fetch {
             collection: params.collection.as_str(),
@@ -483,6 +538,9 @@ fn parse_output(
         }
         Remote(PimdirRemoteYield::Enumerate(_)) => {
             let snapshot: SnapshotJson = parse(reply)?;
+            if snapshot.renumbered {
+                return Err(BridgeError::renumbered());
+            }
             PimdirEngineOutput::Remote(PimdirRemoteOutput::Enumerate(snapshot.into()))
         }
         Remote(PimdirRemoteYield::Fetch(_)) => {
@@ -578,7 +636,11 @@ fn selection_json(selection: &PimdirLoadSelection) -> LoadSelectionJson<'_> {
 /// `listing` is a `delta` or a `round` (resumed from `cursor`, `band` for a
 /// coverage's gap); `scope` bounds mail on `Date`. The top `cursor` repeats
 /// a delta's checkpoint for single-page connectors, absent listing all.
-fn enumerate_json<'a>(collection: &'a str, request: &PimdirEnumerate) -> YieldJson<'a> {
+fn enumerate_json<'a>(
+    collection: &'a str,
+    request: &PimdirEnumerate,
+    rekey: bool,
+) -> YieldJson<'a> {
     let listing = match &request.listing {
         PimdirListing::Delta(checkpoint) => ListingJson::Delta {
             checkpoint: checkpoint_str(checkpoint),
@@ -597,6 +659,7 @@ fn enumerate_json<'a>(collection: &'a str, request: &PimdirEnumerate) -> YieldJs
             .map(checkpoint_str)
             .filter(|c| !c.is_empty()),
         listing,
+        rekey,
         scope: ScopeJson::from(&request.scope),
     }
 }
@@ -627,7 +690,7 @@ mod tests {
         client::Host,
         error::BridgeError,
         offline::{
-            Driver, enumerate_json, mutating, parse_output, request_json,
+            Driver, OfflineSync, enumerate_json, mutating, parse_output, request_json,
             wire::{MutateFailureJson, SyncReportJson, WriteOpJson},
         },
     };
@@ -699,6 +762,7 @@ mod tests {
                 enumerated: Some(vec![PimdirHandle("7".into())]),
             }),
             None,
+            false,
         ))
         .unwrap();
         assert_eq!(
@@ -712,6 +776,7 @@ mod tests {
                 enumerated: None,
             }),
             None,
+            false,
         ))
         .unwrap();
         assert_eq!(
@@ -730,7 +795,7 @@ mod tests {
             PimdirHash("a".into()),
             PimdirHash("b".into()),
         ]));
-        let envelope: Value = from_str(&request_json(&verify, None)).unwrap();
+        let envelope: Value = from_str(&request_json(&verify, None, false)).unwrap();
         assert_eq!(envelope["op"], "verify");
         assert_eq!(envelope["hashes"], json!(["a", "b"]));
         let PimdirEngineOutput::Store(PimdirStoreOutput::Verify(verified)) =
@@ -797,9 +862,11 @@ mod tests {
                 },
                 scope: PimdirScope::since("2026-04-01T00:00:00Z"),
             },
+            false,
         ))
         .unwrap();
         assert_eq!(round["listing"]["kind"], "round");
+        assert_eq!(round.get("rekey"), None, "no rebuild");
         assert_eq!(round["listing"]["cursor"], "7:9");
         assert_eq!(round["scope"]["since"], "2026-04-01T00:00:00Z");
         assert_eq!(round["cursor"], Value::Null, "no checkpoint on a round");
@@ -810,6 +877,7 @@ mod tests {
                 listing: PimdirListing::Delta(PimdirCheckpoint(b"7:42".to_vec())),
                 scope: PimdirScope::unbounded(),
             },
+            false,
         ))
         .unwrap();
         assert_eq!(delta["listing"]["kind"], "delta");
@@ -817,6 +885,87 @@ mod tests {
             delta["cursor"], "7:42",
             "the checkpoint for a one-page connector"
         );
+    }
+
+    /// A listing saying the remote renumbered its collection has it
+    /// rebuilt, the listing of the rebuild said to be one, then synced: what
+    /// was staged on a member is pushed for it by its new handle, and a
+    /// rebuild that parks pushes nothing (pimdir SYNC §8).
+    #[test]
+    fn a_renumbered_collection_is_rebuilt_before_it_is_synced() {
+        let base = json!({"flags": []});
+        let held = |handle: &str, link: &str, status: &str| {
+            json!({"collection": "acct/INBOX", "handle": handle, "linkId": link,
+                "level": "meta", "flags": [], "status": status, "base": base})
+        };
+        let named =
+            |handle: &str, link: &str| json!({"handle": handle, "linkId": link, "flags": []});
+        let old = json!([held("1", "a", "tombstone"), held("2", "b", "clean")]);
+        let new = json!([held("2", "a", "tombstone"), held("1", "b", "clean")]);
+
+        for (listed, asked) in [
+            (
+                json!([named("2", "a"), named("1", "b")]),
+                "load, delta 7:9, load, rebuild, write, load, delta 8:4, load, push 2, write",
+            ),
+            (json!([]), "load, delta 7:9, load, rebuild"),
+        ] {
+            let parks = listed == json!([]);
+            let mut seen: Vec<String> = Vec::new();
+            let mut rebuilt = false;
+            let sync = OfflineSync {
+                collection: "acct/INBOX",
+                full: false,
+                content: false,
+                since: "",
+                scope_bound: false,
+                accept_absences: false,
+            };
+
+            let report = Driver::new(Answers(|request: Value| {
+                let op = request["op"].as_str().unwrap();
+                let (step, reply) = match op {
+                    "load" => {
+                        let (rows, checkpoint) = match rebuilt {
+                            true => (&new, "8:4"),
+                            false => (&old, "7:9"),
+                        };
+                        let coverage = json!({"at": "2026-12-01T00:00:00Z"});
+                        let loaded = json!({"placements": rows, "checkpoint": checkpoint,
+                            "coverage": coverage});
+                        (op.into(), loaded)
+                    }
+                    "enumerate" if request["rekey"] == true => (
+                        "rebuild".into(),
+                        json!({"items": listed, "complete": true, "last": true,
+                            "checkpoint": "8:4"}),
+                    ),
+                    "enumerate" => {
+                        let checkpoint = request["listing"]["checkpoint"].as_str().unwrap();
+                        let delta = json!({"items": [], "checkpoint": "8:4"});
+                        let renumbered = json!({"renumbered": true});
+                        let reply = if rebuilt { delta } else { renumbered };
+                        (format!("delta {checkpoint}"), reply)
+                    }
+                    "push" => {
+                        let handle = request["changes"][0]["handle"].as_str().unwrap();
+                        let results = json!([{"handle": handle, "accepted": true}]);
+                        (format!("push {handle}"), json!({"results": results}))
+                    }
+                    _ => {
+                        rebuilt = true;
+                        (op.into(), json!({}))
+                    }
+                };
+                seen.push(step);
+                reply.to_string()
+            }))
+            .sync(&sync)
+            .unwrap();
+
+            assert_eq!(seen.join(", "), asked);
+            assert_eq!(report.parked, parks);
+        }
     }
 
     #[test]

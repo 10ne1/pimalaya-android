@@ -102,6 +102,7 @@ fn round(cursor: Option<&str>, band: bool, covered: bool) -> MailRequest {
         },
         scope: Scope::default(),
         covered,
+        held: None,
         received: None,
     }
 }
@@ -114,6 +115,7 @@ fn delta(checkpoint: &str) -> MailRequest {
         },
         scope: Scope::default(),
         covered: true,
+        held: None,
         received: None,
     }
 }

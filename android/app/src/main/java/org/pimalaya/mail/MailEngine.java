@@ -511,20 +511,75 @@ public final class MailEngine extends PimdirEngine {
                         : new MailRequest.Scope(
                                 wide.isNull("since") ? null : wide.optString("since"),
                                 wide.isNull("until") ? null : wide.optString("until"));
+        // NOTE: a listing rebuilding the mailbox is told of no checkpoint, for
+        // the bridge to list it under its new UIDVALIDITY.
+        boolean rekey = yielded.optBoolean("rekey");
         MailRequest request =
                 new MailRequest(
                         covered(collection, scope),
+                        rekey ? null : listedUnder(collection),
                         listing,
                         MailWindow.reach(pimdir.context(), accountId),
                         scope);
 
         long started = System.nanoTime();
         MailPage page = clients.mail().enumerateMailbox(session, mailboxOf(collection), request);
+        if (rekey) {
+            page = page.with(rebuilt(collection, listing, page.items()));
+        }
         page = page.with(nameUnnamed(collection, listing, page));
         page = page.with(nameByMessageId(collection, page.items()));
         remote(System.nanoTime() - started);
         return listed(collection, page, true).toJson();
     }
+
+    /** The checkpoint the store's handles of a mailbox were listed under. */
+    private String listedUnder(String collection) throws JSONException {
+        synchronized (locks.store) {
+            return offline.checkpointOf(collection);
+        }
+    }
+
+    /** One message of a mailbox, as the writes naming it on the server take. */
+    private MessageRef messageAt(String collection, String handle) throws JSONException {
+        return new MessageRef(mailboxOf(collection), handle, listedUnder(collection));
+    }
+
+    /**
+     * The members a page rebuilding a renumbered mailbox brings in.
+     *
+     * <p>A rebuild lists the mailbox whole, whatever its floor (pimdir SYNC
+     * §8): a message dated below it is left out unless the store holds it, or
+     * the rebuild would bring in all the mail the floor keeps out.
+     */
+    private List<Named> rebuilt(
+            String collection, MailRequest.Listing listing, List<Named> items) {
+        MailStore.Coverage coverage = mail().coverage(collection);
+        String floor = coverage.at != null ? coverage.since : coverage.roundSince;
+        if (floor == null) {
+            return items;
+        }
+        if (listing.cursor() == null) {
+            synchronized (locks.store) {
+                identities = offline.identities(collection);
+            }
+        }
+
+        List<Named> kept = new ArrayList<>(items.size());
+        for (Named item : items) {
+            JSONObject summary = PimdirSummary.mailOf(item.summary());
+            String date = summary == null ? "" : summary.optString("date");
+            if (date.isEmpty()
+                    || date.compareTo(floor) >= 0
+                    || identities.contains(item.linkId())) {
+                kept.add(item);
+            }
+        }
+        return kept;
+    }
+
+    /** What the mailbox being rebuilt held when its rebuild began. */
+    private Set<String> identities = Set.of();
 
     /** The listing an enumerate yield asks for, as the bridge reads it. */
     private static MailRequest.Listing listingOf(JSONObject listing) throws JSONException {
@@ -553,6 +608,7 @@ public final class MailEngine extends PimdirEngine {
                         null,
                         nameByMessageId(collection, step.items),
                         true,
+                        false,
                         false,
                         List.of());
         return listed(collection, page, false);
@@ -1286,20 +1342,27 @@ public final class MailEngine extends PimdirEngine {
      * the engine records it delivered (pimdir SYNC §2, §4): pushed nowhere, an
      * action on it held until the destination's listing lands it, its body
      * kept. Elsewhere it is withdrawn, the message coming back with that
-     * listing. A delete there leaves its mailbox alone while the account
-     * holds the message in another ({@link #heldElsewhere}).
+     * listing. A removal there naming no destination may be no delete ({@link
+     * #erases}).
      */
     private JSONObject pushRemove(
             String collection, String mailbox, String handle, JSONObject change)
             throws JSONException {
         String to = change.isNull("to") ? null : change.optString("to", null);
+        String linkId = change.optString("linkId", null);
+        if (linkId == null) {
+            synchronized (locks.store) {
+                String[] held = offline.bound(collection, List.of(handle)).get(handle);
+                linkId = held == null ? handle : held[0];
+            }
+        }
         if (to == null) {
-            MessageRef message = new MessageRef(mailbox, handle);
+            MessageRef message = messageAt(collection, handle);
             try {
-                if (heldElsewhere(collection, handle)) {
-                    clients.mail().detach(session, message);
-                } else {
+                if (erases(collection, handle, linkId)) {
                     clients.mail().destroy(session, message);
+                } else {
+                    clients.mail().detach(session, message);
                 }
             } catch (RuntimeException failure) {
                 String reason = settled(mailbox, handle, failure);
@@ -1307,18 +1370,14 @@ public final class MailEngine extends PimdirEngine {
                     return refusedResult(handle, reason);
                 }
             }
+            mail().policy().forgetErased(collection, linkId);
             return result(handle, true, null, null);
         }
         if (!ownCollection(to)) {
             return result(handle, false, null, null);
         }
 
-        String linkId = change.optString("linkId", null);
         synchronized (locks.store) {
-            if (linkId == null) {
-                String[] held = offline.bound(collection, List.of(handle)).get(handle);
-                linkId = held == null ? handle : held[0];
-            }
             // NOTE: account-wide, the target's create is delivered before
             // the relocation leaves (pimdir SYNC §4), so a delete or a
             // restore staged on it while the push is in flight is held for
@@ -1335,9 +1394,9 @@ public final class MailEngine extends PimdirEngine {
         // goes as a delivered move's does elsewhere.
         boolean moved = true;
         String assigned = null;
+        MessageRef message = messageAt(collection, handle);
         try {
-            assigned =
-                    clients.mail().relocate(session, new MessageRef(mailbox, handle), mailboxOf(to));
+            assigned = clients.mail().relocate(session, message, mailboxOf(to));
         } catch (RuntimeException failure) {
             // NOTE: refused, the move is held and its target's create with
             // it, pending behind the removal it is the target of.
@@ -1374,21 +1433,28 @@ public final class MailEngine extends PimdirEngine {
     }
 
     /**
-     * Whether a removal from a mailbox must leave the message on the server.
+     * Whether a removal naming no destination deletes the message for good,
+     * else it only leaves its mailbox.
      *
      * <p>Account-wide, one handle names the message in every mailbox, so a
-     * delete from one takes it from all: while the account holds that handle
-     * live in another mailbox, Gmail's All Mail aside, the removal only leaves
-     * this one (a move whose target landed first, a restore out of the
-     * trash). Held nowhere else, it is a delete for good. A Message-ID names
+     * delete from one takes it from all, and a move whose target landed first
+     * (a restore out of the trash) is such a removal too. On Gmail the user's
+     * delete for good says so ({@link MailPolicy#markErased}), never the other
+     * rows of the store: a message in the trash keeps its labels, and a row
+     * of one no pass listed since is stale. The bridge then deletes it only
+     * while Gmail files it there. On JMAP the message is deleted unless the
+     * account holds that handle live in another mailbox. A Message-ID names
      * none: a sent copy and a list copy share one, as two messages.
      */
-    private boolean heldElsewhere(String collection, String handle) {
+    private boolean erases(String collection, String handle, String linkId) {
         if (!accountWide()) {
-            return false;
+            return true;
+        }
+        if (MailPolicy.keepsAllMail(pimdir.context(), accountId)) {
+            return mail().policy().erased(collection, linkId);
         }
         synchronized (locks.store) {
-            return offline.liveElsewhere(collection, handle, MailStore.allMailOf(accountId));
+            return !offline.liveElsewhere(collection, handle);
         }
     }
 
@@ -1417,15 +1483,22 @@ public final class MailEngine extends PimdirEngine {
             if (!ownCollection(from)) {
                 return result(handle, false, null, null);
             }
+            String copied = origin.getString("handle");
+            MessageRef message;
+            synchronized (locks.store) {
+                // NOTE: its mailbox rebuilt by another session since the sync
+                // loaded the create, the handle names another message: the
+                // next load names the message by its new one.
+                if (!offline.originates(from, copied, linkId)) {
+                    return result(handle, false, null, null);
+                }
+                message = messageAt(from, copied);
+            }
             // NOTE: a copy of a message gone has no arrival to wait for.
             try {
-                clients.mail()
-                        .copy(
-                                session,
-                                new MessageRef(mailboxOf(from), origin.getString("handle")),
-                                mailbox);
+                clients.mail().copy(session, message, mailbox);
             } catch (RuntimeException failure) {
-                String reason = settled(mailboxOf(from), origin.getString("handle"), failure);
+                String reason = settled(mailboxOf(from), copied, failure);
                 return reason == null
                         ? result(handle, false, null, null)
                         : refusedResult(handle, reason);
@@ -1474,6 +1547,7 @@ public final class MailEngine extends PimdirEngine {
         // changed since the listing and the push leaves alone survives it.
         Flags added = Flags.read(change.optJSONArray("add"));
         Flags removed = Flags.read(change.optJSONArray("remove"));
+        MessageRef message = messageAt(collection, handle);
 
         for (Flags.Marker flag : WRITABLE) {
             boolean wanted = added.has(flag);
@@ -1481,7 +1555,7 @@ public final class MailEngine extends PimdirEngine {
                 continue;
             }
             try {
-                clients.mail().setFlag(session, new MessageRef(mailbox, handle), flag, wanted);
+                clients.mail().setFlag(session, message, flag, wanted);
             } catch (RuntimeException failure) {
                 String reason = settled(mailbox, handle, failure);
                 if (reason != null) {

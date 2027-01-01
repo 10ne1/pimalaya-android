@@ -779,7 +779,7 @@ public class MailClientTest {
                 MailPage.class,
                 "{\"checkpoint\":\"1:42\",\"complete\":false,\"cursor\":null,"
                         + "\"cursorRejected\":true,\"enumerated\":[\"7\"],\"items\":[],"
-                        + "\"last\":true,\"narrowed\":true,\"vanished\":[]}");
+                        + "\"last\":true,\"narrowed\":true,\"renumbered\":true,\"vanished\":[]}");
         assertMirrors(Named.class, elements(field(ROUND, "items")).get(0));
 
         MailPage round = MailPage.from(Replies.object(ROUND));
@@ -810,6 +810,11 @@ public class MailClientTest {
                 "{\"complete\":false,\"cursorRejected\":true,\"items\":[],\"last\":false,"
                         + "\"vanished\":[]}";
         assertSameJson(rejected, MailPage.from(Replies.object(rejected)).toJson().toString());
+        String renumbered =
+                "{\"complete\":false,\"items\":[],\"last\":false,\"renumbered\":true,"
+                        + "\"vanished\":[]}";
+        assertSameJson(
+                renumbered, MailPage.from(Replies.object(renumbered)).toJson().toString());
         String narrowed =
                 "{\"complete\":true,\"enumerated\":[\"7\",\"9\"],\"items\":[],\"last\":true,"
                         + "\"narrowed\":true,\"vanished\":[]}";
@@ -829,6 +834,7 @@ public class MailClientTest {
         MailRequest round =
                 new MailRequest(
                         false,
+                        null,
                         new MailRequest.Listing("round", null, null, false),
                         null,
                         new MailRequest.Scope(null, null));
@@ -839,6 +845,7 @@ public class MailClientTest {
         MailRequest delta =
                 new MailRequest(
                         true,
+                        "1:42",
                         new MailRequest.Listing("delta", "1:42", null, false),
                         1767690000000L,
                         new MailRequest.Scope("2026-04-01T00:00:00Z", "2026-05-01T00:00:00Z"));
@@ -846,7 +853,7 @@ public class MailClientTest {
                 "{\"listing\":{\"kind\":\"delta\",\"checkpoint\":\"1:42\"},"
                         + "\"scope\":{\"since\":\"2026-04-01T00:00:00Z\","
                         + "\"until\":\"2026-05-01T00:00:00Z\"},\"covered\":true,"
-                        + "\"received\":1767690000000}",
+                        + "\"held\":\"1:42\",\"received\":1767690000000}",
                 delta.toJson().toString());
 
         // NOTE: the bridge reads the request before the session, so a closed

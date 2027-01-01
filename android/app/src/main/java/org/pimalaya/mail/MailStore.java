@@ -206,6 +206,7 @@ public final class MailStore {
         MailPolicy.markAllMail(context, accounts.idOf(accountEmail), false);
         policy.forgetInboxOnly(accounts.idOf(accountEmail));
         policy.forgetChosen(accountEmail);
+        policy.forgetErased(accounts.idOf(accountEmail));
         MailPolicy.markExpungesOne(context, accounts.idOf(accountEmail), true);
     }
 

@@ -404,13 +404,17 @@ final class Native {
      * Adds or removes one marker, named the IMAP way, on one message.
      *
      * <p>{@code \Seen}, {@code \Answered}, {@code \Flagged} on any backend
-     * (JMAP keywords, RFC 8621 §4.1.1). Returns {@code {}}.
+     * (JMAP keywords, RFC 8621 §4.1.1). Refused over IMAP when the mailbox was
+     * renumbered since {@code listed}, the checkpoint {@code id} was listed
+     * under (null when unknown), as is every write below taking one. Returns
+     * {@code {}}.
      */
     static native String setMessageFlag(
             Transport transport,
             long session,
             String mailbox,
             String id,
+            String listed,
             String flag,
             boolean add);
 
@@ -456,7 +460,12 @@ final class Native {
      * <p>The push of a removal naming a destination (pimdir SYNC §4).
      */
     static native String relocateMessage(
-            Transport transport, long session, String mailbox, String id, String target);
+            Transport transport,
+            long session,
+            String mailbox,
+            String id,
+            String listed,
+            String target);
 
     /**
      * Copies one message into {@code target}, returning {@code {}}.
@@ -464,7 +473,12 @@ final class Native {
      * <p>The push of a create naming an origin.
      */
     static native String copyMessage(
-            Transport transport, long session, String mailbox, String id, String target);
+            Transport transport,
+            long session,
+            String mailbox,
+            String id,
+            String listed,
+            String target);
 
     /**
      * Takes one message out of {@code mailbox} alone, returning {@code {}}.
@@ -479,10 +493,11 @@ final class Native {
      * Deletes one message for good, returning {@code {}}.
      *
      * <p>The push of a removal naming no destination: on IMAP {@code \Deleted}
-     * then {@code UID EXPUNGE} with UIDPLUS (RFC 4315), else the marker.
+     * then {@code UID EXPUNGE} with UIDPLUS (RFC 4315), else the marker. Gmail
+     * keeps a message that left {@code mailbox} meanwhile.
      */
     static native String destroyMessage(
-            Transport transport, long session, String mailbox, String id);
+            Transport transport, long session, String mailbox, String id, String listed);
 
     /**
      * Appends one message with {@code flags} (JSON markers); IMAP only.

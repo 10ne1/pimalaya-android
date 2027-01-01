@@ -6,6 +6,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.pimalaya.client.Clients;
 import org.pimalaya.client.Flags;
+import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.pimdir.PimdirStorage;
 import org.pimalaya.pimdir.Stager;
@@ -73,6 +74,7 @@ public final class MailStager extends Stager {
 
     /** Stages one message's move into the {@code target} collection. */
     public void stageMove(MailStore.StoredMessage message, String target) throws JSONException {
+        mail().policy().forgetErased(message.collection, message.id);
         mutateMove(message.collection, offline.handleFor(message.collection, message.id), target);
     }
 
@@ -117,6 +119,11 @@ public final class MailStager extends Stager {
             return Deletion.MOVED;
         }
         if (!trash.isEmpty() && mail().policy().expungesOne(message.accountEmail)) {
+            // NOTE: before the removal, which a pass may push at once.
+            if (MailPolicy.keepsAllMail(
+                    context(), PimdirAccount.accountIdOf(message.collection))) {
+                mail().policy().markErased(message.collection, message.id);
+            }
             mutateRemove(message.collection, handle);
             return Deletion.ERASED;
         }

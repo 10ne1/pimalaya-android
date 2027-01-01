@@ -97,3 +97,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Fixed a connection a stopped request left waiting for its reply being reused, its late reply read as the next request's.
 - Fixed an IMAP session failing its next command after an internal error cut one off.
 - Fixed the first refresh after adding a Microsoft account walking every folder: the background download now readies it.
+- Fixed a Gmail message deleted for good from the trash going back under its other labels instead. One taken out of the trash from another app meanwhile is kept.
+- Fixed a change to an IMAP message reaching another one once the server renumbered its mailbox: the mailbox is listed again first, and the change follows its message.

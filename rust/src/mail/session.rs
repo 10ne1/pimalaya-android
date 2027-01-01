@@ -37,7 +37,7 @@ use crate::{
         Mailbox, SendFailure, compose,
         gmail::{Gmail, belongs},
         gmail_step::{self, GmailRun},
-        imap::{self, ImapState},
+        imap::{self, ImapState, listed_under},
         jmap_step::{self, JmapRun},
         listing::{Floor, FloorReply, MailPage, MailRequest, Named, Scope},
         smtp,
@@ -351,6 +351,8 @@ pub struct FlagWrite<'a> {
     pub mailbox: &'a str,
     /// The message's id.
     pub id: &'a str,
+    /// The checkpoint the id was listed under, if known ([`listed_under`]).
+    pub listed: Option<&'a str>,
     /// The marker: `\Seen`, `\Answered`, `\Flagged`, `\Deleted`.
     pub flag: &'a str,
     /// Whether the marker is added, else removed.
@@ -363,6 +365,8 @@ pub struct MessageTransfer<'a> {
     pub mailbox: &'a str,
     /// The message's id.
     pub id: &'a str,
+    /// The checkpoint the id was listed under, if known ([`listed_under`]).
+    pub listed: Option<&'a str>,
     /// The mailbox it goes to.
     pub target: &'a str,
 }
@@ -663,6 +667,7 @@ impl<H: Host> Mail<'_, '_, H> {
         let FlagWrite {
             mailbox,
             id,
+            listed,
             flag,
             add,
         } = *write;
@@ -700,10 +705,13 @@ impl<H: Host> Mail<'_, '_, H> {
                 self.session.gmail_run().forget(id);
                 Ok(())
             }
-            MailKind::Imap(_) => self
-                .session
-                .imap(self.client)?
-                .store_flag(mailbox, id, flag, add),
+            MailKind::Imap(_) => self.session.imap(self.client)?.store_flag(
+                mailbox,
+                id,
+                listed_under(listed),
+                flag,
+                add,
+            ),
         }
     }
 
@@ -714,13 +722,15 @@ impl<H: Host> Mail<'_, '_, H> {
         let MessageTransfer {
             mailbox,
             id,
+            listed,
             target,
         } = *transfer;
         match self.session.kind {
-            MailKind::Imap(_) => self
-                .session
-                .imap(self.client)?
-                .relocate(mailbox, id, target),
+            MailKind::Imap(_) => {
+                self.session
+                    .imap(self.client)?
+                    .relocate(mailbox, id, listed_under(listed), target)
+            }
             MailKind::Jmap(_) => {
                 let (from, to) = self.mailbox_ids(mailbox, target)?;
                 let url = self.session.jmap_url()?;
@@ -764,10 +774,15 @@ impl<H: Host> Mail<'_, '_, H> {
         let MessageTransfer {
             mailbox,
             id,
+            listed,
             target,
         } = *transfer;
         match self.session.kind {
-            MailKind::Imap(_) => self.session.imap(self.client)?.copy(mailbox, id, target),
+            MailKind::Imap(_) => {
+                self.session
+                    .imap(self.client)?
+                    .copy(mailbox, id, listed_under(listed), target)
+            }
             MailKind::Jmap(_) => {
                 let to = self.mailbox_id(target)?;
                 let url = self.session.jmap_url()?;
@@ -834,8 +849,14 @@ impl<H: Host> Mail<'_, '_, H> {
         }
     }
 
-    /// Deletes one message for good.
-    pub fn destroy(&mut self, mailbox: &str, id: &str) -> Result<(), BridgeError> {
+    /// Deletes one message for good, its id listed under the checkpoint
+    /// `listed`, if known ([`listed_under`]).
+    pub fn destroy(
+        &mut self,
+        mailbox: &str,
+        id: &str,
+        listed: Option<&str>,
+    ) -> Result<(), BridgeError> {
         match self.session.kind {
             MailKind::Jmap(_) => {
                 let url = self.session.jmap_url()?;
@@ -852,15 +873,20 @@ impl<H: Host> Mail<'_, '_, H> {
             }
             .destroy_message(id),
             MailKind::Gmail(_) => {
+                let from = self.mailbox_id(mailbox)?;
                 Gmail {
                     client: self.client,
                     token: self.session.auth().secret(),
                 }
-                .destroy_message(id)?;
+                .destroy_message(id, &from)?;
                 self.session.gmail_run().forget(id);
                 Ok(())
             }
-            MailKind::Imap(_) => self.session.imap(self.client)?.destroy(mailbox, id),
+            MailKind::Imap(_) => {
+                self.session
+                    .imap(self.client)?
+                    .destroy(mailbox, id, listed_under(listed))
+            }
         }
     }
 

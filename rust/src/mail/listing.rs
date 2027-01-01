@@ -60,6 +60,13 @@ pub struct MailRequest {
     /// from the round that makes its delta link.
     #[serde(default)]
     pub covered: bool,
+    /// The checkpoint the store last held the mailbox under, its handles
+    /// bound since; absent for none, and for a listing rebuilding it.
+    ///
+    /// Only IMAP reads it, to tell on a round that the server renumbered
+    /// the mailbox ([`MailPage::renumbered`]); a delta states its own.
+    #[serde(default)]
+    pub held: Option<String>,
     /// The oldest reception the account holds, in epoch milliseconds.
     ///
     /// Where a Gmail round over a label lists from, so it names every
@@ -294,6 +301,11 @@ pub struct MailPage {
     /// dated before the round opened (SYNC §4, §5).
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub narrowed: bool,
+    /// Whether the source gave every member another handle since the store
+    /// listed the mailbox (an IMAP UIDVALIDITY), nothing listed: the
+    /// collection is rebuilt onto them first (SYNC §8).
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    pub renumbered: bool,
     /// The handles a delta reports gone.
     pub vanished: Vec<String>,
 }
@@ -303,6 +315,15 @@ impl MailPage {
     pub fn rejected() -> Self {
         Self {
             cursor_rejected: true,
+            ..Default::default()
+        }
+    }
+
+    /// The answer to a listing of a mailbox renumbered since the store
+    /// held it: a page of it would name other messages by the handles held.
+    pub fn renumbered() -> Self {
+        Self {
+            renumbered: true,
             ..Default::default()
         }
     }

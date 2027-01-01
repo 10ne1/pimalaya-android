@@ -1151,6 +1151,10 @@ pub struct SnapshotJson {
     /// §5).
     #[serde(default)]
     cursor_rejected: bool,
+    /// The source gave every member another handle since the store listed
+    /// the collection, nothing listed: it is rebuilt first (SYNC §8).
+    #[serde(default)]
+    pub renumbered: bool,
     #[serde(default)]
     items: Vec<RemoteItemJson>,
     #[serde(default)]
@@ -1360,6 +1364,10 @@ pub enum YieldJson<'a> {
         collection: &'a str,
         cursor: Option<String>,
         listing: ListingJson,
+        /// Whether the listing rebuilds a renumbered collection (SYNC §8),
+        /// for the driver not to answer again that it is one.
+        #[serde(skip_serializing_if = "core::ops::Not::not")]
+        rekey: bool,
         scope: ScopeJson,
     },
     Fetch {

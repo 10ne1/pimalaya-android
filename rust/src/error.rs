@@ -42,6 +42,11 @@ pub struct BridgeError {
     /// bridge on a write it refuses for good ([`BridgeError::refusal`]).
     #[serde(skip_serializing_if = "core::ops::Not::not")]
     pub refused: bool,
+    /// Whether a listing found every handle the store holds void (pimdir
+    /// SYNC §8): the offline driver rebuilds the collection onto the new
+    /// ones, then syncs it. Never crosses to Java.
+    #[serde(skip)]
+    pub renumbered: bool,
 }
 
 impl BridgeError {
@@ -53,6 +58,17 @@ impl BridgeError {
             message: message.into(),
             status: Some(REFUSED),
             refused: true,
+            ..Default::default()
+        }
+    }
+
+    /// A listing that answered for other members than those the store holds
+    /// by the handles it lists ([`Self::renumbered`]).
+    pub fn renumbered() -> Self {
+        Self {
+            message: "The collection was renumbered since it was listed".into(),
+            renumbered: true,
+            ..Default::default()
         }
     }
 }
@@ -126,6 +142,7 @@ pub fn coroutine_error(err: &(impl StdError + 'static)) -> BridgeError {
         message: chain(err),
         status: http_status(err),
         refused: refuses(err),
+        ..Default::default()
     }
 }
 

@@ -6,6 +6,11 @@ package org.pimalaya.client;
  * <p>The bridge upcalls {@link #serve} with one JSON envelope per yield
  * (store reads and writes, remote enumerate, fetch, push) and takes its JSON
  * reply; a reply with an {@code error} field aborts the operation with it.
+ *
+ * <p>An enumerate reply {@code {renumbered: true}} says the source gave every
+ * member another handle since the store listed the collection: the bridge
+ * rebuilds it (pimdir SYNC §8), its enumerate yields then carrying {@code
+ * rekey: true}, and syncs it again.
  */
 public interface OfflineDriver {
     /** Services one engine yield, returning its JSON reply. */

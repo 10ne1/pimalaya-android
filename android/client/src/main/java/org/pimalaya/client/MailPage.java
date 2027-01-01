@@ -25,6 +25,9 @@ import org.json.JSONObject;
  * @param narrowed whether a date filter narrowed the round's listing (pimdir
  *     SYNC 4), its silence proving only the absence of a member dated before
  *     the round opened
+ * @param renumbered the source gave every member another handle since the
+ *     store listed the mailbox, nothing listed: the engine rebuilds it first
+ *     (pimdir SYNC 8)
  * @param vanished the handles a delta reports gone
  */
 public record MailPage(
@@ -36,6 +39,7 @@ public record MailPage(
         List<Named> items,
         boolean last,
         boolean narrowed,
+        boolean renumbered,
         List<String> vanished) {
     /** The same page listing {@code items} instead. */
     public MailPage with(List<Named> items) {
@@ -48,6 +52,7 @@ public record MailPage(
                 items,
                 last,
                 narrowed,
+                renumbered,
                 vanished);
     }
 
@@ -66,6 +71,9 @@ public record MailPage(
                             .put("last", last);
             if (cursorRejected) {
                 page.put("cursorRejected", true);
+            }
+            if (renumbered) {
+                page.put("renumbered", true);
             }
             if (cursor != null) {
                 page.put("cursor", cursor);
@@ -101,6 +109,7 @@ public record MailPage(
                 Named.list(page.optJSONArray("items")),
                 page.optBoolean("last", true),
                 page.optBoolean("narrowed"),
+                page.optBoolean("renumbered"),
                 Json.strings(page.optJSONArray("vanished")));
     }
 }

@@ -20,6 +20,10 @@ use tempfile::tempdir;
 use url::ParseError;
 
 use crate::{
+    client::{
+        Client,
+        script::{Script, answer},
+    },
     error::{BridgeError, converged, coroutine_error},
     mail::gmail::*,
 };
@@ -434,6 +438,53 @@ fn a_write_failing_otherwise_still_fails() {
 
     let written = converged(Ok::<_, BridgeError>(vec!["INBOX", "STARRED"]));
     assert_eq!(written.unwrap(), Some(vec!["INBOX", "STARRED"]));
+}
+
+/// Deletes message `m1` from the trash for good, each request answered as
+/// `answers` says in order: the requests Gmail saw.
+fn erased(answers: &[&str]) -> Vec<String> {
+    let script = Script::new("");
+    script.then(answers.iter().map(|text| answer(text)));
+    let mut client = Client::new(script.clone());
+    let mut gmail = Gmail {
+        client: &mut client,
+        token: "token",
+    };
+
+    gmail.destroy_message("m1", TRASH).unwrap();
+
+    let seen = script.seen().into_iter();
+    seen.filter(|line| line.ends_with(" HTTP/1.1")).collect()
+}
+
+/// Gmail's answer to a read of `m1` carrying `labels`.
+fn labelled(labels: &[&str]) -> String {
+    let body = json!({"id": "m1", "labelIds": labels}).to_string();
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// A message is deleted for good only while Gmail files it in the trash,
+/// whatever labels it kept there: one restored since is kept, as is one
+/// Gmail names no label of, and one gone already asks nothing more.
+#[test]
+fn a_delete_for_good_spares_a_message_out_of_the_trash() {
+    let read = "GET /gmail/v1/users/me/messages/m1?format=MINIMAL HTTP/1.1";
+    let done = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n";
+    let gone = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
+
+    let trashed = labelled(&[UNREAD, "Label_7", "SENT", TRASH]);
+    assert_eq!(
+        erased(&[&trashed, done]),
+        [read, "DELETE /gmail/v1/users/me/messages/m1 HTTP/1.1"]
+    );
+
+    let restored = labelled(&[UNREAD, "Label_7", "SENT"]);
+    assert_eq!(erased(&[&restored]), [read]);
+    assert_eq!(erased(&[&labelled(&[])]), [read]);
+    assert_eq!(erased(&[gone]), [read]);
 }
 
 /// Gmail takes no label change naming `SENT` or `DRAFT`: a move into or out

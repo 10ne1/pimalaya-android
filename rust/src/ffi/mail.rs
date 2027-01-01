@@ -424,7 +424,9 @@ pub extern "system" fn Java_org_pimalaya_client_Native_joinMailRun(
 
 /// `Native.setMessageFlag`: adds or removes one marker on one message.
 ///
-/// `\Seen`, `\Answered` or `\Flagged`. Returns `{}`.
+/// `\Seen`, `\Answered` or `\Flagged`. `listed` is the checkpoint `id` was
+/// listed under, null when unknown, as for every write taking one: an IMAP
+/// mailbox renumbered since is written nothing. Returns `{}`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_pimalaya_client_Native_setMessageFlag<'local>(
     mut env: EnvUnowned<'local>,
@@ -433,18 +435,21 @@ pub extern "system" fn Java_org_pimalaya_client_Native_setMessageFlag<'local>(
     handle: i64,
     mailbox: JString<'local>,
     id: JString<'local>,
+    listed: JString<'local>,
     flag: JString<'local>,
     add: bool,
 ) -> JObject<'local> {
     env.with_env(|env| -> Result<JObject<'local>, Error> {
         let mailbox = read_string(env, &mailbox);
         let id = read_string(env, &id);
+        let listed = read_string(env, &listed);
         let flag = read_string(env, &flag);
 
         let mut client = Client::new(JniHost::new(env, &transport, None));
         let write = FlagWrite {
             mailbox: &mailbox,
             id: &id,
+            listed: Some(&listed),
             flag: &flag,
             add,
         };
@@ -471,17 +476,20 @@ pub extern "system" fn Java_org_pimalaya_client_Native_relocateMessage<'local>(
     handle: i64,
     mailbox: JString<'local>,
     id: JString<'local>,
+    listed: JString<'local>,
     target: JString<'local>,
 ) -> JObject<'local> {
     env.with_env(|env| -> Result<JObject<'local>, Error> {
         let mailbox = read_string(env, &mailbox);
         let id = read_string(env, &id);
+        let listed = read_string(env, &listed);
         let target = read_string(env, &target);
 
         let mut client = Client::new(JniHost::new(env, &transport, None));
         let transfer = MessageTransfer {
             mailbox: &mailbox,
             id: &id,
+            listed: Some(&listed),
             target: &target,
         };
         let json = match unsafe { bind(handle, &mut client) }
@@ -508,17 +516,20 @@ pub extern "system" fn Java_org_pimalaya_client_Native_copyMessage<'local>(
     handle: i64,
     mailbox: JString<'local>,
     id: JString<'local>,
+    listed: JString<'local>,
     target: JString<'local>,
 ) -> JObject<'local> {
     env.with_env(|env| -> Result<JObject<'local>, Error> {
         let mailbox = read_string(env, &mailbox);
         let id = read_string(env, &id);
+        let listed = read_string(env, &listed);
         let target = read_string(env, &target);
 
         let mut client = Client::new(JniHost::new(env, &transport, None));
         let transfer = MessageTransfer {
             mailbox: &mailbox,
             id: &id,
+            listed: Some(&listed),
             target: &target,
         };
         let json =
@@ -534,7 +545,8 @@ pub extern "system" fn Java_org_pimalaya_client_Native_copyMessage<'local>(
 
 /// `Native.destroyMessage`: deletes one message for good.
 ///
-/// pimdir SYNC §4, a `Remove` carrying no `to`. Returns `{}`.
+/// pimdir SYNC §4, a `Remove` carrying no `to`. Gmail keeps a message that
+/// left `mailbox` meanwhile. Returns `{}`.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_pimalaya_client_Native_destroyMessage<'local>(
     mut env: EnvUnowned<'local>,
@@ -543,14 +555,16 @@ pub extern "system" fn Java_org_pimalaya_client_Native_destroyMessage<'local>(
     handle: i64,
     mailbox: JString<'local>,
     id: JString<'local>,
+    listed: JString<'local>,
 ) -> JObject<'local> {
     env.with_env(|env| -> Result<JObject<'local>, Error> {
         let mailbox = read_string(env, &mailbox);
         let id = read_string(env, &id);
+        let listed = read_string(env, &listed);
 
         let mut client = Client::new(JniHost::new(env, &transport, None));
         let json = match unsafe { bind(handle, &mut client) }
-            .and_then(|mut mail| mail.destroy(&mailbox, &id))
+            .and_then(|mut mail| mail.destroy(&mailbox, &id, Some(&listed)))
         {
             Ok(()) => String::from("{}"),
             Err(err) => error_json(err),
