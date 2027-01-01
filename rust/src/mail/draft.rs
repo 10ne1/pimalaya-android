@@ -17,19 +17,20 @@ use mime::{
 };
 use serde::Serialize;
 
-use crate::mail::markdown;
+use crate::mail::{markdown, recipient::Recipient};
 
 /// One draft as the composer's fields.
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reopened {
-    /// The sender's address.
+    /// The sender's address, without its name.
     pub from: String,
-    /// The recipients' addresses, comma separated; empty for none yet.
+    /// The recipients, as the composer's field spells them
+    /// ([`crate::mail::recipient`]); empty for none yet.
     pub to: String,
-    /// The carbon copies' addresses.
+    /// The carbon copies.
     pub cc: String,
-    /// The blind carbon copies' addresses.
+    /// The blind carbon copies.
     pub bcc: String,
     /// The decoded subject.
     pub subject: String,
@@ -80,10 +81,10 @@ pub fn reopen(raw: &[u8]) -> Option<Reopened> {
     };
 
     Some(Reopened {
-        from: addresses::<FROM>(root),
-        to: addresses::<TO>(root),
-        cc: addresses::<CC>(root),
-        bcc: addresses::<BCC>(root),
+        from: recipients::<FROM>(root, false),
+        to: recipients::<TO>(root, true),
+        cc: recipients::<CC>(root, true),
+        bcc: recipients::<BCC>(root, true),
         subject: root.header::<SUBJECT>().unwrap_or_default(),
         body,
         format,
@@ -105,21 +106,29 @@ fn text(part: &MimeEntity<'_>, kind: &str) -> Option<String> {
     Some(part.text()?.replace("\r\n", "\n"))
 }
 
-/// A header's addresses, comma separated, as the composer's fields hold them.
+/// A header's recipients, as the composer's fields spell them, with their
+/// names or as addresses alone.
 ///
 /// A mailbox the parser takes no address from keeps its decoded name; when the
 /// address list yields nothing from a non-blank header, its decoded text is
 /// kept so saving a draft again never drops what was typed.
-fn addresses<M: MimeHeaderMarker<Value = MimeAddressList>>(root: &MimeEntity<'_>) -> String {
+fn recipients<M: MimeHeaderMarker<Value = MimeAddressList>>(
+    root: &MimeEntity<'_>,
+    named: bool,
+) -> String {
     let items: Vec<String> = root
         .header::<M>()
         .into_iter()
         .flat_map(|list| list.mailboxes().cloned().collect::<Vec<_>>())
         .filter_map(|mailbox| {
-            mailbox
-                .address
-                .filter(|address| !address.is_empty())
-                .or_else(|| mailbox.name.filter(|name| !name.is_empty()))
+            let name = mailbox.name.filter(|name| !name.is_empty());
+            match mailbox.address.filter(|address| !address.is_empty()) {
+                Some(address) => {
+                    let name = name.filter(|_| named).unwrap_or_default();
+                    Some(Recipient::new(&name, &address).to_string())
+                }
+                None => name,
+            }
         })
         .collect();
     if !items.is_empty() {
@@ -156,9 +165,9 @@ mod tests {
         Draft {
             from: "ada@example.org".into(),
             from_name: "Ada".into(),
-            to: "bob@example.com, carol@example.com".into(),
-            cc: "dan@example.com".into(),
-            bcc: "eve@example.com".into(),
+            to: "Bob Lee <bob@example.com>, carol@example.com".into(),
+            cc: "\"Doe, Dan\" <dan@example.com>".into(),
+            bcc: "Ève Noël <eve@example.com>".into(),
             subject: "Déjeuner à midi".into(),
             body: body.into(),
             markdown,
@@ -251,7 +260,7 @@ mod tests {
         let read = reopen(b"To: Bob <bob@example.com>\r\n\r\nHi\r\n").unwrap();
         assert_eq!(
             (read.to.as_str(), read.body.as_str()),
-            ("bob@example.com", "Hi")
+            ("Bob <bob@example.com>", "Hi")
         );
     }
 
@@ -274,7 +283,7 @@ mod tests {
     }
 
     #[test]
-    fn groups_and_display_names_still_open_as_before() {
+    fn groups_open_flat_and_display_names_are_kept() {
         for (header, expected) in [
             (
                 "To: team: a@example.com, b@example.com;\r\n",
@@ -286,22 +295,28 @@ mod tests {
             ),
             (
                 "To: \"Doe, Jane\" <jane@example.com>, Bob <bob@example.com>\r\n",
-                "jane@example.com, bob@example.com",
+                "\"Doe, Jane\" <jane@example.com>, Bob <bob@example.com>",
             ),
             (
                 "To: =?UTF-8?B?RG9lLCBKYW5l?= <jane@example.com>\r\n",
-                "jane@example.com",
+                "\"Doe, Jane\" <jane@example.com>",
             ),
             (
                 "To: =?UTF-8?B?TMOpYQ==?= <lea@example.com>\r\n",
-                "lea@example.com",
+                "Léa <lea@example.com>",
             ),
-            ("To: bob@example.com (Bob)\r\n", "bob@example.com"),
+            ("To: bob@example.com (Bob)\r\n", "Bob <bob@example.com>"),
             ("To:   \r\n", ""),
         ] {
             let raw = format!("{header}\r\nHi\r\n");
             let read = reopen(raw.as_bytes()).unwrap();
             assert_eq!(read.to, expected, "header: {header}");
         }
+    }
+
+    #[test]
+    fn a_sender_opens_as_an_address_alone() {
+        let read = reopen(b"From: Ada <ada@example.org>\r\n\r\nHi\r\n").unwrap();
+        assert_eq!(read.from, "ada@example.org");
     }
 }

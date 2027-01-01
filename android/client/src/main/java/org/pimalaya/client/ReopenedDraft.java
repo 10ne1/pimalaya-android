@@ -8,9 +8,10 @@ import org.json.JSONObject;
  * <p>Mirrors rs/mail/draft.rs {@code Reopened}.
  *
  * @param from the sender's address, empty when the draft names none
- * @param to the recipients' addresses, comma separated
- * @param cc the carbon copies' addresses
- * @param bcc the blind carbon copies' addresses
+ * @param to the recipients with their names, as {@link ComposeDraft} spells
+ *     them
+ * @param cc the carbon copies
+ * @param bcc the blind carbon copies
  * @param subject the decoded subject
  * @param body the text, Markdown when {@code rich} is true
  * @param rich whether the text is Markdown; null when it reads the same as

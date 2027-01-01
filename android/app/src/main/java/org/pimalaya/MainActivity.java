@@ -670,29 +670,20 @@ public class MainActivity extends Host
      * Files the Waiting For a send that waits asks for: the subject, on its
      * first recipient, linked to the sent message. On the composer's thread.
      */
-    private void waitForReply(String subject, String recipient, String messageId) {
+    private void waitForReply(
+            String subject, org.pimalaya.ui.Recipient recipient, String messageId) {
         java.util.List<org.pimalaya.calendar.EventStore.StoredCalendar> targets =
                 taskStore.targets(this);
         if (targets.isEmpty()) {
             postAlive(() -> toast(getString(R.string.capture_no_calendar)));
             return;
         }
-        String name = recipient;
-        String address = recipient;
-        int open = recipient.indexOf('<');
-        int close = recipient.indexOf('>', open + 1);
-        if (open >= 0 && close > open) {
-            name = recipient.substring(0, open).trim().replace("\"", "");
-            address = recipient.substring(open + 1, close).trim();
-        } else if (recipient.contains("@")) {
-            name = "";
-        }
         try {
             taskWrites.waitFor(
                     targets.get(0),
                     subject == null || subject.isEmpty() ? getString(R.string.event_untitled) : subject,
-                    name,
-                    address,
+                    recipient == null ? "" : recipient.name(),
+                    recipient == null ? "" : recipient.address(),
                     messageId);
         } catch (Exception error) {
             android.util.Log.w("pimalaya", "waiting for failed", error);

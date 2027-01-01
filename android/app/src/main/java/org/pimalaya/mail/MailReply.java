@@ -1,49 +1,60 @@
 package org.pimalaya.mail;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import org.pimalaya.ui.Recipient;
+
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Map;
 
 /** A reply's and a forward's text decisions, apart from {@link MessageView}. */
 final class MailReply {
     private MailReply() {}
 
-    /** Who a reply goes to and who it copies, comma separated. */
+    /** Who a reply goes to and who it copies, as the composer's fields. */
     record People(String to, String cc) {}
 
     /**
-     * A reply to everyone on the message, the account's own address left out.
+     * A reply to everyone on the message, the account's own address left out,
+     * each once, under the name the message gives them.
      *
      * <p>A message the account sent answers its recipients instead. The two
      * headers are null before the body loads; the reply then goes to the sender
      * alone.
      */
     static People replyAll(
-            String accountEmail, String fromAddress, String toHeader, String ccHeader) {
-        String self = accountEmail.toLowerCase(Locale.ROOT);
-        Set<String> to = new LinkedHashSet<>();
-        Set<String> cc = new LinkedHashSet<>();
-        boolean own = fromAddress.equalsIgnoreCase(self);
-        if (!own && !fromAddress.isEmpty()) {
-            to.add(fromAddress);
+            String accountEmail,
+            String fromName,
+            String fromAddress,
+            String toHeader,
+            String ccHeader) {
+        Map<String, Recipient> to = new LinkedHashMap<>();
+        Map<String, Recipient> cc = new LinkedHashMap<>();
+        if (!fromAddress.isEmpty()) {
+            to.put(key(fromAddress), new Recipient(fromName, fromAddress));
         }
         if (toHeader != null) {
-            for (String address : addressesOf(toHeader)) {
-                if (!address.equalsIgnoreCase(self)) {
-                    to.add(address);
-                }
-            }
-            for (String address : addressesOf(ccHeader)) {
-                if (!address.equalsIgnoreCase(self) && !to.contains(address)) {
-                    cc.add(address);
-                }
+            add(to, toHeader);
+            add(cc, ccHeader);
+            cc.keySet().removeAll(to.keySet());
+        }
+        to.remove(key(accountEmail));
+        cc.remove(key(accountEmail));
+        return new People(Recipient.join(to.values()), Recipient.join(cc.values()));
+    }
+
+    /** Adds those a header names with an address, the first name kept. */
+    private static void add(Map<String, Recipient> people, String header) {
+        for (Recipient recipient : Recipient.parse(header)) {
+            if (recipient.address().contains("@")) {
+                people.putIfAbsent(key(recipient.address()), recipient);
             }
         }
-        return new People(String.join(", ", to), String.join(", ", cc));
+    }
+
+    /** What tells one address from another, in any case. */
+    private static String key(String address) {
+        return address.toLowerCase(Locale.ROOT);
     }
 
     /** A subject carrying a prefix once, however many rounds it went. */
@@ -51,17 +62,6 @@ final class MailReply {
         return subject.regionMatches(true, 0, prefix, 0, prefix.length())
                 ? subject
                 : prefix + " " + subject;
-    }
-
-    /** The bare addresses a header value names, display names dropped. */
-    static List<String> addressesOf(String header) {
-        List<String> addresses = new ArrayList<>();
-        Matcher matcher =
-                Pattern.compile("[^\\s<>,;\"]+@[^\\s<>,;\"]+").matcher(header);
-        while (matcher.find()) {
-            addresses.add(matcher.group());
-        }
-        return addresses;
     }
 
     /** Every line marked as quoted, the way RFC 3676 section 4.5 reads it. */

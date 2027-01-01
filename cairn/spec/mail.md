@@ -139,11 +139,21 @@ A mail sync SHALL NOT push content: a message is immutable once sent, and a body
 - THEN the push is a `setFlags`, and the server is flagged
 
 ### Requirement: A recipient is a chip
-Each address field of the composer SHALL hold one removable chip per recipient. A separator (comma, semicolon, space), the keyboard's next action or leaving the field SHALL turn what was typed into chips, and backspace on an empty input SHALL take the last chip back into it.
+Each address field of the composer SHALL hold one removable chip per recipient. A separator (comma, semicolon, space), the keyboard's next action or leaving the field SHALL turn what was typed into chips, and backspace on an empty input SHALL take the last chip's address back into it.
+
+A recipient SHALL keep the display name it comes with, from the message replied to, a draft or a pasted `Name <address>`, and its chip SHALL show the name with the address beside it, never the name alone. The name SHALL go with the recipient in a draft, in the message kept on the phone and in the message sent, quoted or encoded as its header asks. It SHALL be one line, whatever it was decoded from, and SHALL be dropped where it only repeats the address or the address is changed. A name SHALL never make a recipient pass that would be refused without it.
 
 #### Scenario: A pasted list
 - GIVEN `a@x.org, b@y.org` pasted into the To field
 - THEN two chips are shown, and the message is addressed to both
+
+#### Scenario: A pasted list with names
+- GIVEN `"Doe, Jane" <jane@x.org>, Bob Lee <bob@y.org>` pasted into the To field
+- THEN two chips are shown, *Doe, Jane <jane@x.org>* and *Bob Lee <bob@y.org>*
+
+#### Scenario: A name through a draft
+- GIVEN a reply to Ann Lee, saved to the drafts, opened again and sent
+- THEN her chip says *Ann Lee* each time, and the `To` header names her
 
 ### Requirement: A message's markers can be written
 The app SHALL write the `\Seen`, `\Answered` and `\Flagged` markers of one message in the store, and the next sync SHALL push the difference between the staged set and the set the source last agreed on, so a keyword the app does not model is never replaced. The markers are named the IMAP way whichever backend answers, JMAP's keywords mapping onto the same three (RFC 8621 section 4.1.1). On Graph `\Seen` is `isRead` and `\Flagged` the follow-up flag; Graph keeps no answered marker, so a Graph message never carries `\Answered` and writing one is refused. On Gmail `\Seen` is the absence of `UNREAD` and `\Flagged` is `STARRED`, with no answered marker either.
@@ -314,7 +324,7 @@ The app SHALL compose a message from the composer's fields: `Date`, `Message-ID`
 - THEN the message carries it in a `Bcc` header, which RFC 5322 section 3.6.3 provides for a message prepared for sending
 
 ### Requirement: The reader replies and forwards
-The reader SHALL offer Reply and Forward in its bar (The reader leaves the page to the message). Reply SHALL answer everyone on it: the sender, and every other address in its `To` and `Cc`, the account's own left out; a message the account sent itself answers its recipients. The reply SHALL be sent from the message's account, carry the subject behind one `Re:`, quote the text under a line naming who wrote it and when, and carry `In-Reply-To` and `References` built from the `Message-ID` and `In-Reply-To` the store keeps for the message. Once queued, it SHALL mark the parent `\Answered` where the backend keeps that marker. Forward SHALL open on no recipient, the subject behind one `Fwd:`, and the message's headers over its text; the attachments stay behind.
+The reader SHALL offer Reply and Forward in its bar (The reader leaves the page to the message). Reply SHALL answer everyone on it: the sender, and every other address in its `To` and `Cc`, each once and under its name, the account's own left out; a message the account sent itself answers its recipients. The reply SHALL be sent from the message's account, carry the subject behind one `Re:`, quote the text under a line naming who wrote it and when, and carry `In-Reply-To` and `References` built from the `Message-ID` and `In-Reply-To` the store keeps for the message. Once queued, it SHALL mark the parent `\Answered` where the backend keeps that marker. Forward SHALL open on no recipient, the subject behind one `Fwd:`, and the message's headers over its text; the attachments stay behind.
 
 #### Scenario: Replying to a message with a copy
 - GIVEN a message from Ada to the account and Bob, copying Carol
@@ -1385,7 +1395,7 @@ An upload SHALL drain the outbox and sync only the mailboxes holding something s
 - THEN the server is handed the last version alone
 
 ### Requirement: A draft opens in the composer
-A tap on a draft SHALL open it in the composer, whichever client wrote it and whichever mailbox lists it, a message it answers marked answered once it is sent. The composer holds text, or Markdown whose HTML part is the one it writes; a draft carrying anything else (an attachment, other HTML, another sender) SHALL open in the reader, saying it can only be read, so saving it again never drops a part unsaid. Display names of recipients are not kept.
+A tap on a draft SHALL open it in the composer, whichever client wrote it and whichever mailbox lists it, a message it answers marked answered once it is sent. The composer holds text, or Markdown whose HTML part is the one it writes; a draft carrying anything else (an attachment, other HTML, another sender) SHALL open in the reader, saying it can only be read, so saving it again never drops a part unsaid. Its recipients SHALL open under their names (A recipient is a chip).
 
 #### Scenario: A draft with an attachment
 - GIVEN a draft another client wrote, carrying a PDF
