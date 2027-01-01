@@ -725,13 +725,16 @@ impl<H: Host> JmapCalls<'_, '_, H> {
 /// Whether a failed `EmailSubmission/set` may have created the submission:
 /// any failure but a request never built or written (no account, arguments
 /// or a request that would not serialize) or a verdict read back (a status,
-/// a method error). A 2xx whose body does not parse may have.
+/// a method error but [`PARTIAL_FAIL`]). A 2xx whose body does not parse may
+/// have.
 fn submission_taken(err: &JmapEmailSubmissionSetError) -> bool {
+    if let JmapEmailSubmissionSetError::Method(method) = err {
+        return matches!(method, JmapMethodError::ServerPartialFail);
+    }
     !matches!(
         err,
         JmapEmailSubmissionSetError::Account(_)
             | JmapEmailSubmissionSetError::SerializeArgs(_)
-            | JmapEmailSubmissionSetError::Method(_)
             | JmapEmailSubmissionSetError::Send(
                 JmapSendError::HttpStatus(_)
                     | JmapSendError::Request { .. }
@@ -860,23 +863,38 @@ fn submission_args(
     }
 }
 
+/// What a server answers of a change that may be half done (RFC 8620 section
+/// 3.6.2), here of a submission it handed on and heard nothing of.
+const PARTIAL_FAIL: &str = "serverPartialFail";
+
 /// What an answered `EmailSubmission/set` says of the send: sent, with why
 /// its draft was not filed if it says so ([`unfiled`]); else the refusal,
-/// for good ([`refused`]) unless a later pass may send it.
-fn submission_outcome(out: JmapEmailSubmissionSetOutput) -> Result<Option<String>, BridgeError> {
+/// for good ([`refused`]) unless a later pass may send it, or taken
+/// ([`PARTIAL_FAIL`]).
+fn submission_outcome(out: JmapEmailSubmissionSetOutput) -> Result<Option<String>, SendFailure> {
     if out.created.contains_key("s0") {
         return Ok(unfiled(&out));
     }
     let Some(err) = out.not_created.into_values().next() else {
-        return Err("The server answered the submission with nothing".into());
+        return Err(SendFailure::unsent(
+            "The server answered the submission with nothing",
+        ));
     };
+    if let JmapEmailSubmissionSetItemError::Other { type_name, .. } = &err
+        && type_name == PARTIAL_FAIL
+    {
+        return Err(SendFailure {
+            error: format!("The server cannot tell whether it sent the message: {err}").into(),
+            taken: true,
+        });
+    }
     let message = format!("The server refused to send the message: {err}");
-    Err(match err {
+    Err(SendFailure::unsent(match err {
         JmapEmailSubmissionSetItemError::RateLimit { .. }
         | JmapEmailSubmissionSetItemError::NotFound { .. }
         | JmapEmailSubmissionSetItemError::Other { .. } => message.into(),
         _ => refused(message),
-    })
+    }))
 }
 
 /// A run of `EmailSubmission/set` as the send takes it: a failure of the

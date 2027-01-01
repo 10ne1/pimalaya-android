@@ -248,6 +248,15 @@ fn a_submission_whose_answer_never_came_keeps_its_draft() {
     );
 }
 
+/// One the server handed on and heard nothing of may have gone as well.
+#[test]
+fn a_submission_the_server_cannot_tell_of_keeps_its_draft() {
+    let (asked, sent) = drive(None, refusing(json!({ "type": "serverPartialFail" })));
+
+    assert!(sent.err().unwrap().taken);
+    assert_eq!(kinds(&asked).last(), Some(&"EmailSubmission/set"));
+}
+
 #[test]
 fn an_import_the_server_refuses_is_refused_for_good() {
     let (asked, sent) = drive(None, |ask| match ask {
