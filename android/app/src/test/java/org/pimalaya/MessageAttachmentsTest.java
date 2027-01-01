@@ -10,6 +10,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.job.JobScheduler;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -37,6 +38,7 @@ import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.MessageCompose;
 import org.pimalaya.mail.Outbox;
+import org.pimalaya.sync.MailUpload;
 import org.pimalaya.ui.ChipField;
 import org.pimalaya.ui.Panels;
 import org.robolectric.Robolectric;
@@ -560,5 +562,52 @@ public class MessageAttachmentsTest {
         attach(host, PDF);
         settled(host);
         assertEquals(1, directories());
+    }
+
+    /** Its copy ends after the old screen kept the message, before it is gone. */
+    @Test
+    public void aFileComingInWhileTheScreenGoesIsNotLost() {
+        CountDownLatch held = new CountDownLatch(1);
+        document(NOTES, () -> new Held(held));
+        ActivityController<MainActivity> controller = start();
+        write(controller.get());
+        answer(controller.get(), press(controller.get()), NOTES);
+        controller.pause();
+        assertEquals(
+                "the copy is where a start sweeps",
+                0,
+                context.getCacheDir().listFiles((dir, name) -> name.startsWith("attaching")).length);
+        held.countDown();
+        added(controller.get());
+        controller.recreate();
+        assertEquals(List.of("notes.txt, 1 B"), rows(controller.get()));
+    }
+
+    @Test
+    public void nothingIsSavedOrUploadedUnderThePicker() {
+        CountDownLatch held = new CountDownLatch(1);
+        document(NOTES, () -> new Held(held));
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        write(host);
+        host.compose.saveDraft();
+        settled(host);
+        String saved = listed("Drafts").get(0).id;
+        JobScheduler jobs = context.getSystemService(JobScheduler.class);
+        jobs.cancelAll();
+
+        answer(host, press(host), NOTES);
+        press(host);
+        controller.pause().stop();
+        held.countDown();
+        added(host);
+        settled(host);
+        assertEquals("no version without the next file", saved, listed("Drafts").get(0).id);
+        assertNull("not uploaded", jobs.getPendingJob(MailUpload.JOB));
+
+        controller.restart().resume().pause().stop();
+        settled(host);
+        assertEquals((Integer) 1, listed("Drafts").get(0).attachment);
+        assertNotNull("left for good", jobs.getPendingJob(MailUpload.JOB));
     }
 }
