@@ -6,6 +6,8 @@
 //! A write is the staged object as the one JSCalendar entry
 //! `CalendarEvent/set` takes ([`jscalendar_event`]), or the update patch
 //! between two such entries ([`JmapCalendarEventPatch::diff`]).
+//!
+//! [`manage`] changes the calendars themselves.
 
 use core::future::Future;
 
@@ -15,7 +17,7 @@ use ical::ical::Ical;
 use io_jmap::{
     calendars::{
         JMAP_CALENDARS_CAPABILITY,
-        calendar::{JmapCalendar, JmapCalendarRights, get::*},
+        calendar::{JmapCalendar, JmapCalendarRights},
         calendar_event::{JmapCalendarEvent, get::*, query::*, set::*},
     },
     rfc8620::{error::JmapMethodError, session::JmapSession, set::JmapSetError},
@@ -42,21 +44,20 @@ impl<H: Host> Jmap<'_, H> {
     /// Lists the account's JMAP Calendars, doubling as the onboarding
     /// connection check.
     ///
-    /// URLs are account-scoped paths, the caller prefixing the base URL it
-    /// alone knows.
+    /// Someone else's the user does not subscribe to is left out
+    /// ([`manage::on_list`]). URLs are account-scoped paths, the caller
+    /// prefixing the base URL it alone knows.
     pub fn list_calendars(&mut self) -> Result<Vec<Calendar>, BridgeError> {
-        let auth = self.auth.authorization()?;
-        let session = self.session()?;
-        let api_url = session.api_url.clone();
+        let mut calls = self.calls()?;
+        let mut listed = calls.calendars(None)?;
+        listed.retain(|listed| {
+            let rights = manage::rights(&calls.session, &listed.calendar);
+            manage::on_list(listed, &rights)
+        });
 
-        let opts = JmapCalendarGetOptions::default();
-        let coroutine = jmap_calendar_get(IO, &session, &auth, opts);
-        let out = self.run(&api_url, coroutine)?;
-
-        Ok(out
-            .calendars
+        Ok(listed
             .into_iter()
-            .map(|calendar| jmap_calendar(&session, calendar))
+            .map(|listed| jmap_calendar(&calls.session, listed.calendar))
             .collect())
     }
 
@@ -453,6 +454,7 @@ fn moved(message: impl Into<String>) -> BridgeError {
 /// The twin of [`jmap_addressbook`](crate::contact::jmap::jmap_addressbook)
 /// down to the account-scoped URL.
 fn jmap_calendar(session: &JmapSession, calendar: JmapCalendar) -> Calendar {
+    let rights = manage::rights(session, &calendar);
     let id = calendar.id.unwrap_or_default();
 
     Calendar {
@@ -464,7 +466,7 @@ fn jmap_calendar(session: &JmapSession, calendar: JmapCalendar) -> Calendar {
         role: default_role(calendar.is_default),
         writable: writable_calendar(&calendar.my_rights),
         vtodo: None,
-        rights: None,
+        rights: Some(rights),
     }
 }
 
@@ -510,6 +512,8 @@ fn jscalendar_event(ical: &str) -> Result<JmapCalendarEvent, String> {
     let cst = cst_of(ical).map_err(|err| format!("Invalid iCalendar: {err}"))?;
     JmapCalendarEvent::from_ical(&cst.decode()).map_err(|err| err.to_string())
 }
+
+mod manage;
 
 #[cfg(test)]
 mod tests;

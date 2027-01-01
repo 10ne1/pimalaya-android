@@ -71,10 +71,6 @@ impl<H: Host> Gcal<'_, H> {
     /// the user alone gives it (`summaryOverride`). One the user gave their
     /// own calendar would hide its new name, so it follows.
     pub fn rename_calendar(&mut self, calendar: &str, name: &str) -> Result<(), BridgeError> {
-        if name.trim().is_empty() {
-            return Err(BridgeError::refusal("A calendar needs a name"));
-        }
-
         let standing = self.standing(calendar)?;
         let auth = Auth::bearer(self.token);
         if standing.owned() {

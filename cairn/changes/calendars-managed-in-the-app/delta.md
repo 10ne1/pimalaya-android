@@ -47,12 +47,17 @@ Creating, renaming, recoloring, sharing, deleting a calendar or removing it from
 - THEN the calendars are listed first, the new one is found, and no second one is created
 
 ### Requirement: A calendar's color is one of the eight hues
-The color SHALL be picked in one dialog, a tap taking it, among the eight hues the lists draw with, each named. The server's own color SHALL be kept until another hue is picked, and a save that changes something else SHALL NOT send one. Each hue SHALL be sent as one color the app draws in that same hue when it comes back. On Graph, a hue SHALL be sent as the preset nearest to it.
+The color SHALL be picked in one dialog, a tap taking it, among the eight hues the lists draw with, each named. The server's own color SHALL be kept until another hue is picked, and a save that changes something else SHALL NOT send one. Each hue SHALL be sent as one color the app draws in that same hue when it comes back. Graph takes presets alone, whose colors it does not document: each hue SHALL be sent as a preset of its own, and a calendar carrying that preset SHALL be listed in the hue, whatever color Graph states for it. Coral is `lightRed`, amber `lightYellow`, green `lightGreen`, teal `lightTeal`, blue `lightBlue` and pink `lightPink`; olive and violet, which Graph has no preset for, take the nearest of those left, `lightBrown` and `lightGray`, so Outlook shows them brown and gray, and a calendar made brown or gray there shows olive or violet in the app. Any other color of Graph's SHALL be drawn as it states it.
 
 #### Scenario: Renaming keeps the color
 - GIVEN a calendar whose color on the server is none of the eight hues
 - WHEN it is renamed
 - THEN its color on the server is unchanged
+
+#### Scenario: A hue on Microsoft
+- GIVEN a calendar of the user's on Graph
+- WHEN Violet is picked and the page is saved
+- THEN Graph is sent `lightGray`, and the calendar is listed again in Violet
 
 ### Requirement: A Google calendar is shared by address
 On Google, a calendar whose people the user may manage SHALL be shared with an email address under one of four roles: see free/busy only (`freeBusyReader`), see events (`reader`), edit events (`writer`), edit and share (`owner`). Tapping a person SHALL open the same dialog, which SHALL change the role or remove them. Google SHALL be asked to email the person, and the dialog SHALL say so. Each person SHALL be changed or removed by naming them, never by rewriting the list. A rule naming a group, or a role the app does not know, SHALL be shown and left as it is. The calendar's own entry, its owner's and the user's, and a rule naming a domain or everyone SHALL NOT be listed, nor ever changed. Other servers SHALL show no people and no Person action.
@@ -63,7 +68,7 @@ On Google, a calendar whose people the user may manage SHALL be shared with an e
 - THEN Google holds a `reader` rule for it and emails that person
 
 ### Requirement: Deleting a calendar says what goes
-Delete SHALL be offered only on a calendar the server says is the user's to delete, and where the server does not say whose it is, SHALL NOT be offered. On Google that is a calendar whose `dataOwner` is the user, `owner` being a role other people can hold, and never the primary one; the bridge SHALL read both again and refuse before it deletes. It SHALL ask first, naming the calendar, how many of its events the phone knows, as "at least" when the calendar was not listed to its end or is turned off, and how many people it is shared with; how many changes of it were not sent yet SHALL be told too, an edit just made in the phone's calendar app among them, and they SHALL go with it. Confirmed, the calendar and its events SHALL be deleted on the server, then leave the phone. It SHALL NOT run while a sync does.
+Delete SHALL be offered only on a calendar the server says is the user's to delete, and where the server does not say whose it is, SHALL NOT be offered. On Google that is a calendar whose `dataOwner` is the user, `owner` being a role other people can hold, and never the primary one. On Graph it is one whose `owner` is the default calendar's, the address signed in with not always being the one Graph names the user by, which `isRemovable` lets go and which is not the default one. On JMAP it is one of an account of the user's (`isPersonal`), with the right `mayDelete`, and not the default one (`isDefault`). The bridge SHALL read these again and refuse before it deletes. It SHALL ask first, naming the calendar, how many of its events the phone knows, as "at least" when the calendar was not listed to its end or is turned off, and how many people it is shared with, or that it goes for everyone it is shared with where the app cannot list them (Graph, JMAP); how many changes of it were not sent yet SHALL be told too, an edit just made in the phone's calendar app among them, and they SHALL go with it. Confirmed, the calendar and its events SHALL be deleted on the server, then leave the phone. It SHALL NOT run while a sync does.
 
 #### Scenario: A shared calendar deleted
 - GIVEN a Google calendar of the user's with 128 events, shared with two people
@@ -76,12 +81,17 @@ Delete SHALL be offered only on a calendar the server says is the user's to dele
 - THEN the calendar leaves the phone with the event, and no later sync sends it
 
 ### Requirement: Someone else's calendar is only removed from the list
-A calendar shared with the user SHALL offer Remove from list in the place of Delete, asked first. It SHALL leave the calendar, its events and everyone else's access untouched: `calendarList.delete` on Google, `isSubscribed` false on JMAP, which SHALL then keep it off the app's list. While the calendar owes its server a change, an edit just made in the phone's calendar app included, it SHALL NOT be removed, and the page SHALL ask for a sync first: the calendar stays on its server, so the change is still due, and a move into it dropped would leave the entry nowhere. Its name and color, where the server keeps them per user, SHALL change for the user alone, and the page SHALL say so along with who shares it.
+A calendar shared with the user SHALL offer Remove from list in the place of Delete, asked first, on Google and JMAP. On Graph it SHALL offer neither: Graph documents no way to take one off the list, nor what deleting one does to its owner's calendar. Removing it SHALL leave the calendar, its events and everyone else's access untouched: `calendarList.delete` on Google, `isSubscribed` false on JMAP, which SHALL then keep it off the app's list. A JMAP calendar is someone else's when its account is not the user's, or when its rights let the user neither share nor delete it; one of those the server says the user is not subscribed to SHALL NOT be listed, wherever that was changed, while the user's own, and one the server says nothing of, always are. While the calendar owes its server a change, an edit just made in the phone's calendar app included, it SHALL NOT be removed, and the page SHALL ask for a sync first: the calendar stays on its server, so the change is still due, and a move into it dropped would leave the entry nowhere. Its name and color, where the server keeps them per user, SHALL change for the user alone, and the page SHALL say so along with who shares it. Graph keeps the name alone per user, so its color SHALL NOT be offered there; a calendar Graph names no owner of SHALL offer nothing.
 
 #### Scenario: Removed from the list
 - GIVEN a Google calendar owned by another account, which the user can edit
 - WHEN it is removed from the list
 - THEN it leaves the phone and the user's Google list, and its owner still has it with every event
+
+#### Scenario: A calendar shared on Microsoft
+- GIVEN a calendar another person shares with the user on Graph
+- WHEN its page opens
+- THEN it says who shares it and that its name is the user's alone, its color cannot be picked, and it offers neither Delete nor Remove from list
 
 #### Scenario: A change still due
 - GIVEN the same calendar, an event added to it not sent yet

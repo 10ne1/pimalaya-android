@@ -108,7 +108,7 @@ pub struct Calendar {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vtodo: Option<bool>,
     /// What the user may do with the calendar itself, [`None`] for a task
-    /// list and where the backend manages none (Graph, JMAP, CalDAV).
+    /// list and where the backend manages none (CalDAV).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rights: Option<CalendarRights>,
 }

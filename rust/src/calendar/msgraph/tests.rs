@@ -64,7 +64,7 @@ fn a_create_names_one_transaction_per_object() {
 /// no event.
 #[test]
 fn the_default_calendar_is_the_one_graph_names() {
-    let listed = |calendar| graph_calendar(from_value(calendar).unwrap()).unwrap();
+    let listed = |calendar| graph_calendar(from_value(calendar).unwrap(), None).unwrap();
     let default = listed(json!({
         "id": "AAA", "name": "Calendar", "isDefaultCalendar": true, "canEdit": true,
     }));

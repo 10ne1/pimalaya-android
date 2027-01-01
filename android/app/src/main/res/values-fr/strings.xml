@@ -1225,6 +1225,8 @@
     <string name="calendar_unshare">Retirer</string>
     <string name="calendar_yours_alone">Ce nom et cette couleur ne valent que pour vous.</string>
     <string name="calendar_shared_note">Partagé par %1$s. Ce nom et cette couleur ne valent que pour vous.</string>
+    <string name="calendar_name_yours_alone">Ce nom ne vaut que pour vous.</string>
+    <string name="calendar_shared_name_note">Partagé par %1$s. Ce nom ne vaut que pour vous.</string>
     <string name="calendar_delete_confirm">Supprimer %1$s ?</string>
     <plurals name="calendar_delete_events">
         <item quantity="one">Son événement (%1$d) est supprimé pour de bon</item>

@@ -1267,6 +1267,8 @@
     <string name="calendar_unshare">Remove</string>
     <string name="calendar_yours_alone">This name and color are yours alone.</string>
     <string name="calendar_shared_note">Shared by %1$s. This name and color are yours alone.</string>
+    <string name="calendar_name_yours_alone">This name is yours alone.</string>
+    <string name="calendar_shared_name_note">Shared by %1$s. This name is yours alone.</string>
     <string name="calendar_delete_confirm">Delete %1$s?</string>
     <plurals name="calendar_delete_events">
         <item quantity="one">Its %1$d event is deleted for good</item>

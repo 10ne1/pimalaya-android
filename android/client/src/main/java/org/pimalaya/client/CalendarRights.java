@@ -7,12 +7,13 @@ import org.json.JSONObject;
  * What the user may do with a calendar itself, as its server states it
  * (rs/calendar/manage.rs {@code CalendarRights}).
  *
- * @param access the user's access, as the server spells it
- * @param primary whether it is the account's primary calendar, which no
- *     server lets go
+ * @param access the user's access, as the server spells it; empty where it
+ *     has no one word for it
+ * @param primary whether it is the account's primary or default calendar,
+ *     never deleted
  * @param owned whether it is the user's own, its name everyone's; false where
  *     the server does not say
- * @param owner the address of who shares it with the user, or null
+ * @param owner who shares it with the user, by address, or null
  * @param rename whether its name changes, for everyone or the user alone
  * @param recolor whether its color changes
  * @param delete whether it is deleted with its events, for everyone

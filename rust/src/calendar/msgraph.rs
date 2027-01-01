@@ -18,6 +18,8 @@
 //! right before it, a moved event answering 412 as on CalDAV. A series is
 //! written as its master, then each occurrence held otherwise as its
 //! instance: patched, deleted, or patched back, Graph having no reset.
+//!
+//! [`manage`] changes the calendars themselves.
 
 use core::{future::Future, pin::pin};
 use std::collections::BTreeMap;
@@ -102,9 +104,9 @@ impl<H: Host> Msgraph<'_, H> {
         let coroutine = msgraph_calendar_list(IO, &auth, "me", &params);
         let mut page = self.run(coroutine)?;
 
-        let mut calendars = Vec::new();
+        let mut listed: Vec<MsgraphCalendar> = Vec::new();
         loop {
-            calendars.extend(page.value.into_iter().filter_map(graph_calendar));
+            listed.extend(page.value);
 
             let Some(next) = page.next_link else {
                 break;
@@ -116,7 +118,14 @@ impl<H: Host> Msgraph<'_, H> {
             ))?;
         }
 
-        Ok(calendars)
+        let default = listed
+            .iter()
+            .find(|calendar| calendar.is_default_calendar == Some(true));
+        let user = default.and_then(manage::owner).map(String::from);
+        let calendars = listed.into_iter();
+        Ok(calendars
+            .filter_map(|calendar| graph_calendar(calendar, user.as_deref()))
+            .collect())
     }
 
     /// Enumerates a calendar's lone events and series masters, in full,
@@ -405,13 +414,17 @@ impl<H: Host> Msgraph<'_, H> {
 /// An io-msgraph calendar as a [`Calendar`], [`None`] without id.
 ///
 /// `isDefaultCalendar` makes it the account's default, and `canEdit`
-/// false (a shared calendar read only, a holidays one) not writable.
-fn graph_calendar(calendar: MsgraphCalendar) -> Option<Calendar> {
+/// false (a shared calendar read only, a holidays one) not writable. `user`
+/// is the address Graph names the user by, which says whose the calendar is
+/// ([`manage::rights`]).
+fn graph_calendar(calendar: MsgraphCalendar, user: Option<&str>) -> Option<Calendar> {
     if calendar.id.is_empty() {
         return None;
     }
 
+    let rights = manage::rights(&calendar, user);
     Some(Calendar {
+        color: manage::color(&calendar),
         name: calendar
             .name
             .as_option()
@@ -420,11 +433,10 @@ fn graph_calendar(calendar: MsgraphCalendar) -> Option<Calendar> {
         id: calendar.id,
         url: String::new(),
         description: None,
-        color: calendar.hex_color.filter(|color| !color.is_empty()),
         role: default_role(calendar.is_default_calendar == Some(true)),
         writable: calendar.can_edit != Some(false),
         vtodo: None,
-        rights: None,
+        rights: Some(rights),
     })
 }
 
@@ -882,6 +894,7 @@ fn check_revision(
     }
 }
 
+mod manage;
 mod write;
 
 #[cfg(test)]

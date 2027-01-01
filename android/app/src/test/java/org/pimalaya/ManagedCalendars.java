@@ -19,20 +19,19 @@ import org.pimalaya.client.PimalayaException;
 import org.pimalaya.client.Transport;
 
 /**
- * A Google account's calendars, as the bridge answers for them: what is asked
- * is recorded, and one change can be refused or have its answer lost.
+ * The calendars of a few accounts, as the bridge answers for them: what is
+ * asked is recorded, and one change can be refused or have its answer lost.
+ * Those of the Google one are the default, its listings alone counted, held
+ * back or failed.
  */
-final class ManagedGoogle extends CalendarClient {
+final class ManagedCalendars extends CalendarClient {
     static final String EMAIL = "alex@gmail.com";
 
     /** The account's base, its calendars under it. */
     static final String BASE = AccountClient.googleBase(EMAIL);
 
-    /** The calendars by address, as the server has them. */
+    /** The calendars of every account by address, as the servers have them. */
     final Map<String, Calendar> calendars = new LinkedHashMap<>();
-
-    /** The calendars of any other account, whose server manages none. */
-    List<Calendar> others = List.of();
 
     /** Who each is shared with, by its address. */
     final Map<String, List<CalendarPerson>> people = new LinkedHashMap<>();
@@ -77,11 +76,38 @@ final class ManagedGoogle extends CalendarClient {
         return new CalendarRights(access, false, false, owner, true, true, false, true, false);
     }
 
+    /** The user's own on a server whose people the bridge does not list. */
+    static CalendarRights unshared(boolean primary) {
+        return new CalendarRights(
+                "", primary, true, null, true, true, !primary, false, false);
+    }
+
     void add(String id, String name, String color, boolean writable, CalendarRights rights) {
+        add(url(id), id, name, color, writable, rights);
+    }
+
+    /** Adds a calendar of any account, at {@code url} under its base. */
+    void add(
+            String url,
+            String id,
+            String name,
+            String color,
+            boolean writable,
+            CalendarRights rights) {
         String role = rights != null && rights.primary() ? Calendar.DEFAULT : "";
         calendars.put(
-                url(id),
-                new Calendar(id, name, url(id), null, color, role, writable, null, rights));
+                url, new Calendar(id, name, url, null, color, role, writable, null, rights));
+    }
+
+    /** The calendars of the account at {@code base}. */
+    List<Calendar> of(String base) {
+        List<Calendar> own = new ArrayList<>();
+        for (Calendar calendar : calendars.values()) {
+            if (calendar.url().startsWith(base)) {
+                own.add(calendar);
+            }
+        }
+        return own;
     }
 
     void event(String id, String uid) {
@@ -97,7 +123,9 @@ final class ManagedGoogle extends CalendarClient {
     @Override
     public List<Calendar> listCalendars(Transport transport, Account account) {
         if (!account.baseUrl.equals(BASE)) {
-            return others;
+            synchronized (this) {
+                return of(account.baseUrl);
+            }
         }
         List<Calendar> listed;
         CountDownLatch answered;
@@ -106,7 +134,7 @@ final class ManagedGoogle extends CalendarClient {
             if (unlistable) {
                 throw new PimalayaException("connection reset");
             }
-            listed = new ArrayList<>(calendars.values());
+            listed = of(BASE);
             answered = answer;
             answer = null;
         }
@@ -125,7 +153,7 @@ final class ManagedGoogle extends CalendarClient {
     private synchronized void change(String verb, String detail, Runnable landing) {
         asked.add(verb + " " + detail);
         if (verb.equals(refused)) {
-            throw new PimalayaException("Google says no", 403, true);
+            throw new PimalayaException("The server says no", 403, true);
         }
         landing.run();
         if (verb.equals(lost)) {
@@ -145,14 +173,16 @@ final class ManagedGoogle extends CalendarClient {
     }
 
     private static String idOf(String url) {
-        return url.substring(BASE.length() + 1);
+        return url.substring(url.lastIndexOf('/') + 1);
     }
 
     @Override
     public Calendar createCalendar(Transport transport, Account account, String name) {
-        String id = "new" + (calendars.size() + 1);
-        change("create", name, () -> add(id, name, "#9fe1e7", true, owned(false)));
-        return calendars.get(url(id));
+        String id = "new" + (of(account.baseUrl).size() + 1);
+        String url = account.baseUrl + "/" + id;
+        CalendarRights rights = account.baseUrl.equals(BASE) ? owned(false) : unshared(false);
+        change("create", name, () -> add(url, id, name, "#9fe1e7", true, rights));
+        return calendars.get(url);
     }
 
     @Override

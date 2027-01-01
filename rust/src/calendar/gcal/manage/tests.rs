@@ -4,19 +4,17 @@
 //! transport: the requests Google sees, in order, and what the bridge
 //! refuses to send whatever the app asks.
 
-use serde_json::{Value, from_str, from_value, json};
+use serde_json::{Value, from_value, json};
 
 use crate::{
-    account::AccountJson,
     calendar::{
-        Calendars,
         gcal::gcal_calendar,
-        manage::{CalendarChange, CalendarChanged, CalendarRights},
+        manage::{
+            CalendarChanged, CalendarRights,
+            script::{done, http, ok, send},
+        },
     },
-    client::{
-        Client,
-        script::{Script, Step, answer},
-    },
+    client::script::Step,
     error::{BridgeError, REFUSED},
 };
 
@@ -26,23 +24,6 @@ const BRUNO: &str = "bruno@example.com";
 
 const FAMILY: &str = "family@group.calendar.google.com";
 
-/// An HTTP answer of `status` carrying `body`.
-fn http(status: u16, body: &str) -> Step {
-    answer(&format!(
-        "HTTP/1.1 {status} Said\r\ncontent-type: application/json\r\n\
-         content-length: {}\r\n\r\n{body}",
-        body.len()
-    ))
-}
-
-fn ok(body: Value) -> Step {
-    http(200, &body.to_string())
-}
-
-fn done() -> Step {
-    answer("HTTP/1.1 204 No Content\r\n\r\n")
-}
-
 /// The entry of a calendar on Jane's list, owned by `owner`.
 fn entry(owner: &str, role: &str) -> Step {
     ok(json!({ "id": FAMILY, "summary": "Family", "dataOwner": owner, "accessRole": role }))
@@ -51,35 +32,6 @@ fn entry(owner: &str, role: &str) -> Step {
 /// Jane's own address, read off her primary calendar.
 fn jane() -> Step {
     ok(json!({ "id": JANE, "primary": true, "accessRole": "owner" }))
-}
-
-/// Sends `change` to `base` over `steps`: what it answered, and the requests
-/// sent, a method with its path then the body where there is one.
-fn send(
-    base: &str,
-    change: Value,
-    steps: impl IntoIterator<Item = Step>,
-) -> (Result<CalendarChanged, BridgeError>, Vec<String>) {
-    let change: CalendarChange = from_value(change).unwrap();
-    let account = json!({ "baseUrl": base, "login": "", "secret": "token" });
-    let account: AccountJson = from_str(&account.to_string()).unwrap();
-    let account = account.account();
-    let script = Script::new("");
-    script.then(steps);
-
-    let mut client = Client::new(script.clone());
-    let answered = Calendars {
-        client: &mut client,
-        account: &account,
-    }
-    .manage(&change);
-
-    let lines = script.seen().into_iter().filter_map(|line| {
-        let request = line.strip_suffix(" HTTP/1.1");
-        let request = request.map(|line| line.replace("/calendar/v3", "").replace("%40", "@"));
-        request.or_else(|| line.starts_with('{').then_some(line))
-    });
-    (answered, lines.collect())
 }
 
 fn google(
@@ -212,6 +164,13 @@ fn a_color_is_the_users_own() {
         json!({ "op": "recolor", "url": url(), "color": "olive" }),
         [],
     );
+}
+
+/// Whatever its backend, a calendar is named.
+#[test]
+fn no_calendar_goes_without_a_name() {
+    refused(json!({ "op": "create", "name": " " }), []);
+    refused(json!({ "op": "rename", "url": url(), "name": "" }), []);
 }
 
 #[test]
@@ -480,20 +439,14 @@ fn the_rights_follow_whose_the_calendar_is() {
     assert_eq!(holidays.owner, None);
 }
 
-/// No other backend is wired, and a task list is no calendar: nothing is
-/// sent.
+/// A backend managing none is not asked, and a task list is no calendar:
+/// nothing is sent.
 #[test]
 fn another_backend_and_a_task_list_refuse_every_change() {
-    for base in [
-        "msgraph://jane@example.com",
-        "jmap://api.example.com",
-        "https://dav.example.com/",
-    ] {
-        let create = json!({ "op": "create", "name": "Family" });
-        let (answered, sent) = send(base, create, []);
-        assert_eq!(answered.err().unwrap().status, Some(501));
-        assert!(sent.is_empty());
-    }
+    let create = json!({ "op": "create", "name": "Family" });
+    let (answered, sent) = send("https://dav.example.com/", create, []);
+    assert_eq!(answered.err().unwrap().status, Some(501));
+    assert!(sent.is_empty());
 
     let tasks = "google://jane@example.com/tasks/list";
     let (answered, sent) = google(json!({ "op": "delete", "url": tasks }), []);

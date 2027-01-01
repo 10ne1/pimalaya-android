@@ -24,6 +24,7 @@ import android.widget.TextView;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -41,8 +42,8 @@ import org.pimalaya.calendar.EventStore;
 import org.pimalaya.calendar.FakeCalendarProvider;
 import org.pimalaya.calendar.PhoneCalendars;
 import org.pimalaya.client.AccountClient;
-import org.pimalaya.client.Calendar;
 import org.pimalaya.client.CalendarPerson;
+import org.pimalaya.client.CalendarRights;
 import org.pimalaya.client.CalendarRole;
 import org.pimalaya.client.Clients;
 import org.pimalaya.client.ContactClient;
@@ -70,9 +71,14 @@ import org.robolectric.shadows.ShadowToast;
  */
 @RunWith(RobolectricTestRunner.class)
 public class CalendarPageTest {
-    private static final String EMAIL = ManagedGoogle.EMAIL;
+    private static final String EMAIL = ManagedCalendars.EMAIL;
     private static final String DAV_EMAIL = "jane@example.org";
     private static final String DAV = "https://dav.example.org/";
+    private static final String GRAPH_EMAIL = "alex@outlook.com";
+    private static final String GRAPH = AccountClient.msgraphBase(GRAPH_EMAIL);
+    private static final String JMAP_EMAIL = "alex@fastmail.com";
+    private static final String JMAP =
+            AccountClient.jmapBase("https://jmap.example.org/session");
     private static final String PRIMARY = EMAIL;
     private static final String FAMILY = "family";
     private static final String CLUB = "club";
@@ -81,7 +87,7 @@ public class CalendarPageTest {
     private static final String BRUNO = "bruno@example.com";
 
     private Application context;
-    private ManagedGoogle google;
+    private ManagedCalendars servers;
     private MainActivity host;
     private PimdirDb pimdir;
     private EventStore events;
@@ -94,32 +100,51 @@ public class CalendarPageTest {
         store.connect(
                 EMAIL,
                 PimDomain.CALENDAR,
-                ManagedGoogle.BASE,
+                ManagedCalendars.BASE,
                 null,
                 AccountCredential.password(EMAIL, "secret"));
-        store.connect(
-                DAV_EMAIL,
-                PimDomain.CALENDAR,
-                DAV,
-                null,
-                AccountCredential.password(DAV_EMAIL, "secret"));
+        Map<String, String> others =
+                Map.of(DAV_EMAIL, DAV, GRAPH_EMAIL, GRAPH, JMAP_EMAIL, JMAP);
+        others.forEach(
+                (email, base) ->
+                        store.connect(
+                                email,
+                                PimDomain.CALENDAR,
+                                base,
+                                null,
+                                AccountCredential.password(email, "secret")));
 
-        google = new ManagedGoogle();
-        google.add(PRIMARY, "Alex", "#9fe1e7", true, ManagedGoogle.owned(true));
-        google.add(FAMILY, "Family", "#7bd148", true, ManagedGoogle.owned(false));
-        google.add(CLUB, "Climbing club", "#fa573c", true, ManagedGoogle.sharedBy(BRUNO, "writer"));
-        google.add(
+        servers = new ManagedCalendars();
+        servers.add(PRIMARY, "Alex", "#9fe1e7", true, ManagedCalendars.owned(true));
+        servers.add(FAMILY, "Family", "#7bd148", true, ManagedCalendars.owned(false));
+        servers.add(CLUB, "Climbing club", "#fa573c", true, ManagedCalendars.sharedBy(BRUNO, "writer"));
+        servers.add(
                 HOLIDAYS,
                 "Public holidays",
                 "#b99aff",
                 false,
-                ManagedGoogle.sharedBy(null, "reader"));
-        google.add("tasks/list-1", "My Tasks", null, true, null);
-        google.grant(ManagedGoogle.url(FAMILY), LEA, CalendarRole.WRITE);
-        google.grant(ManagedGoogle.url(FAMILY), BRUNO, CalendarRole.READ);
+                ManagedCalendars.sharedBy(null, "reader"));
+        servers.add("tasks/list-1", "My Tasks", null, true, null);
+        servers.grant(ManagedCalendars.url(FAMILY), LEA, CalendarRole.WRITE);
+        servers.grant(ManagedCalendars.url(FAMILY), BRUNO, CalendarRole.READ);
 
-        google.others =
-                List.of(new Calendar("work", "Work", DAV + "work/", null, null, "", true));
+        servers.add(DAV + "work/", "work", "Work", null, true, null);
+
+        servers.add(
+                GRAPH + "/main", "main", "Agenda", null, true, ManagedCalendars.unshared(true));
+        servers.add(
+                GRAPH + "/team", "team", "Team", "#5E75D1", true,
+                ManagedCalendars.unshared(false));
+        servers.add(
+                GRAPH + "/bruno", "bruno", "Bruno", null, true,
+                new CalendarRights(
+                        "", false, false, BRUNO, true, false, false, false, false));
+        servers.add(
+                JMAP + "/u1/trips", "trips", "Trips", "#3C9E70", true,
+                ManagedCalendars.unshared(false));
+        servers.add(
+                JMAP + "/u1/choir", "choir", "Choir", "#E0709F", false,
+                ManagedCalendars.sharedBy(null, ""));
 
         // NOTE: the activity's bridge client swapped before it is created, so
         // its own page and passes reach the simulated server.
@@ -129,13 +154,13 @@ public class CalendarPageTest {
         clients.set(
                 controller.get(),
                 new Clients(
-                        new AccountClient(), new ContactClient(), google, new MailClient(),
+                        new AccountClient(), new ContactClient(), servers, new MailClient(),
                         new OfflineClient()));
         host = controller.create().get();
         pimdir = App.of(context).pimdir();
         events = new EventStore(context, pimdir);
-        events.replaceCalendars(EMAIL, List.copyOf(google.calendars.values()));
-        events.replaceCalendars(DAV_EMAIL, google.others);
+        events.replaceCalendars(EMAIL, servers.of(ManagedCalendars.BASE));
+        others.forEach((email, base) -> events.replaceCalendars(email, servers.of(base)));
         settle();
         ShadowAlertDialog.reset();
     }
@@ -160,6 +185,109 @@ public class CalendarPageTest {
         assertTrue(shows(settings, host.getString(R.string.subscribed_calendars)));
         assertFalse(shows(settings, "Work"));
         assertNull(described(settings, "New calendar"));
+    }
+
+    @Test
+    public void microsoftAndJmapListTheirCalendarsInPlaceOfTheSubscribedRow() throws Exception {
+        ListView settings = openSettings(GRAPH_EMAIL);
+        assertRow(settings, "Agenda", "Default");
+        assertRow(settings, "Team", "");
+        assertRow(settings, "Bruno", "Shared by " + BRUNO);
+        assertFalse(shows(settings, host.getString(R.string.subscribed_calendars)));
+        assertNotNull("the row adding one", described(settings, "New calendar"));
+
+        settings = openSettings(JMAP_EMAIL);
+        assertRow(settings, "Choir", "Read only");
+        assertFalse(shows(settings, host.getString(R.string.subscribed_calendars)));
+        assertNotNull("the row adding one", described(settings, "New calendar"));
+    }
+
+    @Test
+    public void aCalendarOnMicrosoftHasNoPeople() throws Exception {
+        open(GRAPH_EMAIL, GRAPH + "/main");
+        assertEquals(List.of("Name", "Agenda", "Color"), texts(page()).subList(0, 3));
+        assertEquals(4, texts(page()).size());
+        assertEquals("the default one stays", List.of(), bar());
+
+        open(GRAPH_EMAIL, GRAPH + "/team");
+        assertEquals(List.of("Name", "Team", "Color", "Blue"), texts(page()));
+        assertEquals(List.of("Delete"), bar());
+
+        press("Delete");
+        settle();
+        assertEquals(
+                "It may be shared, which the app does not read",
+                "Its events are deleted for good, for you and for everyone it is shared with.",
+                said());
+        answer(AlertDialog.BUTTON_POSITIVE);
+        settle();
+        assertEquals(List.of("delete team"), servers.asked);
+        assertFalse(roster(GRAPH_EMAIL).contains("Team"));
+    }
+
+    @Test
+    public void aCalendarSharedOnMicrosoftTakesANameAndNothingElse() throws Exception {
+        open(GRAPH_EMAIL, GRAPH + "/bruno");
+
+        assertTrue(shows(page(), "Shared by " + BRUNO + ". This name is yours alone."));
+        assertEquals("neither deleted nor removed", List.of(), bar());
+        assertFalse(rowOf("Color").hasOnClickListeners());
+        assertTrue(rowOf("Name").hasOnClickListeners());
+    }
+
+    @Test
+    public void aHueWhoseAnswerWasLostIsReadOffTheListing() throws Exception {
+        servers.lost = "recolor";
+        open(GRAPH_EMAIL, GRAPH + "/team");
+        pickHue("Violet");
+        save().performClick();
+        settle();
+
+        assertEquals(List.of("recolor team #A670CC"), servers.asked);
+        assertEquals("it landed, so the page is done", Panels.ACCOUNT, host.screen);
+        open(GRAPH_EMAIL, GRAPH + "/team");
+        assertTrue("and the hue picked is the one shown", shows(page(), "Violet"));
+    }
+
+    @Test
+    public void aCalendarIsCreatedOnAServerThatSharesNone() throws Exception {
+        for (String email : List.of(GRAPH_EMAIL, JMAP_EMAIL)) {
+            servers.asked.clear();
+            servers.refused = "recolor";
+            open(email, null);
+            rename("Books");
+            save().performClick();
+            settle();
+
+            assertEquals(
+                    "Saved: the calendar.\n\nThe rest was not: The server says no",
+                    said());
+            assertTrue(roster(email).contains("Books"));
+            assertEquals(List.of("Delete"), bar());
+
+            servers.refused = null;
+            save().performClick();
+            settle();
+            assertEquals(3, servers.asked.size());
+            assertEquals(Panels.ACCOUNT, host.screen);
+        }
+    }
+
+    @Test
+    public void aCalendarOnJmapIsDeletedOrTakenOffTheList() throws Exception {
+        open(JMAP_EMAIL, JMAP + "/u1/trips");
+        assertEquals(List.of("Name", "Trips", "Color", "Green"), texts(page()));
+        assertEquals(List.of("Delete"), bar());
+
+        open(JMAP_EMAIL, JMAP + "/u1/choir");
+        assertTrue(shows(page(), "This name and color are yours alone."));
+        assertEquals(List.of("Remove from list"), bar());
+        press("Remove from list");
+        answer(AlertDialog.BUTTON_POSITIVE);
+        settle();
+
+        assertEquals(List.of("unlist choir"), servers.asked);
+        assertEquals(List.of("Trips"), roster(JMAP_EMAIL));
     }
 
     @Test
@@ -223,11 +351,11 @@ public class CalendarPageTest {
                         "Shared by " + BRUNO + ". This name and color are yours alone."));
 
         press("Remove from list");
-        assertEquals("nothing before the answer", List.of(), google.asked);
+        assertEquals("nothing before the answer", List.of(), servers.asked);
         answer(AlertDialog.BUTTON_POSITIVE);
         settle();
 
-        assertEquals(List.of("unlist " + CLUB), google.asked);
+        assertEquals(List.of("unlist " + CLUB), servers.asked);
         assertFalse(roster().contains("Climbing club"));
         assertEquals(Panels.ACCOUNT, host.screen);
     }
@@ -247,7 +375,7 @@ public class CalendarPageTest {
         rename("Home");
         pickHue("Violet");
         share("ana@example.net", "Edit events");
-        assertEquals("nothing before Save", List.of(), google.asked);
+        assertEquals("nothing before Save", List.of(), servers.asked);
         save().performClick();
         settle();
 
@@ -256,7 +384,7 @@ public class CalendarPageTest {
                         "rename family Home",
                         "recolor family #A670CC",
                         "share family ana@example.net writer"),
-                google.asked);
+                servers.asked);
         assertTrue(roster().contains("Home"));
         assertFalse(roster().contains("Family"));
         assertEquals(Panels.ACCOUNT, host.screen);
@@ -273,14 +401,14 @@ public class CalendarPageTest {
         save().performClick();
         settle();
 
-        assertEquals(List.of("rename family Home"), google.asked);
-        assertEquals("#7bd148", google.calendars.get(ManagedGoogle.url(FAMILY)).color());
+        assertEquals(List.of("rename family Home"), servers.asked);
+        assertEquals("#7bd148", servers.calendars.get(ManagedCalendars.url(FAMILY)).color());
     }
 
     @Test
     public void aPersonsRoleIsChangedAndTheirAccessTakenAway() throws Exception {
-        google.people
-                .get(ManagedGoogle.url(FAMILY))
+        servers.people
+                .get(ManagedCalendars.url(FAMILY))
                 .add(
                         new CalendarPerson(
                                 "group:team@example.com", "team@example.com", "reader", true));
@@ -302,7 +430,7 @@ public class CalendarPageTest {
 
         assertEquals(
                 List.of("role family user:" + LEA + " reader", "unshare family user:" + BRUNO),
-                google.asked);
+                servers.asked);
     }
 
     @Test
@@ -329,7 +457,7 @@ public class CalendarPageTest {
 
         answer(AlertDialog.BUTTON_POSITIVE);
         assertEquals(Panels.ACCOUNT, host.screen);
-        assertEquals(List.of(), google.asked);
+        assertEquals(List.of(), servers.asked);
     }
 
     @Test
@@ -341,7 +469,7 @@ public class CalendarPageTest {
         settle();
 
         assertEquals("This needs a connection. Nothing was sent.", said());
-        assertEquals(List.of(), google.asked);
+        assertEquals(List.of(), servers.asked);
         assertEquals(Panels.CALENDAR_PAGE, host.screen);
         assertTrue(shows(page(), "Home"));
         assertTrue(save().isEnabled());
@@ -352,18 +480,18 @@ public class CalendarPageTest {
         answer(AlertDialog.BUTTON_POSITIVE);
         settle();
         assertEquals("This needs a connection. Nothing was sent.", said());
-        assertEquals(List.of(), google.asked);
+        assertEquals(List.of(), servers.asked);
     }
 
     @Test
     public void aRefusalIsSaidOnThePageWhichKeepsWhatWasTyped() throws Exception {
-        google.refused = "rename";
+        servers.refused = "rename";
         open(FAMILY);
         rename("Home");
         save().performClick();
         settle();
 
-        assertEquals("Google says no", said());
+        assertEquals("The server says no", said());
         assertEquals(Panels.CALENDAR_PAGE, host.screen);
         assertTrue(shows(page(), "Home"));
         assertTrue(save().isEnabled());
@@ -372,7 +500,7 @@ public class CalendarPageTest {
 
     @Test
     public void aSaveStoppedHalfwaySaysWhatWasDoneAndSendsTheRestAlone() throws Exception {
-        google.refused = "recolor";
+        servers.refused = "recolor";
         open(FAMILY);
         rename("Home");
         pickHue("Pink");
@@ -380,20 +508,20 @@ public class CalendarPageTest {
         save().performClick();
         settle();
 
-        assertEquals("Saved: its name.\n\nThe rest was not: Google says no", said());
-        assertEquals("the refusal stops the rest", 2, google.asked.size());
+        assertEquals("Saved: its name.\n\nThe rest was not: The server says no", said());
+        assertEquals("the refusal stops the rest", 2, servers.asked.size());
         assertTrue(roster().contains("Home"));
         assertTrue(shows(page(), "Home"));
         assertTrue(shows(page(), "Pink"));
         assertTrue(shows(page(), "ana@example.net"));
 
-        google.refused = null;
-        google.asked.clear();
+        servers.refused = null;
+        servers.asked.clear();
         save().performClick();
         settle();
         assertEquals(
                 List.of("recolor family #E0709F", "share family ana@example.net reader"),
-                google.asked);
+                servers.asked);
         assertEquals(Panels.ACCOUNT, host.screen);
     }
 
@@ -413,7 +541,7 @@ public class CalendarPageTest {
         save().performClick();
         settle();
 
-        assertEquals(List.of("create Books", "recolor new6 #5E75D1"), google.asked);
+        assertEquals(List.of("create Books", "recolor new6 #5E75D1"), servers.asked);
         assertTrue(roster().contains("Books"));
         assertTrue(
                 MergedFilter.of(context, PimDomain.CALENDAR).ticked(EMAIL, id("new6")));
@@ -423,10 +551,10 @@ public class CalendarPageTest {
 
     @Test
     public void aCreateWhoseAnswerWasLostMakesOneCalendar() throws Exception {
-        google.lost = "create";
+        servers.lost = "create";
         open(null);
         rename("Books");
-        google.cut = true;
+        servers.cut = true;
         save().performClick();
         settle();
         assertEquals(
@@ -435,27 +563,27 @@ public class CalendarPageTest {
 
         save().performClick();
         settle();
-        assertEquals("still unlisted, nothing sent again", List.of("create Books"), google.asked);
+        assertEquals("still unlisted, nothing sent again", List.of("create Books"), servers.asked);
 
-        google.unlistable = false;
+        servers.unlistable = false;
         rename("My books");
         save().performClick();
         settle();
         assertEquals(
                 List.of("create Books", "rename new6 My books", "recolor new6 #5E75D1"),
-                google.asked);
+                servers.asked);
         assertEquals(Panels.ACCOUNT, host.screen);
     }
 
     @Test
     public void aChangeWhoseAnswerWasLostIsReadOffTheListing() throws Exception {
-        google.lost = "rename";
+        servers.lost = "rename";
         open(FAMILY);
         rename("Home");
         save().performClick();
         settle();
 
-        assertEquals(List.of("rename family Home"), google.asked);
+        assertEquals(List.of("rename family Home"), servers.asked);
         assertTrue(roster().contains("Home"));
         assertEquals("it landed, so the page is done", Panels.ACCOUNT, host.screen);
     }
@@ -463,8 +591,8 @@ public class CalendarPageTest {
     @Test
     public void aCalendarGoneFromTheServerClosesItsPage() throws Exception {
         open(FAMILY);
-        google.calendars.remove(ManagedGoogle.url(FAMILY));
-        google.refused = "rename";
+        servers.calendars.remove(ManagedCalendars.url(FAMILY));
+        servers.refused = "rename";
         rename("Home");
         save().performClick();
         settle();
@@ -477,8 +605,8 @@ public class CalendarPageTest {
 
     @Test
     public void aDeletionSaysWhatGoesThenLeavesThePhoneWhole() throws Exception {
-        google.event(FAMILY, "one");
-        google.event(FAMILY, "two");
+        servers.event(FAMILY, "one");
+        servers.event(FAMILY, "two");
         host.sync.syncCalendars();
         settle();
         PhoneCalendars.setAccount(context, EMAIL, true);
@@ -496,13 +624,13 @@ public class CalendarPageTest {
                 said());
         answer(AlertDialog.BUTTON_NEGATIVE);
         settle();
-        assertEquals("nothing before the answer", List.of(), google.asked);
+        assertEquals("nothing before the answer", List.of(), servers.asked);
 
         press("Delete");
         settle();
         answer(AlertDialog.BUTTON_POSITIVE);
         settle();
-        assertEquals(List.of("delete family"), google.asked);
+        assertEquals(List.of("delete family"), servers.asked);
         assertFalse(roster().contains("Family"));
         assertEquals(0, events.loadEvents().size());
         assertFalse("off the phone too", CalendarRows.shown(context).contains(id(FAMILY)));
@@ -520,8 +648,8 @@ public class CalendarPageTest {
 
     @Test
     public void aCalendarTurnedOffCountsItsEventsAsAtLeast() throws Exception {
-        google.event(FAMILY, "one");
-        google.event(FAMILY, "two");
+        servers.event(FAMILY, "one");
+        servers.event(FAMILY, "two");
         host.sync.syncCalendars();
         settle();
         MergedFilter.of(context, PimDomain.CALENDAR).toggleCollection(id(FAMILY));
@@ -568,14 +696,14 @@ public class CalendarPageTest {
                 "Some changes to this calendar are not sent yet. Sync first, then remove it from"
                         + " the list.",
                 said());
-        assertEquals(List.of(), google.asked);
+        assertEquals(List.of(), servers.asked);
         assertEquals(1, events.loadEvents().size());
         assertEquals(Panels.CALENDAR_PAGE, host.screen);
     }
 
     @Test
     public void anEditOfThePhonesCalendarAppIsOwedToo() throws Exception {
-        google.event(CLUB, "one");
+        servers.event(CLUB, "one");
         host.sync.syncCalendars();
         settle();
         PhoneCalendars.setAccount(context, EMAIL, true);
@@ -596,7 +724,7 @@ public class CalendarPageTest {
                 "Some changes to this calendar are not sent yet. Sync first, then remove it from"
                         + " the list.",
                 said());
-        assertEquals(List.of(), google.asked);
+        assertEquals(List.of(), servers.asked);
         assertTrue(roster().contains("Climbing club"));
     }
 
@@ -613,7 +741,7 @@ public class CalendarPageTest {
             pimdir.locks().releaseSync();
         }
 
-        assertEquals(List.of(), google.asked);
+        assertEquals(List.of(), servers.asked);
         assertEquals("Wait for the sync to finish", ShadowToast.getTextOfLatestToast());
         assertEquals(Panels.CALENDAR_PAGE, host.screen);
         assertTrue(roster().contains("Family"));
@@ -624,10 +752,10 @@ public class CalendarPageTest {
         open(null);
         rename("Books");
         CountDownLatch answer = new CountDownLatch(1);
-        google.read = new CountDownLatch(1);
-        google.answer = answer;
+        servers.read = new CountDownLatch(1);
+        servers.answer = answer;
         host.sync.syncCalendars();
-        assertTrue(google.read.await(10, TimeUnit.SECONDS));
+        assertTrue(servers.read.await(10, TimeUnit.SECONDS));
 
         save().performClick();
         // NOTE: time for the save to go past the pass's listing, were nothing
@@ -640,16 +768,25 @@ public class CalendarPageTest {
     }
 
     private static String id(String calendar) {
-        return PimdirAccount.collectionId(
-                new PimdirAccount(RuntimeEnvironment.getApplication()).idOf(EMAIL),
-                ManagedGoogle.url(calendar));
+        return id(EMAIL, ManagedCalendars.url(calendar));
     }
 
-    /** The names of the account's calendars, as every list reads them. */
+    /** The collection id of an account's calendar, by its address. */
+    private static String id(String email, String url) {
+        return PimdirAccount.collectionId(
+                new PimdirAccount(RuntimeEnvironment.getApplication()).idOf(email), url);
+    }
+
+    /** The names of the Google account's calendars ({@link #roster(String)}). */
     private List<String> roster() {
+        return roster(EMAIL);
+    }
+
+    /** The names of an account's calendars, as every list reads them. */
+    private List<String> roster(String email) {
         List<String> names = new ArrayList<>();
         for (EventStore.StoredCalendar calendar : events.loadCalendars()) {
-            if (calendar.accountEmail.equals(EMAIL)) {
+            if (calendar.accountEmail.equals(email)) {
                 names.add(calendar.name);
             }
         }
@@ -667,12 +804,12 @@ public class CalendarPageTest {
 
     /** Adds an event the calendar's server has not got. */
     private void owe(String calendar) throws Exception {
-        google.event("unsent", "lunch");
+        servers.event("unsent", "lunch");
         new CalendarStager(pimdir, Clients.real())
                 .mutateAdd(
                         id(calendar),
                         "lunch.ics",
-                        google.events.get(ManagedGoogle.url("unsent")).get("lunch"),
+                        servers.events.get(ManagedCalendars.url("unsent")).get("lunch"),
                         Flags.none(),
                         null,
                         "");
@@ -699,9 +836,14 @@ public class CalendarPageTest {
 
     /** Opens a calendar's page from the settings, null for a new one. */
     private void open(String calendar) throws Exception {
-        ((AccountSettings) field(host, "accountSettings")).open(EMAIL);
+        open(EMAIL, calendar == null ? null : ManagedCalendars.url(calendar));
+    }
+
+    /** Opens the page of any account's calendar, by its address. */
+    private void open(String email, String url) throws Exception {
+        ((AccountSettings) field(host, "accountSettings")).open(email);
         ((CalendarPage) field(host, "calendarPage"))
-                .open(EMAIL, calendar == null ? null : id(calendar));
+                .open(email, url == null ? null : id(email, url));
         settle();
         ShadowAlertDialog.reset();
     }

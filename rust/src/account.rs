@@ -125,7 +125,7 @@ impl Backend {
     ///
     /// [`manage`]: crate::calendar::Calendars::manage
     pub fn creates_calendars(self) -> bool {
-        matches!(self, Self::Google)
+        matches!(self, Self::Google | Self::Graph | Self::Jmap)
     }
 
     /// True when mailboxes are labels over an All Mail holding every
@@ -531,9 +531,9 @@ mod tests {
             ("google://jane@gmail.com", true, false, false, BatchGet, Batch, true, "googleapis.com",
                 false, false, AccountStep, false, Protocol::Google, false, 2, true, false, true),
             ("msgraph://jane@outlook.com", false, false, false, JsonBatch, Round, false, "graph.microsoft.com",
-                false, false, Store, false, Protocol::Graph, false, 4, true, false, false),
+                false, false, Store, false, Protocol::Graph, false, 4, true, false, true),
             ("jmap://api.fastmail.com/jmap/session", true, true, false, Changes, Round, false, "api.fastmail.com",
-                true, false, Store, false, Protocol::Jmap, false, 4, true, true, false),
+                true, false, Store, false, Protocol::Jmap, false, 4, true, true, true),
             ("imaps://imap.example.org:993", false, false, true, Multiget, Parallel, false, "imap.example.org",
                 true, true, Store, true, Protocol::Standard, true, 3, false, false, false),
             ("https://dav.example.org/", false, false, true, Multiget, Parallel, false, "dav.example.org",

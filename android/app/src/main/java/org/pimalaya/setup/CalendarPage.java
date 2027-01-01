@@ -255,8 +255,9 @@ public final class CalendarPage implements ItemPage {
 
         sections.section(
                 R.string.calendar_people, R.drawable.ic_section_group, peopleRows(), null, false);
-        if (rights != null && !rights.owned()) {
-            sections.section(0, 0, List.of(yoursAlone()), null, false);
+        String note = yoursAlone();
+        if (note != null) {
+            sections.section(0, 0, List.of(noteRow(note)), null, false);
         }
         bar.draw();
     }
@@ -326,13 +327,34 @@ public final class CalendarPage implements ItemPage {
                                         picked -> change(opened.id(), address, picked)));
     }
 
-    /** Whose calendar it is, and that what is changed here is the user's. */
-    private View yoursAlone() {
+    /**
+     * Whose calendar it is, and what changed here is the user's alone; null
+     * for one of theirs, or when nothing is known of it.
+     */
+    private String yoursAlone() {
+        if (rights == null || rights.owned()) {
+            return null;
+        }
+        String owner = rights.owner();
+        if (!rights.rename()) {
+            return owner == null ? null : host.getString(R.string.calendar_shared_by, owner);
+        }
+        if (owner == null) {
+            return host.getString(
+                    rights.recolor()
+                            ? R.string.calendar_yours_alone
+                            : R.string.calendar_name_yours_alone);
+        }
+        return host.getString(
+                rights.recolor()
+                        ? R.string.calendar_shared_note
+                        : R.string.calendar_shared_name_note,
+                owner);
+    }
+
+    private View noteRow(String text) {
         TextView note = new TextView(host);
-        note.setText(
-                rights.owner() == null
-                        ? host.getString(R.string.calendar_yours_alone)
-                        : host.getString(R.string.calendar_shared_note, rights.owner()));
+        note.setText(text);
         note.setTextColor(host.resolveColor(android.R.attr.textColorSecondary));
         note.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         note.setPaddingRelative(
@@ -658,10 +680,9 @@ public final class CalendarPage implements ItemPage {
                             held.events());
         }
 
-        int shared =
-                people != null
-                        ? people.size()
-                        : shares() ? CalendarFacts.people(host, calendar) : 0;
+        // NOTE: a server whose people the app cannot list never has them
+        // counted, so the question says it goes for them too.
+        int shared = people != null ? people.size() : CalendarFacts.people(host, calendar);
         String message;
         if (shared < 0) {
             message = host.getString(R.string.calendar_delete_people_unknown, events);
