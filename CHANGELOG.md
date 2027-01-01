@@ -30,7 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added a setting syncing mail on mobile data too, off by default.
 - Added drafts: saved from the composer into the account's drafts mailbox, opened from it to go on writing.
 
-  Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail. Discard is in the composer's menu, away from the save button.
+  Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail. The composer's menu, away from the save button, discards a message never saved and deletes a saved draft, which goes to the trash on the server at once, from the list too.
 - Added the composer's state in its bar: *Draft*, *Not saved* or when it was saved, the save button inert with nothing new to save.
 - Added the recipients on a draft's row, marked *Draft*, in place of the reader's own address.
 - Added sending messages and saved drafts out by themselves, as soon as they are written, on mobile data too.

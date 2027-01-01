@@ -714,10 +714,13 @@ public class MainActivity extends Host
         return true;
     }
 
-    /** The composer's menu: throwing the message away. */
+    /** The composer's menu: deleting the draft, or discarding what was never saved. */
     private void composeMenu(View anchor) {
         android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
-        Ui.item(menu, R.string.compose_discard, () -> compose.discard());
+        Ui.item(
+                menu,
+                compose.isDraft() ? R.string.compose_draft_delete : R.string.compose_discard,
+                () -> compose.discard());
         menu.show();
     }
 
