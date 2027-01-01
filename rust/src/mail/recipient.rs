@@ -10,6 +10,8 @@
 
 use std::fmt;
 
+use mime::{header::marker::TO, tree::cst::MimeCst};
+
 use crate::mail::compose::{encode_words, encoded_words};
 
 /// One recipient: whom a header names, and where it goes.
@@ -83,6 +85,25 @@ impl Recipient {
                 .map(str::to_string),
         );
         words
+    }
+}
+
+impl Recipient {
+    /// Whether its header names this very address and no other, or none at
+    /// all, which the submission refuses.
+    pub fn kept(&self) -> bool {
+        let header = format!("To: {}\r\n\r\n", self.words().join(" "));
+        let Some(list) = MimeCst::parse(header.as_bytes()).root.header::<TO>() else {
+            return false;
+        };
+        let mut read = list.mailboxes();
+        match (read.next(), read.next()) {
+            (Some(only), None) => only
+                .address
+                .as_ref()
+                .is_none_or(|address| *address == self.address),
+            _ => false,
+        }
     }
 }
 

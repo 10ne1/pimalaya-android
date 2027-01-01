@@ -121,6 +121,11 @@ pub fn compose(draft: &Draft) -> Result<Vec<u8>, BridgeError> {
     if !draft.unfinished && to.is_empty() && cc.is_empty() && bcc.is_empty() {
         return Err("The message has no recipient".into());
     }
+    if !draft.unfinished
+        && let Some(other) = [&to, &cc, &bcc].into_iter().flatten().find(|one| !one.kept())
+    {
+        return Err(format!("`{}` is not an email address", other.address).into());
+    }
 
     let mut headers = String::new();
     let _ = write!(headers, "Date: {}\r\n", draft.date);
@@ -783,6 +788,42 @@ mod tests {
                 format!("`{typed}` is not an email address")
             );
         }
+    }
+
+    /// The header would send it elsewhere, or to nobody, unsaid.
+    #[test]
+    fn a_recipient_its_header_reads_otherwise_is_refused() {
+        for (to, typed) in [
+            ("<ann lee@example.com>", "ann lee@example.com"),
+            ("Ann <ann lee@example.com>", "ann lee@example.com"),
+            ("bob@example.com, ann@example.com:", "ann@example.com:"),
+            ("bob@example.com, ann(lee)@example.com", "ann(lee)@example.com"),
+        ] {
+            let mut draft = draft();
+            draft.to = to.into();
+            let refused = compose(&draft).err().expect(to);
+            assert_eq!(
+                refused.message,
+                format!("`{typed}` is not an email address")
+            );
+            draft.unfinished = true;
+            assert!(compose(&draft).is_ok(), "{to}");
+        }
+        let mut draft = draft();
+        draft.to = "\"ann lee\"@example.com, Bob <\"b, c\"@example.com>, \
+                    O'Hara+x/y=z@Sub.Example.com, root@[192.0.2.1], root@localhost"
+            .into();
+        let message = text(&draft);
+        assert_eq!(
+            envelope(message.as_bytes()).unwrap().recipients,
+            [
+                "\"ann lee\"@example.com",
+                "\"b, c\"@example.com",
+                "O'Hara+x/y=z@Sub.Example.com",
+                "root@[192.0.2.1]",
+                "root@localhost"
+            ]
+        );
     }
 
     #[test]
