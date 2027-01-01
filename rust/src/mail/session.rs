@@ -1173,9 +1173,8 @@ impl Refused {
 
     /// A failed HTTP send: refused for good when `refused` says so of its
     /// status and no rate or quota refused it (`limited`); uncertain when it
-    /// went whole and no verdict was read ([`SendFailure::taken`]) or a
-    /// server error came, which a gateway may give after the work was done;
-    /// else transient.
+    /// went whole and no verdict was read, a server's error being none
+    /// ([`SendFailure::taken`]); else transient.
     fn http(failed: SendFailure, limited: bool, refused: fn(u16) -> bool) -> Self {
         let SendFailure { error: err, taken } = failed;
         let permanent = !limited && err.status.is_some_and(refused);
@@ -1190,13 +1189,10 @@ impl Refused {
 }
 
 /// Whether an HTTP send that failed with `status` (none when no status
-/// was read) may have been carried out, `taken` when its request went
-/// whole.
+/// was read) may have been carried out, `taken` when its own request went
+/// whole: what failed before it, an upload or an import, sent nothing.
 fn uncertain(status: Option<u16>, taken: bool) -> bool {
-    match status {
-        None => taken,
-        Some(status) => matches!(status, 500 | 502 | 503 | 504),
-    }
+    taken && matches!(status, None | Some(500 | 502 | 503 | 504))
 }
 
 #[cfg(test)]
@@ -1220,8 +1216,9 @@ mod tests {
     fn a_send_is_uncertain_without_a_verdict() {
         assert!(uncertain(None, true), "written whole, no verdict read");
         assert!(!uncertain(None, false), "failed before it was written");
-        assert!(uncertain(Some(503), false));
-        assert!(uncertain(Some(504), false));
+        assert!(uncertain(Some(503), true));
+        assert!(uncertain(Some(504), true));
+        assert!(!uncertain(Some(503), false), "before the submission");
         assert!(!uncertain(Some(429), false), "throttled before any work");
         assert!(!uncertain(Some(401), true));
     }
@@ -1400,7 +1397,8 @@ mod tests {
                 status: Some(status),
                 ..Default::default()
             };
-            let refused = Refused::http(answered.into(), false, refused_by_api);
+            let failed = SendFailure::handed(answered, false);
+            let refused = Refused::http(failed, false, refused_by_api);
             assert_eq!(refused.status, Some(status));
             assert_eq!(parked_uncertain(&refused), status == 502);
         }

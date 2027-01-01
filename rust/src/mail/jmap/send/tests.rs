@@ -307,6 +307,29 @@ fn a_message_held_already_outlives_a_refusal() {
     assert_eq!(kinds(&asked).last(), Some(&"EmailSubmission/set"));
 }
 
+/// The server restarting under the import has sent nothing, under the
+/// submission it may have.
+#[test]
+fn a_servers_error_is_uncertain_at_the_submission_alone() {
+    let down = || BridgeError {
+        message: "HTTP 503".into(),
+        status: Some(503),
+        ..Default::default()
+    };
+    let (_, at_import) = drive(None, |ask| match ask {
+        JmapSendAsk::Import { .. } => JmapSendReply::Import(Err(down())),
+        ask => account(ask),
+    });
+    let (asked, at_submission) = drive(None, |ask| match ask {
+        JmapSendAsk::Submit(_) => JmapSendReply::Submit(Err(SendFailure::handed(down(), false))),
+        ask => account(ask),
+    });
+
+    assert!(!at_import.err().unwrap().taken);
+    assert!(at_submission.err().unwrap().taken);
+    assert_eq!(kinds(&asked).last(), Some(&"EmailSubmission/set"));
+}
+
 #[test]
 fn an_import_the_server_refuses_is_refused_for_good() {
     let (asked, sent) = drive(None, |ask| match ask {

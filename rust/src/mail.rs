@@ -231,7 +231,8 @@ pub fn path_label(path: &str) -> String {
 pub struct SendFailure {
     /// What went wrong.
     pub error: BridgeError,
-    /// Whether the request went whole and no verdict was read back.
+    /// Whether the send's own request went whole and no verdict was read
+    /// back, a server's error being none ([`Self::handed`]).
     pub taken: bool,
 }
 
@@ -243,6 +244,16 @@ impl SendFailure {
             error: error.into(),
             taken: false,
         }
+    }
+}
+
+impl SendFailure {
+    /// A failure of the send's own request, `taken` when it went whole with
+    /// no status read back. One answered a server's error may have gone as
+    /// well: a gateway may give it after the work was done.
+    pub fn handed(error: BridgeError, taken: bool) -> Self {
+        let taken = taken || matches!(error.status, Some(500 | 502 | 503 | 504));
+        Self { error, taken }
     }
 }
 

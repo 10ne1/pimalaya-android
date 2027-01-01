@@ -33,6 +33,7 @@ import org.pimalaya.client.MailSession;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.client.OauthGrant;
 import org.pimalaya.client.OauthTokens;
+import org.pimalaya.client.PimalayaException;
 import org.pimalaya.client.SubmissionRefused;
 import org.pimalaya.client.SubmissionUncertain;
 import org.pimalaya.client.Transport;
@@ -824,7 +825,7 @@ public final class SyncPasses {
             String filed;
             mail.outbox().handing(waiting.id);
             try {
-                filed = clients.mail().submit(session, waiting.source, waiting.payload);
+                filed = submit(account, session, waiting);
             } catch (SubmissionRefused refusal) {
                 Log.w("pimalaya", "submission refused: " + AccountEntry.redacted(account.email), refusal);
                 mail.outbox().parkOutgoing(waiting.id, refusal.getMessage());
@@ -852,6 +853,27 @@ public final class SyncPasses {
             SignInRefusals.note(context, account.email, SignInRefusals.SENDING, null);
         }
         return sent;
+    }
+
+    /**
+     * Submits one message, its token renewed once if refused: over HTTP each
+     * request shows it, and it may expire with the session open. A sign-in
+     * refused took nothing, so the message goes once.
+     */
+    private String submit(AccountEntry account, MailSession session, Outbox.Outgoing waiting)
+            throws Exception {
+        try {
+            return clients.mail().submit(session, waiting.source, waiting.payload);
+        } catch (PimalayaException refused) {
+            if (!PimdirEngine.expiredToken(refused)
+                    || !account.credential(PimDomain.MAIL).renewable()) {
+                throw refused;
+            }
+            Account renewed = refreshed(account, PimDomain.MAIL).server(PimDomain.MAIL);
+            try (MailSession again = clients.mail().open(renewed)) {
+                return clients.mail().submit(again, waiting.source, waiting.payload);
+            }
+        }
     }
 
     /**

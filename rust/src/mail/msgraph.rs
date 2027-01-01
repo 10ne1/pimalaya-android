@@ -305,14 +305,8 @@ impl<H: Host> Msgraph<'_, H> {
         let coroutine = msgraph_mail_send_mime(IO, &auth, "me", raw);
         match self.try_run(coroutine) {
             Ok(Ok(_)) => Ok(()),
-            Ok(Err(err)) => Err(SendFailure {
-                taken: send_taken(&err),
-                error: coroutine_error(&err),
-            }),
-            Err(error) => Err(SendFailure {
-                taken: self.client.sent(),
-                error,
-            }),
+            Ok(Err(err)) => Err(SendFailure::handed(coroutine_error(&err), send_taken(&err))),
+            Err(error) => Err(SendFailure::handed(error, self.client.sent())),
         }
     }
 }

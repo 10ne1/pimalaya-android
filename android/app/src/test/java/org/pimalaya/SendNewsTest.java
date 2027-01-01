@@ -36,14 +36,18 @@ import org.pimalaya.client.MailClient;
 import org.pimalaya.client.MailSession;
 import org.pimalaya.client.MailWire;
 import org.pimalaya.client.Mailbox;
+import org.pimalaya.client.OauthGrant;
+import org.pimalaya.client.OauthTokens;
 import org.pimalaya.client.OfflineClient;
 import org.pimalaya.client.PimalayaException;
 import org.pimalaya.client.SubmissionRefused;
 import org.pimalaya.client.SubmissionUncertain;
+import org.pimalaya.client.Transport;
 import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.SendNews;
 import org.pimalaya.sync.FirstSync;
+import org.pimalaya.sync.SignInRefusals;
 import org.pimalaya.sync.SyncPasses;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
@@ -75,6 +79,7 @@ public class SendNewsTest {
     private App app;
     private MailStore mail;
     private ActivityController<MainActivity> screen;
+    private AccountClient accounts = new AccountClient();
 
     @Before
     public void setUp() {
@@ -157,7 +162,7 @@ public class SendNewsTest {
                         mail,
                         new EventStore(context, app.pimdir()),
                         new Clients(
-                                new AccountClient(),
+                                accounts,
                                 new ContactClient(),
                                 new CalendarClient(),
                                 server,
@@ -558,6 +563,64 @@ public class SendNewsTest {
         assertEquals(
                 List.of("Not sent: the server refused the sign-in. Sign in again to send it"),
                 said());
+    }
+
+    /** A token that expires with the session open is renewed, as at its opening. */
+    @Test
+    public void aTokenExpiringDuringTheSendIsRenewed() {
+        String oauth = "oauth@example.org";
+        String scope = "https://mail.google.com/";
+        new SecureStore(context)
+                .connect(
+                        oauth,
+                        PimDomain.MAIL,
+                        AccountClient.googleBase(oauth),
+                        null,
+                        AccountCredential.oauth(
+                                new OauthTokens("old", "Bearer", 3600, "again", scope, 0),
+                                new OauthGrant(
+                                        "https://oauth2.example.org/token", "id", null, scope)));
+        mail.replaceMailboxes(
+                oauth, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Sent", "sent")));
+        host();
+        MailFixtures.queue(mail, oauth, "m1@example.org", "One", "Mon, 5 Jan 2026 09:00:00 +0000");
+        MailFixtures.queue(mail, oauth, "m2@example.org", "Two", "Mon, 5 Jan 2026 09:00:00 +0000");
+        int[] renewals = {0};
+        accounts =
+                new AccountClient() {
+                    @Override
+                    public OauthTokens refresh(
+                            Transport transport, OauthGrant grant, String refreshToken) {
+                        renewals[0]++;
+                        return new OauthTokens("new", "Bearer", 3600, "again", scope, 0);
+                    }
+                };
+        boolean again =
+                upload(
+                        new Server() {
+                            private final java.util.Map<MailSession, String> tokens =
+                                    new java.util.HashMap<>();
+
+                            @Override
+                            public MailSession open(Account account) {
+                                MailSession session = super.open(account);
+                                tokens.put(session, account.secret);
+                                return session;
+                            }
+
+                            @Override
+                            public String submit(
+                                    MailSession session, byte[] source, String payload) {
+                                if ("old".equals(tokens.get(session))) {
+                                    throw new PimalayaException("401 Unauthorized", 401);
+                                }
+                                return null;
+                            }
+                        });
+        assertFalse(again);
+        assertEquals(List.of("2 messages sent"), said());
+        assertEquals(1, renewals[0]);
+        assertFalse(SignInRefusals.refused(context, oauth));
     }
 
     @Test
