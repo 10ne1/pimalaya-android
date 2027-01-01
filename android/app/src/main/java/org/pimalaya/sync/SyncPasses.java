@@ -619,16 +619,18 @@ public final class SyncPasses {
                 && engine.hasTrashedDraft(trash)) {
             owing.add(trash);
         }
-        for (String mailbox :
-                new String[] {
-                    info.filesDrafts() ? mail.draftsOf(account.email) : null,
-                    info.submitsOverSession() ? null : mail.sentOf(account.email)
-                }) {
-            if (mailbox != null
-                    && scope.collection(account.email, mailbox)
-                    && storage.pending(mailbox)) {
-                owing.add(mailbox);
-            }
+        String drafts = info.filesDrafts() ? mail.draftsOf(account.email) : null;
+        if (drafts != null
+                && scope.collection(account.email, drafts)
+                && storage.pending(drafts)) {
+            owing.add(drafts);
+        }
+        String sent = info.submitsOverSession() ? null : mail.sentOf(account.email);
+        if (sent != null
+                && scope.collection(account.email, sent)
+                && storage.pending(sent)
+                && files(storage, sent)) {
+            owing.add(sent);
         }
         for (PimdirCollections.Stored mailbox : mailboxesOf(account.email)) {
             if (!owing.contains(mailbox.id)
@@ -638,6 +640,20 @@ public final class SyncPasses {
             }
         }
         return owing;
+    }
+
+    /**
+     * Whether the sent mailbox holds a copy to file: one of a message still in
+     * the outbox waits for it to go.
+     */
+    private boolean files(PimdirStorage storage, String sent) {
+        for (Map.Entry<String, PimdirStorage.PendingCreate> copy :
+                storage.pendingCreatesByMessageId(sent).entrySet()) {
+            if (!copy.getValue().delivered && !mail.outbox().submitting(copy.getKey())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Whether {@code mailbox} holds an unrefused staged removal. */

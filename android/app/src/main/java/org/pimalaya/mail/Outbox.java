@@ -77,7 +77,7 @@ public final class Outbox {
      *
      * <p>The sent copy staged for it is then not to be filed yet.
      */
-    boolean submitting(String messageId) {
+    public boolean submitting(String messageId) {
         for (PimdirQueue.Action action : submissions()) {
             if (messageId.equals(submission(action).messageId())) {
                 return true;

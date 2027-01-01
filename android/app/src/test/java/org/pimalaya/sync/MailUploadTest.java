@@ -33,6 +33,7 @@ import org.pimalaya.client.AccountClient;
 import org.pimalaya.client.CalendarClient;
 import org.pimalaya.client.Clients;
 import org.pimalaya.client.ContactClient;
+import org.pimalaya.client.ComposeDraft;
 import org.pimalaya.client.Flags;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.client.MailPage;
@@ -49,6 +50,7 @@ import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailList;
 import org.pimalaya.mail.MailStager;
 import org.pimalaya.mail.MailStore;
+import org.pimalaya.mail.MailSubmit;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.setup.WrongGrantTest;
@@ -249,6 +251,41 @@ public class MailUploadTest {
 
         mail.outbox().parkOutgoing(mail.outbox().outgoing(JANE).get(0).id, "550 no");
         assertFalse("refused", MailUpload.owed(context, passes));
+    }
+
+    /** Nor for its copy in the sent mailbox, which waits for it. */
+    @Test
+    public void theCopyOfAMessageNotSentIsNotOwed() throws Exception {
+        connect("imap://127.0.0.1:1");
+        new MailSubmit(Clients.real().mail(), mail, new MailStager(pimdir, Clients.real()))
+                .queue(
+                        new ComposeDraft(
+                                JANE,
+                                "",
+                                "bob@example.org",
+                                "",
+                                "",
+                                "Hello",
+                                "the body",
+                                false,
+                                DATE,
+                                "<m1@example.org>",
+                                "",
+                                ""));
+        assertTrue(MailUpload.owed(context, passes));
+        MergedFilter filter = MergedFilter.of(context, PimDomain.MAIL);
+        filter.toggleCollection(mail.outbox().outboxOf(JANE));
+        assertFalse("unticked", MailUpload.owed(context, passes));
+        assertNull(passes.mailPass(filter, false).failure);
+        filter.toggleCollection(mail.outbox().outboxOf(JANE));
+        assertTrue(MailUpload.owed(context, passes));
+
+        long queued = mail.outbox().outgoing(JANE).get(0).id;
+        mail.outbox().parkOutgoing(queued, "550 no");
+        assertFalse("refused", MailUpload.owed(context, passes));
+        assertNull(passes.mailPass(filter, false).failure);
+        mail.outbox().acknowledge(queued);
+        assertTrue("sent, its copy to file", MailUpload.owed(context, passes));
     }
 
     /** The first sync is the app's, an upload never begins it. */
