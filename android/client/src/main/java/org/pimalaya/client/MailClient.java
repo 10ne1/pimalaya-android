@@ -234,16 +234,13 @@ public class MailClient {
         // NOTE: run once, never retried: sending is not idempotent, and an
         // accepted submission that lost its answer would go twice. A failure
         // leaves it queued for the outbox instead.
-        String json;
-        synchronized (session) {
-            Transport transport = session.transport();
-            transport.patience(patience(source.length));
-            try {
-                json = Native.submitMessage(transport, session.handle(), source, payload);
-            } finally {
-                transport.patience(Transport.READ_TIMEOUT_MS);
-            }
-        }
+        String json =
+                patiently(
+                        session,
+                        source,
+                        open ->
+                                Native.submitMessage(
+                                        open.transport(), open.handle(), source, payload));
 
         JSONObject reply = Replies.read(json);
         String error = reply.optString("error");
@@ -259,9 +256,22 @@ public class MailClient {
         return reply.isNull("messageId") ? null : reply.optString("messageId", null);
     }
 
+    /** Runs once a verb handing a whole message over, waiting by its size. */
+    private static String patiently(MailSession session, byte[] source, OnSession verb) {
+        synchronized (session) {
+            Transport transport = session.transport();
+            transport.patience(patience(source.length));
+            try {
+                return verb.run(session);
+            } finally {
+                transport.patience(Transport.READ_TIMEOUT_MS);
+            }
+        }
+    }
+
     /**
-     * How long a submission of {@code size} octets waits for its answer: a
-     * server may check the whole of it, or hand it to another, before it does.
+     * How long a message of {@code size} octets waits for its answer: a server
+     * may check the whole of it, or hand it to another, before it does.
      */
     static int patience(int size) {
         return Transport.READ_TIMEOUT_MS + size / 250;
@@ -347,10 +357,13 @@ public class MailClient {
      * BackendInfo#filesDrafts}.
      */
     public void fileDraft(MailSession session, String mailbox, byte[] source) {
-        synchronized (session) {
-            Replies.object(
-                    Native.fileDraft(session.transport(), session.handle(), mailbox, source));
-        }
+        Replies.object(
+                patiently(
+                        session,
+                        source,
+                        open ->
+                                Native.fileDraft(
+                                        open.transport(), open.handle(), mailbox, source)));
     }
 
     /**
@@ -365,15 +378,17 @@ public class MailClient {
 
     /** Appends one message to {@code mailbox}; IMAP only, run once. */
     public void append(MailSession session, String mailbox, byte[] source, Flags flags) {
-        synchronized (session) {
-            Replies.object(
-                    Native.appendMessage(
-                            session.transport(),
-                            session.handle(),
-                            mailbox,
-                            source,
-                            flags.toJson().toString()));
-        }
+        Replies.object(
+                patiently(
+                        session,
+                        source,
+                        open ->
+                                Native.appendMessage(
+                                        open.transport(),
+                                        open.handle(),
+                                        mailbox,
+                                        source,
+                                        flags.toJson().toString())));
     }
 
     /**
