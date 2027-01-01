@@ -2,12 +2,15 @@ package org.pimalaya.mail;
 
 import org.json.JSONException;
 import org.pimalaya.client.ComposeDraft;
+import org.pimalaya.client.Description;
 import org.pimalaya.client.Flags;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.ui.Recipient;
 
-import java.nio.charset.StandardCharsets;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -43,7 +46,8 @@ public final class MailSubmit {
      * What the composer's fields say, read on the main thread.
      *
      * <p>Address fields as {@link Recipient} spells them; the reply's headers empty outside one;
-     * the body Markdown when the message is rich.
+     * the body Markdown when the message is rich; the files it goes with, each the path of its
+     * part.
      */
     public record Draft(
             String from,
@@ -55,13 +59,14 @@ public final class MailSubmit {
             String body,
             boolean markdown,
             String inReplyTo,
-            String references) {}
+            String references,
+            List<String> attachments) {}
 
     /**
      * Queues a draft stamped now under a fresh {@link #messageId}, so
      * composition stays a pure function.
      */
-    void queue(Draft draft, String messageId) throws JSONException {
+    void queue(Draft draft, String messageId) throws IOException, JSONException {
         queue(
                 new ComposeDraft(
                         draft.from(),
@@ -75,7 +80,9 @@ public final class MailSubmit {
                         now(),
                         messageId,
                         draft.inReplyTo(),
-                        draft.references()));
+                        draft.references(),
+                        false,
+                        draft.attachments()));
     }
 
     /**
@@ -84,16 +91,16 @@ public final class MailSubmit {
      * <p>The `Message-ID` is the identity the payload names it by, stamped on
      * the message, so the sent copy the sync files comes back under it.
      */
-    public void queue(ComposeDraft draft) throws JSONException {
-        String sender = draft.from();
-        String messageId = draft.messageId();
-        String subject = Objects.requireNonNullElse(draft.subject(), "");
-        String date = draft.date();
-
-        byte[] source = client.compose(draft);
-        mail.outbox().queueSubmission(sender, source);
-        stageSentCopy(
-                sender, messageId, subject, Objects.requireNonNullElse(draft.to(), ""), date, source);
+    public void queue(ComposeDraft draft) throws IOException, JSONException {
+        File dir = MailEngine.scratch(engine.context());
+        try {
+            File source = new File(dir, "message");
+            Description described = client.compose(draft, source);
+            mail.outbox().queueSubmission(draft.from(), Files.readAllBytes(source.toPath()));
+            stageSentCopy(draft, source, described);
+        } finally {
+            MailEngine.discard(dir);
+        }
     }
 
     /**
@@ -103,31 +110,30 @@ public final class MailSubmit {
      * `Message-ID`; elsewhere it is appended once sent (pimdir SYNC §5). None
      * for an account marking no sent mailbox.
      */
-    private void stageSentCopy(
-            String sender, String messageId, String subject, String to, String date, byte[] source)
-            throws JSONException {
-        String sent = mail.sentOf(sender);
+    private void stageSentCopy(ComposeDraft draft, File source, Description described)
+            throws IOException, JSONException {
+        String sent = mail.sentOf(draft.from());
         if (sent == null) {
             return;
         }
-        List<Recipient> recipients = Recipient.parse(to);
+        List<Recipient> recipients =
+                Recipient.parse(Objects.requireNonNullElse(draft.to(), ""));
         engine.mutateAdd(
                 sent,
-                PimdirSummary.bare(messageId),
-                // NOTE: the composition is 7-bit (RFC 2047 words, a
-                // quoted-printable body), so its text is its bytes.
-                new String(source, StandardCharsets.UTF_8),
+                PimdirSummary.bare(draft.messageId()),
+                source,
+                described,
                 Flags.of(Flags.Marker.SEEN),
                 PimdirSummary.mail(
-                        messageId,
-                        subject,
+                        draft.messageId(),
+                        Objects.requireNonNullElse(draft.subject(), ""),
                         null,
-                        sender,
+                        draft.from(),
                         recipients.isEmpty() ? "" : recipients.get(0).address(),
-                        date,
-                        source.length,
-                        false),
-                PimdirSummary.mailSortKey(date));
+                        draft.date(),
+                        described.size(),
+                        !draft.attachments().isEmpty()),
+                PimdirSummary.mailSortKey(draft.date()));
     }
 
     /** Now, as the date RFC 5322 section 3.3 writes. */

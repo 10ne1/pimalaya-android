@@ -325,7 +325,7 @@ public class MainActivity extends Host
         MailParts mailParts = new MailParts(pimdir, clients, mail, files, links, store);
         messageView = new MessageView(this, mailParts, sync, fileActions, linked);
         mailList = new MailList(this, mail, sync, messageView);
-        compose = new MessageCompose(this, mailParts, messageView, mailList);
+        compose = new MessageCompose(this, mailParts, fileActions, messageView, mailList);
         // NOTE: the Files list opens a file's message in the reader and
         // shows the Linked card, so it is built after both.
         filesList = new FilesList(this, files, fileActions, messageView, linked);
@@ -1728,6 +1728,10 @@ public class MainActivity extends Host
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == MessageCompose.REQUEST_ATTACH) {
+            compose.picked(result == RESULT_OK ? data : null);
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) {
             return;
         }

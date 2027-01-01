@@ -1,6 +1,8 @@
 package org.pimalaya.mail;
 
 import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
@@ -15,6 +17,7 @@ import org.pimalaya.account.AccountEntry;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.client.Account;
 import org.pimalaya.client.Flags;
+import org.pimalaya.file.FileActions;
 import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.ui.ChipField;
 import org.pimalaya.ui.Dates;
@@ -23,6 +26,7 @@ import org.pimalaya.ui.Panels;
 import org.pimalaya.ui.PillField;
 import org.pimalaya.ui.Recipient;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -47,6 +51,9 @@ public final class MessageCompose {
     private static final int[] RECIPIENTS = {
         R.id.compose_to, R.id.compose_cc, R.id.compose_bcc
     };
+
+    /** The request code of the picker of files to attach ({@link #picked}). */
+    public static final int REQUEST_ATTACH = 7;
 
     /** How often what is typed is kept, when it changed. */
     private static final long KEEP_MILLIS = 3_000;
@@ -115,6 +122,9 @@ public final class MessageCompose {
     private final KeptMessage kept;
 
     private final MailDrafts drafts;
+
+    /** The message's files. */
+    private final ComposeAttachments attachments;
 
     /** Keeps what is typed, again and again while a message is open. */
     private final Runnable keeping = this::keepOn;
@@ -231,6 +241,24 @@ public final class MessageCompose {
         /** Whether it was being written before, so it has something to lose. */
         boolean resumed;
 
+        /** Whether it was kept still reading as it opened. */
+        boolean untouched;
+
+        /** Where its files are ({@link ComposeFiles}); null for none yet. */
+        File dir;
+
+        /** The files it goes with, in order; never changed in place. */
+        List<ComposeFiles.Part> attachments = List.of();
+
+        /** Its files as composing takes them. */
+        List<String> paths() {
+            List<String> paths = new ArrayList<>();
+            for (ComposeFiles.Part part : attachments) {
+                paths.add(part.part().getPath());
+            }
+            return paths;
+        }
+
         /** Whether it says the same as {@code other}, to the same people. */
         boolean reads(Prefill other) {
             return Objects.equals(from, other.from)
@@ -238,23 +266,36 @@ public final class MessageCompose {
                     && cc.equals(other.cc)
                     && bcc.equals(other.bcc)
                     && subject.equals(other.subject)
-                    && body.equals(other.body);
+                    && body.equals(other.body)
+                    && attachments.equals(other.attachments);
         }
 
         /** Whether it says nothing at all. */
         boolean isBlank() {
-            return (to + cc + bcc + subject + body).trim().isEmpty();
+            return (to + cc + bcc + subject + body).trim().isEmpty() && attachments.isEmpty();
         }
     }
 
     /** The composer of {@code messageView}, reloading {@code mailList}. */
-    public MessageCompose(Host host, MailParts parts, MessageView messageView, MailList mailList) {
+    public MessageCompose(
+            Host host,
+            MailParts parts,
+            FileActions fileActions,
+            MessageView messageView,
+            MailList mailList) {
         this.host = host;
         this.parts = parts;
         this.messageView = messageView;
         this.mailList = mailList;
         this.kept = new KeptMessage(host);
         this.drafts = new MailDrafts(host, parts);
+        this.attachments =
+                new ComposeAttachments(
+                        host,
+                        parts.clients().mail(),
+                        fileActions,
+                        this::filesChanged,
+                        () -> busy && (quiet == null || quiet.sends));
         messageView.compose = this;
 
         MarkdownField body = body();
@@ -324,8 +365,7 @@ public final class MessageCompose {
         if (writing) {
             settle(
                     screen -> {
-                        screen.stop();
-                        screen.kept.drop();
+                        screen.letGo();
                         screen.choose(prefill);
                     });
         } else {
@@ -343,6 +383,9 @@ public final class MessageCompose {
                 () -> drafts.read(draft, messageView.sourceOf(draft)),
                 message -> {
                     if (host.screen != Panels.MAIL) {
+                        if (message != null) {
+                            SAVES.execute(() -> ComposeFiles.drop(message.dir));
+                        }
                         return;
                     }
                     if (message == null) {
@@ -367,22 +410,25 @@ public final class MessageCompose {
      * under way, as the autosave of a screen just closed holds this message.
      */
     public void recoverUnsent() {
+        List<File> left = new ComposeFiles(host).left();
         SAVES.execute(
-                () ->
-                        kept.recover(
-                                drafts::save,
-                                message -> {
-                                    if (drafts.held(message) != null) {
-                                        host.postAlive(this::recovered);
-                                    }
-                                },
-                                unsent ->
-                                        host.postAlive(
-                                                () -> {
-                                                    if (!writing) {
-                                                        resume(unsent);
-                                                    }
-                                                })));
+                () -> {
+                    kept.recover(
+                            drafts::save,
+                            message -> {
+                                if (drafts.held(message) != null) {
+                                    host.postAlive(this::recovered);
+                                }
+                            },
+                            unsent ->
+                                    host.postAlive(
+                                            () -> {
+                                                if (!writing) {
+                                                    resume(unsent);
+                                                }
+                                            }));
+                    kept.sweep(left);
+                });
     }
 
     private void recovered() {
@@ -408,6 +454,7 @@ public final class MessageCompose {
             return;
         }
         Prefill unsent = kept.read();
+        kept.sweep(new ComposeFiles(host).left());
         if (unsent != null) {
             resume(unsent);
             attachSave(active);
@@ -567,6 +614,7 @@ public final class MessageCompose {
         ((ChipField) host.findViewById(R.id.compose_cc)).set(prefill.cc);
         ((ChipField) host.findViewById(R.id.compose_bcc)).set(prefill.bcc);
         ((EditText) host.findViewById(R.id.compose_subject)).setText(prefill.subject);
+        attachments.open(prefill);
         MarkdownField body = body();
         boolean rich = prefill.rich != null ? prefill.rich : ComposeFormat.rich(host, account.email);
         body.open(prefill.body, rich);
@@ -610,10 +658,14 @@ public final class MessageCompose {
         host.main.postDelayed(keeping, KEEP_MILLIS);
     }
 
-    /** Lets the message go: what is kept stays, and the drafts go out. */
-    private void stop() {
+    /** Lets the message go, nothing of it being kept, and the drafts go out. */
+    private void letGo() {
+        File dir = attachments.dir();
+        attachments.stop();
         pause();
         uploadDrafts();
+        kept.drop();
+        SAVES.execute(() -> ComposeFiles.drop(dir));
     }
 
     /** Stops keeping what is typed; what is kept stays. */
@@ -632,14 +684,15 @@ public final class MessageCompose {
 
     /**
      * Saves the message to the drafts with nobody asking, if it says anything
-     * new; not under a question, whose answer may be to let it go.
+     * new; not under a question, whose answer may be to let it go, nor before
+     * the files picked for it are in.
      */
     private void autosave() {
         host.main.removeCallbacks(autosaving);
         if (!writing) {
             return;
         }
-        if (busy || question != null && question.isShowing()) {
+        if (busy || attachments.isAdding() || question != null && question.isShowing()) {
             autosaveLater();
             return;
         }
@@ -680,14 +733,17 @@ public final class MessageCompose {
     /**
      * Keeps what the fields say, if it changed; nothing for one untouched,
      * unless autosaved: its writer still has it open, to find it so again.
-     * During an autosave too, its writer typing on.
+     * During an autosave too, its writer typing on; and under the file picker
+     * one untouched too, as the app may be stopped there.
      */
     private void keep() {
         if (!writing || busy && quiet == null) {
             return;
         }
         String content =
-                untouched() && !opened.autosaved ? null : KeptMessage.content(typed());
+                untouched() && !opened.autosaved && !attachments.isPicking()
+                        ? null
+                        : KeptMessage.content(typed());
         if (Objects.equals(content, keptContent)) {
             return;
         }
@@ -726,7 +782,10 @@ public final class MessageCompose {
         typed.draftId = opened.draftId;
         typed.savedAt = opened.savedAt;
         typed.autosaved = opened.autosaved;
-        typed.stored = opened.autosaved && untouched();
+        typed.untouched = untouched();
+        typed.stored = opened.autosaved && typed.untouched;
+        typed.dir = attachments.dir();
+        typed.attachments = attachments.parts();
         return typed;
     }
 
@@ -743,10 +802,14 @@ public final class MessageCompose {
 
     /**
      * Autosaves the message, the app having left the screen; a question still
-     * open goes, as it may never be answered.
+     * open goes, as it may never be answered. Not under the file picker, which
+     * comes back.
      */
     public void left() {
         away = true;
+        if (attachments.isPicking()) {
+            return;
+        }
         if (question != null) {
             question.dismiss();
             question = null;
@@ -759,11 +822,40 @@ public final class MessageCompose {
     /** Goes on keeping what is typed, back on the screen. */
     public void resumed() {
         away = false;
+        attachments.back();
         tell();
         if (writing) {
             write();
             autosaveLater();
         }
+    }
+
+    /** Takes what the picker of files to attach answered; null for nothing. */
+    public void picked(Intent answer) {
+        attachments.back();
+        List<Uri> sources = ComposeAttachments.sources(answer);
+        if (writing) {
+            attachments.add(sources);
+        } else if (!sources.isEmpty()) {
+            host.toast(host.getString(R.string.attachment_failed));
+        }
+    }
+
+    /** Notes a change of the message's files, autosaved once all are in with the app left. */
+    private void filesChanged() {
+        changed();
+        if (away && !attachments.isAdding()) {
+            autosave();
+        }
+    }
+
+    /** Whether a file is still being added, telling its writer to wait. */
+    private boolean awaitsFiles() {
+        if (attachments.isAdding()) {
+            host.toast(host.getString(R.string.compose_attach_wait));
+            return true;
+        }
+        return false;
     }
 
     /** Whether the two copy rows are showing, and their reveal with them. */
@@ -871,6 +963,9 @@ public final class MessageCompose {
 
     /** Saves the message to the drafts, then goes on with {@code then}. */
     private void save(Runnable then) {
+        if (awaitsFiles()) {
+            return;
+        }
         save(false, typed(), then);
     }
 
@@ -998,8 +1093,7 @@ public final class MessageCompose {
 
     /** Leaves the composer, nothing of the message being kept. */
     private void leave() {
-        stop();
-        kept.drop();
+        letGo();
         host.showBack(Panels.MAIL);
     }
 
@@ -1011,7 +1105,8 @@ public final class MessageCompose {
                 && recipients(R.id.compose_cc).equals(asField(prefill.cc))
                 && recipients(R.id.compose_bcc).equals(asField(prefill.bcc))
                 && value(R.id.compose_subject).equals(prefill.subject.trim())
-                && body().markdown().trim().equals(loaded.trim());
+                && body().markdown().trim().equals(loaded.trim())
+                && attachments.reads(prefill.attachments);
     }
 
     /** Recipients as their field reads them back once chipped. */
@@ -1059,9 +1154,14 @@ public final class MessageCompose {
             return;
         }
 
+        if (awaitsFiles()) {
+            return;
+        }
+
         // NOTE: everything the fields say, read before the work moves off
         // this thread. A view is the main thread's, and the composition
         // that follows is not.
+        Prefill sent = typed();
         MailSubmit.Draft draft =
                 new MailSubmit.Draft(
                         account.email,
@@ -1073,7 +1173,8 @@ public final class MessageCompose {
                         body().markdown().trim(),
                         body().isRich(),
                         opened != null ? opened.inReplyTo : "",
-                        opened != null ? opened.references : "");
+                        opened != null ? opened.references : "",
+                        sent.paths());
 
         AccountEntry sender = account;
         Account server = account.server(PimDomain.MAIL);
@@ -1081,7 +1182,6 @@ public final class MessageCompose {
                 opened == null || !server.info().keepsAnswered() ? null : opened.parent;
         keep();
         pause();
-        Prefill sent = typed();
         busy(true);
         SendNews news = SendNews.of(host);
         String id = MailSubmit.messageId(sender.email);
@@ -1098,6 +1198,7 @@ public final class MessageCompose {
                                 .queue(draft, id);
                         kept.drop();
                         drafts.remove(sent);
+                        SAVES.execute(() -> ComposeFiles.drop(sent.dir));
                         if (wait && waiting != null) {
                             List<Recipient> to = Recipient.parse(draft.to());
                             waiting.sent(

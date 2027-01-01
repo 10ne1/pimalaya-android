@@ -757,7 +757,7 @@ public final class FilesList implements SelectionBar.Owner {
                         }
                         files.importFile(
                                 folder.id,
-                                displayName(source),
+                                OpenedCopies.nameOf(host.getContentResolver(), source),
                                 host.getContentResolver().getType(source),
                                 staged);
                     } catch (Exception error) {
@@ -776,34 +776,6 @@ public final class FilesList implements SelectionBar.Owner {
                                 reload();
                             });
                 });
-    }
-
-    /** The name a document goes by, empty when its provider says none. */
-    private String displayName(Uri source) {
-        try (Cursor cursor =
-                host.getContentResolver()
-                        .query(source, new String[] {OpenableColumns.DISPLAY_NAME}, null, null,
-                                null)) {
-            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
-                return cursor.getString(0);
-            }
-        }
-        String last = source.getLastPathSegment();
-        return last == null ? "" : last;
-    }
-
-    /** A byte count in the largest unit that keeps it under a thousand. */
-    private String size(Long bytes) {
-        if (bytes == null) {
-            return "";
-        }
-        if (bytes < 1024) {
-            return host.getString(R.string.size_bytes, bytes);
-        }
-        if (bytes < 1024 * 1024) {
-            return host.getString(R.string.size_kilobytes, bytes / 1024);
-        }
-        return host.getString(R.string.size_megabytes, bytes / (1024 * 1024));
     }
 
     private final class Adapter extends SectionsAdapter<Row> {
@@ -852,7 +824,8 @@ public final class FilesList implements SelectionBar.Owner {
                     null,
                     picked);
             summary.setText(name);
-            start.setText(size(row.file.size));
+            start.setText(
+                    row.file.size == null ? "" : FileActions.size(host, row.file.size));
             String type =
                     row.file.mediaType == null
                             ? host.getString(R.string.files_file)

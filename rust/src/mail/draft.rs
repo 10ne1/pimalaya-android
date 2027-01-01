@@ -4,8 +4,8 @@
 //!
 //! The twin of [`crate::mail::compose`] for an unfinished message. Drafts
 //! come from other clients too, and the composer holds text or its own
-//! Markdown, no attachment and no other HTML: one it would lose part of
-//! when saving again is told apart rather than opened short.
+//! Markdown, and files, but no other HTML: one it would lose part of when
+//! saving again is told apart rather than opened short.
 
 use mime::{
     header::{
@@ -17,7 +17,7 @@ use mime::{
 };
 use serde::Serialize;
 
-use crate::mail::{markdown, recipient::Recipient};
+use crate::mail::{markdown, part, recipient::Recipient};
 
 /// One draft as the composer's fields.
 #[derive(Debug, PartialEq, Serialize)]
@@ -42,6 +42,24 @@ pub struct Reopened {
     pub in_reply_to: String,
     /// The thread a reply continues, space separated, or empty.
     pub references: String,
+    /// The files it goes with, in order.
+    pub attachments: Vec<Attached>,
+}
+
+/// One file of a draft.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Attached {
+    /// The file name, empty when the part names none.
+    pub name: String,
+    /// The media type, lowercased; empty when unstated.
+    pub mime: String,
+    /// The decoded size in octets.
+    pub size: usize,
+    /// The path its part was written to, by the bridge.
+    pub path: String,
+    /// The complete part, as [`crate::mail::compose`] takes it back.
+    #[serde(skip)]
+    pub part: Vec<u8>,
 }
 
 /// Reads one draft back, [`None`] when the composer cannot hold all of it.
@@ -53,32 +71,30 @@ pub fn reopen(raw: &[u8]) -> Option<Reopened> {
     let cst = MimeCst::parse(raw);
     let root = &cst.root;
 
-    let (body, format) = match root.body.multipart() {
-        None => {
-            let mut body = text(root, "plain")?;
-            if body.ends_with('\n') {
-                body.pop();
-            }
-            let format = match markdown::literal(&body) {
-                true => "either",
-                false => "plain",
-            };
-            (body, format)
-        }
+    let mixed = root
+        .body
+        .multipart()
+        .filter(|_| root.content_type().is("multipart", "mixed"));
+    let (written, attachments) = match mixed {
+        None => (written(root, true)?, Vec::new()),
         Some(multipart) => {
-            let [plain, html] = multipart.parts.as_slice() else {
-                return None;
-            };
-            let body = text(&plain.entity, "plain")?;
-            let html = text(&html.entity, "html")?;
-            let ours = root.content_type().is("multipart", "alternative")
-                && html.trim() == markdown::html(&body).trim();
-            if !ours {
+            // NOTE: cut short, as by a lost download: what is missing would
+            // be dropped unsaid.
+            if multipart.close.is_empty() {
                 return None;
             }
-            (body, "markdown")
+            let mut parts = multipart.parts.iter().map(|part| &part.entity).peekable();
+            let text = parts.next_if(|first| {
+                first.content_type().is_top("multipart") || !part::attached(first)
+            });
+            let written = match text {
+                Some(text) => written(text, false)?,
+                None => (String::new(), "either"),
+            };
+            (written, parts.map(attachment).collect::<Option<_>>()?)
         }
     };
+    let (body, format) = written;
 
     Some(Reopened {
         from: recipients::<FROM>(root, false),
@@ -90,6 +106,47 @@ pub fn reopen(raw: &[u8]) -> Option<Reopened> {
         format,
         in_reply_to: ids(root.header::<IN_REPLY_TO>()),
         references: ids(root.header::<REFERENCES>()),
+        attachments,
+    })
+}
+
+/// The text of the message, or of the part holding it, and its format, `whole`
+/// when it ends the message.
+fn written(root: &MimeEntity<'_>, whole: bool) -> Option<(String, &'static str)> {
+    let Some(multipart) = root.body.multipart() else {
+        let mut body = text(root, "plain")?;
+        if whole && body.ends_with('\n') {
+            body.pop();
+        }
+        let format = match markdown::literal(&body) {
+            true => "either",
+            false => "plain",
+        };
+        return Some((body, format));
+    };
+    let [plain, html] = multipart.parts.as_slice() else {
+        return None;
+    };
+    let body = text(&plain.entity, "plain")?;
+    let html = text(&html.entity, "html")?;
+    let ours = root.content_type().is("multipart", "alternative")
+        && html.trim() == markdown::html(&body).trim();
+    ours.then_some((body, "markdown"))
+}
+
+/// One further part as a file of the draft, [`None`] for more of the message
+/// itself, a multipart, or a part that would not go out as it came.
+fn attachment(entity: &MimeEntity<'_>) -> Option<Attached> {
+    if entity.content_type().is_top("multipart") || !part::attached(entity) {
+        return None;
+    }
+    let said = part::said(entity);
+    Some(Attached {
+        name: said.name,
+        mime: said.mime,
+        size: said.size,
+        path: String::new(),
+        part: part::carried(entity)?,
     })
 }
 
@@ -176,11 +233,12 @@ mod tests {
             in_reply_to: "<b@example.com>".into(),
             references: "<a@example.com> <b@example.com>".into(),
             unfinished: true,
+            attachments: Vec::new(),
         }
     }
 
     fn again(draft: &Draft) -> Option<Reopened> {
-        reopen(&compose(draft).unwrap())
+        reopen(&compose(draft, &[]).unwrap())
     }
 
     #[test]
@@ -230,7 +288,7 @@ mod tests {
         assert_eq!((read.to.as_str(), read.subject.as_str()), ("", ""));
 
         begun.unfinished = false;
-        assert!(compose(&begun).is_err(), "never sent to nobody");
+        assert!(compose(&begun, &[]).is_err(), "never sent to nobody");
     }
 
     #[test]
@@ -242,16 +300,89 @@ mod tests {
                  --b\r\nContent-Type: text/html\r\n\r\n{html}\r\n--b--\r\n"
             )
         };
-        let attached = "Content-Type: multipart/mixed; boundary=b\r\n\r\n\
-             --b\r\nContent-Type: text/plain\r\n\r\nHi\r\n\
-             --b\r\nContent-Type: application/pdf; name=\"a.pdf\"\r\n\r\nx\r\n--b--\r\n";
+        let mixed = |rest: &str| {
+            format!(
+                "Content-Type: multipart/mixed; boundary=m\r\n\r\n\
+                 --m\r\nContent-Type: text/plain\r\n\r\nHi\r\n{rest}"
+            )
+        };
         for raw in [
             alternative("Hi", "<p style=\"color:red\">Hi</p>"),
             "Content-Type: text/html\r\n\r\n<p>Hi</p>\r\n".to_string(),
-            attached.to_string(),
+            mixed("--m\r\nContent-Type: text/plain\r\n\r\nmore text\r\n--m--\r\n"),
+            mixed("--m\r\nContent-Type: text/html\r\n\r\n<p>more</p>\r\n--m--\r\n"),
+            mixed("--m\r\nContent-Type: image/png\r\n\r\ncut short"),
+            mixed(
+                "--m\r\nContent-Type: multipart/mixed; boundary=n\r\n\
+                 Content-Disposition: attachment\r\n\r\n\
+                 --n\r\n\r\nx\r\n--n--\r\n--m--\r\n",
+            ),
+            mixed(
+                "--m\r\nContent-Type: message/rfc822\r\n\r\n\
+                 Subject: \u{e9}\r\n\r\nHi\r\n--m--\r\n",
+            ),
+            mixed("--m--\r\n").replace("text/plain", "text/html"),
             "Content-Disposition: attachment; filename=\"a.txt\"\r\n\r\nHi\r\n".to_string(),
         ] {
             assert_eq!(reopen(raw.as_bytes()), None, "{raw}");
+        }
+    }
+
+    #[test]
+    fn files_come_back_the_same_save_after_save() {
+        let files = [
+            part::file("Été.pdf", "application/pdf", vec![0, 1, 255]).unwrap(),
+            b"Content-Type: image/png\r\nContent-ID: <i@x>\r\n\r\npng".to_vec(),
+        ];
+        for (body, markdown, format) in [
+            ("Hi\n\nthere\n", false, "plain"),
+            ("Hi **there**", true, "markdown"),
+            ("2*3 is *six*\n\n", false, "plain"),
+            ("", false, "either"),
+        ] {
+            let mut parts = files.to_vec();
+            for _ in 0..3 {
+                let raw = compose(&draft(body, markdown), &parts).unwrap();
+                let read = reopen(&raw).unwrap();
+                assert_eq!((read.body.as_str(), read.format), (body, format));
+                let said: Vec<_> = read
+                    .attachments
+                    .iter()
+                    .map(|one| (one.name.as_str(), one.mime.as_str(), one.size))
+                    .collect();
+                assert_eq!(
+                    said,
+                    [("Été.pdf", "application/pdf", 3), ("", "image/png", 3)]
+                );
+                parts = read.attachments.into_iter().map(|one| one.part).collect();
+                assert_eq!(parts, files);
+            }
+        }
+    }
+
+    #[test]
+    fn another_clients_files_open() {
+        let text = "--b\r\nContent-Type: text/plain\r\n\r\nHi\r\n";
+        let pdf = "--b\r\nContent-Type: application/pdf; name=\"a.pdf\"\r\n\r\nx\r\n";
+        let notes = "--b\r\nContent-Type: text/plain\r\n\
+                     Content-Disposition: attachment; filename=notes.txt\r\n\r\none\r\ntwo\r\n";
+        for (parts, body, names) in [
+            (vec![text, pdf, notes], "Hi", vec!["a.pdf", "notes.txt"]),
+            (vec![text], "Hi", vec![]),
+            (vec![pdf], "", vec!["a.pdf"]),
+            (vec![notes, pdf], "", vec!["notes.txt", "a.pdf"]),
+        ] {
+            let raw = format!(
+                "To: bob@example.com\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n\
+                 This is a message in parts.\r\n{}--b--\r\n",
+                parts.concat()
+            );
+            for raw in [raw.clone(), raw.replace("\r\n", "\n")] {
+                let read = reopen(raw.as_bytes()).unwrap();
+                assert_eq!(read.body, body);
+                let read: Vec<_> = read.attachments.iter().map(|one| &one.name).collect();
+                assert_eq!(read, names);
+            }
         }
     }
 
@@ -320,7 +451,7 @@ mod tests {
             let mut unfinished = draft("Hi", false);
             unfinished.unfinished = true;
             unfinished.to = to.into();
-            let read = reopen(&compose(&unfinished).unwrap()).unwrap();
+            let read = reopen(&compose(&unfinished, &[]).unwrap()).unwrap();
             assert_eq!(read.to, to);
         }
     }

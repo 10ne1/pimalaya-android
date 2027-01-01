@@ -169,7 +169,7 @@ pub fn write_part(raw: &[u8], section: &str, out: &mut impl Write) -> Result<usi
 ///
 /// A nested message the parse split is its bytes again, as RFC 2046
 /// section 5.2.1 leaves such a part unencoded.
-fn decoded<'e>(part: &'e MimeEntity<'_>) -> Cow<'e, [u8]> {
+pub fn decoded<'e>(part: &'e MimeEntity<'_>) -> Cow<'e, [u8]> {
     part.decoded()
         .or_else(|| {
             part.body

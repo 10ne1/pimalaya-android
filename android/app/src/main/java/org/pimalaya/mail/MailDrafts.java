@@ -6,16 +6,16 @@ import android.util.Log;
 import org.json.JSONException;
 import org.pimalaya.R;
 import org.pimalaya.client.ComposeDraft;
+import org.pimalaya.client.Description;
 import org.pimalaya.client.Flags;
-import org.pimalaya.client.PimdirSql;
 import org.pimalaya.client.ReopenedDraft;
 import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.pimdir.PimdirSummary;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -47,7 +47,7 @@ final class MailDrafts {
      * do when that one holds this very text, gone since or not: another client
      * then sent or deleted it.
      */
-    void save(MessageCompose.Prefill message) throws JSONException {
+    void save(MessageCompose.Prefill message) throws IOException, JSONException {
         if (message.stored) {
             return;
         }
@@ -58,32 +58,38 @@ final class MailDrafts {
         }
         String date = MailSubmit.now();
         String messageId = MailSubmit.messageId(message.from);
-        byte[] source =
-                parts.clients()
-                        .mail()
-                        .compose(
-                                new ComposeDraft(
-                                        message.from,
-                                        SenderName.of(context, message.from),
-                                        message.to,
-                                        message.cc,
-                                        message.bcc,
-                                        message.subject,
-                                        message.body,
-                                        message.rich,
-                                        date,
-                                        messageId,
-                                        message.inReplyTo,
-                                        message.references,
-                                        true));
+        ComposeDraft draft =
+                new ComposeDraft(
+                        message.from,
+                        SenderName.of(context, message.from),
+                        message.to,
+                        message.cc,
+                        message.bcc,
+                        message.subject,
+                        message.body,
+                        message.rich,
+                        date,
+                        messageId,
+                        message.inReplyTo,
+                        message.references,
+                        true,
+                        message.paths());
         String id = PimdirSummary.bare(messageId);
-        stager().mutateAdd(
-                        drafts,
-                        id,
-                        new String(source, StandardCharsets.UTF_8),
-                        Flags.of(Flags.Marker.SEEN, Flags.Marker.DRAFT),
-                        PimdirSql.derive(PimdirSummary.MAIL, source).summary(),
-                        PimdirSummary.mailSortKey(date));
+        File scratch = MailEngine.scratch(context);
+        try {
+            File source = new File(scratch, "draft");
+            Description described = parts.clients().mail().compose(draft, source);
+            stager().mutateAdd(
+                            drafts,
+                            id,
+                            source,
+                            described,
+                            Flags.of(Flags.Marker.SEEN, Flags.Marker.DRAFT),
+                            described.summary(),
+                            PimdirSummary.mailSortKey(date));
+        } finally {
+            MailEngine.discard(scratch);
+        }
         remove(message);
         message.draftCollection = drafts;
         message.draftId = id;
@@ -119,10 +125,26 @@ final class MailDrafts {
 
     /**
      * Reads a draft back as the message to go on writing, out of its body
-     * {@code source}; null for one the composer would lose part of.
+     * {@code source}, its files in a directory of their own; null for one the
+     * composer would lose part of.
      */
     MessageCompose.Prefill read(MailStore.StoredMessage draft, File source) throws IOException {
-        ReopenedDraft read = parts.clients().mail().reopen(Files.readAllBytes(source.toPath()));
+        File dir = new ComposeFiles(context).fresh();
+        Files.createDirectories(dir.toPath());
+        MessageCompose.Prefill message = null;
+        try {
+            message = read(draft, parts.clients().mail().reopen(source, dir));
+        } finally {
+            if (message == null || message.attachments.isEmpty()) {
+                ComposeFiles.drop(dir);
+            } else {
+                message.dir = dir;
+            }
+        }
+        return message;
+    }
+
+    private MessageCompose.Prefill read(MailStore.StoredMessage draft, ReopenedDraft read) {
         boolean another =
                 read != null
                         && !read.from().isEmpty()
@@ -144,6 +166,13 @@ final class MailDrafts {
         message.draftCollection = draft.collection;
         message.draftId = draft.id;
         message.savedAt = draft.stamp;
+        List<ComposeFiles.Part> attachments = new ArrayList<>();
+        for (ReopenedDraft.Attached file : read.attachments()) {
+            attachments.add(
+                    new ComposeFiles.Part(
+                            new File(file.path()), file.name(), file.mime(), file.size()));
+        }
+        message.attachments = List.copyOf(attachments);
         return message;
     }
 

@@ -22,6 +22,7 @@ pub mod jmap_step;
 pub mod listing;
 pub mod markdown;
 pub mod msgraph;
+pub mod part;
 pub mod read;
 pub mod recipient;
 pub mod session;

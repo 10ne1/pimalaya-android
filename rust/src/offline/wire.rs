@@ -582,7 +582,13 @@ impl From<&PimdirWriteOp> for WriteOpJson {
                 handle: handle.as_str().into(),
             },
             PimdirWriteOp::StoreObject { object, body } => {
-                let Some(bytes) = body.as_deref() else {
+                // NOTE: no bytes for an object that has some: an add of one the
+                // driver filed ([`MutationJson::Add`]), whose mutation takes a
+                // body all the same.
+                let bytes = body
+                    .as_deref()
+                    .filter(|bytes| !bytes.is_empty() || object.size == 0);
+                let Some(bytes) = bytes else {
                     return Self::StoreObject {
                         hash: object.hash.as_str().into(),
                         size: object.size,
@@ -875,6 +881,10 @@ pub enum MutationJson {
         /// The body as base64 in place of a non-UTF-8 `body`.
         #[serde(default)]
         body_base64: Option<String>,
+        /// Whether the driver filed the body under `hash` already, in place of
+        /// bytes: a composed message, files and all.
+        #[serde(default)]
+        persisted: bool,
         #[serde(default)]
         summary: Option<SummaryJson>,
         /// Required: a create has no stored key to keep, empty for underived.
@@ -963,6 +973,7 @@ impl TryFrom<MutationJson> for PimdirMutation {
                 size,
                 body,
                 body_base64,
+                persisted,
                 summary,
                 sort_key,
             } => Self::Add {
@@ -975,6 +986,7 @@ impl TryFrom<MutationJson> for PimdirMutation {
                 body: match (body, body_base64) {
                     (Some(body), _) => body.into_bytes(),
                     (None, Some(encoded)) => unbase64(&encoded)?,
+                    (None, None) if persisted => Vec::new(),
                     (None, None) => return Err("An add carries no body".into()),
                 },
                 summary: summary.map(Into::into),
@@ -1633,6 +1645,7 @@ mod tests {
         change::PimdirWriteOp,
         collection::{PimdirCheckpoint, PimdirCollectionId, PimdirCursor, PimdirScope},
         mutate::PimdirMutation,
+        object::{PimdirHash, PimdirObject},
         placement::PimdirHandle,
         remote::{PimdirEnumerated, PimdirFetchedBody},
     };
@@ -1711,6 +1724,37 @@ mod tests {
             panic!("an add");
         };
         assert_eq!(body, b"\xff\x00a");
+    }
+
+    /// The object's row alone is written, its bytes never asked for.
+    #[test]
+    fn an_add_of_a_filed_body_writes_its_row_alone() {
+        let PimdirMutation::Add { body, object, .. } =
+            mutation(r#"{"op": "add", "linkId": "l", "hash": "h", "size": 3, "persisted": true}"#)
+        else {
+            panic!("an add");
+        };
+        let stored = |object, body| {
+            let op = PimdirWriteOp::StoreObject {
+                object,
+                body: Some(body),
+            };
+            to_value(WriteOpJson::from(&op)).unwrap()
+        };
+        let row = stored(object, body);
+        assert_eq!(row["persisted"], true);
+        assert_eq!(row["size"], 3);
+        assert!(row.get("body").is_none());
+
+        let empty = PimdirObject {
+            hash: PimdirHash("h".into()),
+            size: 0,
+        };
+        assert_eq!(stored(empty, Vec::new())["body"], "");
+
+        let bare = r#"{"op": "add", "linkId": "l", "hash": "h", "size": 3}"#;
+        let bare = from_str::<MutationJson>(bare).unwrap();
+        assert!(PimdirMutation::try_from(bare).is_err());
     }
 
     fn page(json: &str) -> PimdirEnumerated {

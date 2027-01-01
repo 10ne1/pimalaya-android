@@ -686,12 +686,14 @@ public class MailClientTest {
     }
 
     @Test
-    public void aDraftComposesToTheSameBytes() {
+    public void aDraftComposesToTheSameBytes() throws Exception {
+        File composed = File.createTempFile("composed", null);
         for (int index = 0; index < DRAFTS.size(); index++) {
+            Description described = client.compose(DRAFTS.get(index), composed);
+            byte[] bytes = Files.readAllBytes(composed.toPath());
             assertArrayEquals(
-                    "draft " + index,
-                    Base64.getDecoder().decode(COMPOSED.get(index)),
-                    client.compose(DRAFTS.get(index)));
+                    "draft " + index, Base64.getDecoder().decode(COMPOSED.get(index)), bytes);
+            assertEquals(bytes.length, described.size());
         }
     }
 

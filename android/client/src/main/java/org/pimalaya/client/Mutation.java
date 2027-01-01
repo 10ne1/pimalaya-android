@@ -21,6 +21,8 @@ import org.json.JSONObject;
  * @param size the body's size in bytes, for an edit or an add
  * @param body the body as text, for an edit or a text add
  * @param bodyBase64 the body as base64, for an add of bytes
+ * @param persisted whether the body is in the blob store already, for an add
+ *     naming it by its hash alone; null otherwise
  * @param summary the derived summary, opaque (the pimdir persistence
  *     format), read-only by contract
  * @param sortKey the derived sort key
@@ -49,6 +51,7 @@ public record Mutation(
         Integer size,
         String body,
         String bodyBase64,
+        Boolean persisted,
         JSONObject summary,
         String sortKey,
         String ifMatch,
@@ -95,7 +98,7 @@ public record Mutation(
      */
     public static Mutation setFlags(String handle, Flags flags, Flags base) {
         return new Mutation(Op.SET_FLAGS, handle, null, null, flags, null, null, null, null, null,
-                null, null, null, null, null, base);
+                null, null, null, null, null, null, base);
     }
 
     /** A removal of one placement, which a conflict refuses (SYNC §7). */
@@ -113,7 +116,7 @@ public record Mutation(
     public static Mutation remove(
             String handle, String ifMatch, java.util.List<String> resolves) {
         return new Mutation(Op.REMOVE, handle, null, null, null, null, null, null, null, null,
-                null, ifMatch, resolves == null ? null : java.util.List.copyOf(resolves), null,
+                null, null, ifMatch, resolves == null ? null : java.util.List.copyOf(resolves), null,
                 null, null);
     }
 
@@ -124,7 +127,7 @@ public record Mutation(
     public static Mutation move(
             String handle, String target, boolean syncsTarget, boolean targetSynced) {
         return new Mutation(Op.MOVE, handle, null, target, null, null, null, null, null, null,
-                null, null, null, syncsTarget, targetSynced, null);
+                null, null, null, null, syncsTarget, targetSynced, null);
     }
 
     /**
@@ -134,7 +137,7 @@ public record Mutation(
     public static Mutation copy(
             String handle, String target, boolean syncsTarget, boolean targetSynced) {
         return new Mutation(Op.COPY, handle, null, target, null, null, null, null, null, null,
-                null, null, null, syncsTarget, targetSynced, null);
+                null, null, null, null, syncsTarget, targetSynced, null);
     }
 
     /**
@@ -172,6 +175,7 @@ public record Mutation(
                 body.getBytes(StandardCharsets.UTF_8).length,
                 body,
                 null,
+                null,
                 summary,
                 sortKey,
                 ifMatch,
@@ -193,6 +197,7 @@ public record Mutation(
                 hash,
                 body.getBytes(StandardCharsets.UTF_8).length,
                 body,
+                null,
                 null,
                 summary,
                 sortKey,
@@ -220,6 +225,33 @@ public record Mutation(
                 body.length,
                 null,
                 Base64.getEncoder().encodeToString(body),
+                null,
+                summary,
+                sortKey,
+                null,
+                null,
+                null,
+                null,
+                null);
+    }
+
+    /**
+     * A locally authored item whose body of {@code size} bytes the caller
+     * filed in the blob store under {@code hash}, pinned until this lands.
+     */
+    public static Mutation filed(String linkId, Flags flags, String hash, long size,
+            JSONObject summary, String sortKey) {
+        return new Mutation(
+                Op.ADD,
+                null,
+                linkId,
+                null,
+                flags,
+                hash,
+                Math.toIntExact(size),
+                null,
+                null,
+                true,
                 summary,
                 sortKey,
                 null,
@@ -241,6 +273,7 @@ public record Mutation(
             mutation.put("size", size);
             mutation.put("body", body);
             mutation.put("bodyBase64", bodyBase64);
+            mutation.put("persisted", persisted);
             mutation.put("summary", summary);
             // NOTE: an edit changing what the key derives from has to say so,
             // or the item keeps the position its old key gave it.

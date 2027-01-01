@@ -808,7 +808,7 @@ public final class MessageView implements FilesList.Origins {
     /**
      * A forward: no recipient, the subject marked, headers over the text.
      *
-     * <p>Attachments stay behind: the composer attaches nothing yet.
+     * <p>Attachments stay behind: nothing brings them into the composer yet.
      */
     private MessageCompose.Prefill forward(MailStore.StoredMessage message, MessageBody body) {
         MessageCompose.Prefill prefill = new MessageCompose.Prefill();
@@ -1420,7 +1420,7 @@ public final class MessageView implements FilesList.Origins {
         String name = label(attachment);
         return attachment.size == null || attachment.size <= 0
                 ? name
-                : name + " · " + size(attachment.size);
+                : name + " · " + FileActions.size(host, attachment.size);
     }
 
     /** An attachment's name, or what stands for none. */
@@ -1428,16 +1428,5 @@ public final class MessageView implements FilesList.Origins {
         return attachment.name.isEmpty()
                 ? host.getString(R.string.message_attachment_unnamed)
                 : attachment.name;
-    }
-
-    /** A byte count in the largest unit that keeps it under a thousand. */
-    private String size(long bytes) {
-        if (bytes < 1024) {
-            return host.getString(R.string.size_bytes, bytes);
-        }
-        if (bytes < 1024 * 1024) {
-            return host.getString(R.string.size_kilobytes, bytes / 1024);
-        }
-        return host.getString(R.string.size_megabytes, bytes / (1024 * 1024));
     }
 }

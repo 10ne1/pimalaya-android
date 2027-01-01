@@ -17,7 +17,9 @@ import org.pimalaya.pimdir.PimdirDb;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.List;
 
 /**
@@ -55,12 +57,13 @@ public class MailSubmitTest {
                         "the body",
                         false,
                         "<a@example.org>",
-                        "<root@example.org> <a@example.org>"),
+                        "<root@example.org> <a@example.org>",
+                        List.of()),
                 MailSubmit.messageId(EMAIL));
 
         List<Outbox.Outgoing> waiting = store.outbox().outgoing(EMAIL);
         assertEquals(1, waiting.size());
-        String source = new String(waiting.get(0).source, StandardCharsets.UTF_8);
+        String source = new String(waiting.get(0).source(), StandardCharsets.UTF_8);
         assertTrue(source, source.contains("In-Reply-To: <a@example.org>\r\n"));
         assertTrue(
                 source, source.contains("References: <root@example.org>\r\n <a@example.org>\r\n"));
@@ -92,6 +95,8 @@ public class MailSubmitTest {
         List<Outbox.Outgoing> waiting = store.outbox().outgoing(EMAIL);
         assertEquals(1, waiting.size());
         assertEquals("fixed-16@example.com", waiting.get(0).messageId);
-        assertArrayEquals(new MailClient().compose(draft), waiting.get(0).source);
+        File composed = File.createTempFile("composed", null);
+        new MailClient().compose(draft, composed);
+        assertArrayEquals(Files.readAllBytes(composed.toPath()), waiting.get(0).source());
     }
 }

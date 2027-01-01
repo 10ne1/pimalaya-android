@@ -415,12 +415,14 @@ final class Native {
             boolean add);
 
     /**
-     * Composes one draft, offline, into the RFC 5322 message an outbox holds.
+     * Composes one draft, offline, into the RFC 5322 message an outbox holds,
+     * written to the file {@code target}.
      *
-     * <p>Returns {@code {source}}, base64. The bytes keep {@code Bcc} (RFC
-     * 5322 §3.6.3), which {@link #submitMessage} takes back out.
+     * <p>Returns what the store files of it, as {@link #describeMessage}. The
+     * bytes keep {@code Bcc} (RFC 5322 §3.6.3), which {@link #submitMessage}
+     * takes back out.
      */
-    static native String composeMessage(String draft);
+    static native String composeMessage(String draft, String target);
 
     /**
      * A rich draft's Markdown as its editor shows it, offline.
@@ -503,11 +505,25 @@ final class Native {
     /**
      * One stored draft as the composer's fields, offline.
      *
-     * <p>Returns {@code {from, to, cc, bcc, subject, body, format, inReplyTo,
-     * references}} as {@link ReopenedDraft}, or {@code {}} for a draft the
-     * composer would lose part of.
+     * <p>Read from the file {@code source}, its files written as parts into
+     * the directory {@code dir}. Returns {@code {from, to, cc, bcc, subject,
+     * body, format, inReplyTo, references, attachments}} as {@link
+     * ReopenedDraft}, or {@code {}} for a draft the composer would lose part of.
      */
-    static native String reopenDraft(byte[] source);
+    static native String reopenDraft(String source, String dir);
+
+    /**
+     * The file {@code source} written to {@code target} as the part a message
+     * takes it as, flushed to the disk. Returns {@code {}}.
+     */
+    static native String attachFile(
+            String source, String name, String mediaType, String target);
+
+    /**
+     * The content of the part in the file {@code source}, decoded into {@code
+     * target}. Returns {@code {size}}.
+     */
+    static native String attachedContent(String source, String target);
 
     /** Lists the account's calendars with their URLs, a JSON array. */
     static native String listCalendars(Transport transport, String account);
