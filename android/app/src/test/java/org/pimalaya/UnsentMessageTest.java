@@ -406,14 +406,110 @@ public class UnsentMessageTest {
         assertEquals(1, store().outbox().outgoing(JANE).size());
     }
 
-    /** Picks Discard in the composer's menu, its only entry. */
+    /** Picks Delete draft in the composer's menu, its only entry over a saved one. */
     private static void discard(MainActivity host) {
+        pick(host, R.string.compose_draft_delete);
+    }
+
+    private static void pick(MainActivity host, int title) {
         host.findViewById(R.id.bar_more).performClick();
         android.view.Menu menu =
                 org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu().getMenu();
         assertEquals(1, menu.size());
-        assertEquals(host.getString(R.string.compose_discard), menu.getItem(0).getTitle());
+        assertEquals(host.getString(title), menu.getItem(0).getTitle());
         menu.performIdentifierAction(menu.getItem(0).getItemId(), 0);
+    }
+
+    /** The dialog asks {@code question}, its button saying {@code answer}. */
+    private static void assertAsks(MainActivity host, String question, int answer) {
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull("a dialog asks", dialog);
+        assertEquals(question, shadowOf(dialog).getMessage().toString());
+        assertEquals(
+                host.getString(answer),
+                dialog.getButton(DialogInterface.BUTTON_POSITIVE).getText().toString());
+    }
+
+    /** What was never saved is discarded, a draft is deleted. */
+    @Test
+    public void theMenuSaysDiscardThenDeleteDraftOnceSaved() {
+        MainActivity host = start().get();
+        type(host);
+        pick(host, R.string.compose_discard);
+        assertAsks(host, "Discard this message?", R.string.compose_discard);
+        press(DialogInterface.BUTTON_NEGATIVE);
+
+        host.compose.saveDraft();
+        settled(host);
+        pick(host, R.string.compose_draft_delete);
+        assertAsks(host, "Delete this draft?", R.string.message_delete);
+        press(DialogInterface.BUTTON_NEGATIVE);
+        assertEquals(1, listed("Drafts").size());
+    }
+
+    /** Deleted from the list, a draft goes out at once, as from the composer. */
+    @Test
+    public void aDraftDeletedFromTheListIsUploaded() throws Exception {
+        MailFixtures.draft(context, App.of(context).pimdir(), JANE, "Lunch");
+        MailFixtures.draft(context, App.of(context).pimdir(), JANE, "Dinner");
+        MailFixtures.draft(context, App.of(context).pimdir(), JANE, "Supper");
+        MainActivity host = start().get();
+        upload();
+
+        delete(host, listed("Drafts").subList(0, 1));
+        assertAsks(host, "Delete this draft?", R.string.message_delete);
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(2, listed("Drafts").size());
+        assertEquals(1, listed("Trash").size());
+        assertNotNull("deleted", upload());
+
+        delete(host, listed("Drafts"));
+        assertAsks(host, "Delete these 2 drafts?", R.string.message_delete);
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(3, listed("Trash").size());
+        assertNotNull("both deleted", upload());
+    }
+
+    /** Any other message deleted waits for the next sync, and is no draft. */
+    @Test
+    public void aMessageDeletedFromTheListWaitsForTheSync() throws Exception {
+        received();
+        MainActivity host = start().get();
+        upload();
+        delete(host, listed("INBOX"));
+        assertAsks(host, "Delete this message?", R.string.message_delete);
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(List.of(), listed("INBOX"));
+        assertNull(upload());
+    }
+
+    /** Draft and message together are asked about as messages. */
+    @Test
+    public void aDraftAmongMessagesIsAskedAboutAsAMessage() throws Exception {
+        received();
+        MailFixtures.draft(context, App.of(context).pimdir(), JANE, "Lunch");
+        MainActivity host = start().get();
+        upload();
+        List<MailStore.StoredMessage> both = new ArrayList<>(listed("INBOX"));
+        both.addAll(listed("Drafts"));
+        delete(host, both);
+        assertAsks(host, "Delete these 2 messages?", R.string.message_delete);
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertNotNull("the draft", upload());
+    }
+
+    private void received() throws Exception {
+        MailFixtures.received(
+                App.of(context).pimdir(), store().collectionOf(JANE, "INBOX"), "one", false);
+    }
+
+    private static void delete(MainActivity host, List<MailStore.StoredMessage> messages) {
+        host.messageView.confirmDelete(messages, () -> {});
+        settled(host);
     }
 
     @Test

@@ -915,26 +915,32 @@ public final class MessageView implements FilesList.Origins {
      * Asks before deleting {@code messages}, then stages and runs {@code done}.
      *
      * <p>It counts the messages lost for good: those in the trash, which
-     * nothing brings back.
+     * nothing brings back. It names drafts as such when there is nothing else.
      */
     public void confirmDelete(List<MailStore.StoredMessage> messages, Runnable done) {
         host.io.execute(
                 () -> {
                     int lost = 0;
+                    int drafts = 0;
                     for (MailStore.StoredMessage message : messages) {
                         if (parts.mail().erases(message)) {
                             lost++;
                         }
+                        if (parts.mail().draftOf(message) != null) {
+                            drafts++;
+                        }
                     }
                     int unrestorable = lost;
+                    int asked =
+                            drafts == messages.size()
+                                    ? R.plurals.drafts_delete_confirm
+                                    : R.plurals.messages_delete_confirm;
                     host.postAlive(
                             () -> {
                                 String question =
                                         host.getResources()
                                                 .getQuantityString(
-                                                        R.plurals.messages_delete_confirm,
-                                                        messages.size(),
-                                                        messages.size());
+                                                        asked, messages.size(), messages.size());
                                 if (unrestorable > 0) {
                                     String warning =
                                             messages.size() == 1
@@ -963,7 +969,7 @@ public final class MessageView implements FilesList.Origins {
      * Stages the messages' deletion, reloads the list, runs {@code done}.
      *
      * <p>The toast says what {@link MailStager#stageDelete} staged. A delete
-     * for good goes at once, or once there is a network. An account
+     * for good and a draft's go at once, or once there is a network. An account
      * with no trash keeping no {@code \Deleted} marker is refused: the change
      * would fail once per sync forever.
      */
@@ -1008,7 +1014,7 @@ public final class MessageView implements FilesList.Origins {
                 () -> {
                     Exception failure = null;
                     MailStager.Deletion first = null;
-                    boolean erased = false;
+                    boolean owed = false;
                     for (MailStore.StoredMessage message : staged) {
                         try {
                             MailStager.Deletion deletion =
@@ -1017,7 +1023,10 @@ public final class MessageView implements FilesList.Origins {
                             if (first == null) {
                                 first = deletion;
                             }
-                            erased |= deletion == MailStager.Deletion.ERASED;
+                            owed |=
+                                    deletion == MailStager.Deletion.ERASED
+                                            || message.collection.equals(
+                                                    parts.mail().draftsOf(message.accountEmail));
                         } catch (Exception error) {
                             Log.w("pimalaya", "message delete failed: " + message.id, error);
                             if (failure == null) {
@@ -1028,7 +1037,7 @@ public final class MessageView implements FilesList.Origins {
 
                     Exception error = failure;
                     MailStager.Deletion deletion = first;
-                    boolean uploads = erased;
+                    boolean uploads = owed;
                     host.postAlive(
                             () -> {
                                 if (uploads) {

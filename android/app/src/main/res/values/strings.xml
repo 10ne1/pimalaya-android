@@ -581,6 +581,10 @@
         <item quantity="one">Delete this message?</item>
         <item quantity="other">Delete these %d messages?</item>
     </plurals>
+    <plurals name="drafts_delete_confirm">
+        <item quantity="one">Delete this draft?</item>
+        <item quantity="other">Delete these %d drafts?</item>
+    </plurals>
     <plurals name="messages_delete_unrestorable">
         <item quantity="one">%d of them is in the trash: it goes for good, from the server too.</item>
         <item quantity="other">%d of them are in the trash: they go for good, from the server too.</item>
@@ -925,7 +929,7 @@
     <string name="compose_state_unsaved">Not saved</string>
     <string name="compose_draft_failed">Could not save the draft</string>
     <string name="compose_draft_no_mailbox">%1$s has no Drafts mailbox</string>
-    <string name="compose_draft_delete">Delete this draft?</string>
+    <string name="compose_draft_delete">Delete draft</string>
     <string name="compose_draft_recovered">The message you were writing is in Drafts</string>
     <string name="compose_draft_read_only">This draft has attachments or formatting the composer cannot keep: it can only be read here</string>
     <string name="compose_not_kept">Could not keep a copy of this message on the phone: it would be lost if the app stopped</string>

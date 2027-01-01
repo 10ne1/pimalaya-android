@@ -114,7 +114,7 @@ public final class MessageCompose {
     /** Whether the message is being saved, sent or deleted, off this thread. */
     private boolean busy;
 
-    /** Whether a draft was saved or deleted since the last {@link #upload}. */
+    /** Whether a draft was saved since the last {@link #upload}. */
     private boolean owing;
 
     /**
@@ -708,24 +708,42 @@ public final class MessageCompose {
                 });
     }
 
-    /** Throws the message away, its saved draft too, asking first. */
+    /** Whether the message open is one the drafts hold, once saved included. */
+    public boolean isDraft() {
+        return opened != null && !opened.draftId.isEmpty();
+    }
+
+    /**
+     * Throws the message away, asking first: a saved one is a draft to delete,
+     * one never saved is discarded.
+     */
     public void discard() {
         if (account == null || busy) {
             return;
         }
-        boolean saved = !opened.draftId.isEmpty();
+        boolean saved = isDraft();
         if (!saved && untouched()) {
             leave();
             return;
         }
         new AlertDialog.Builder(host)
-                .setMessage(saved ? R.string.compose_draft_delete : R.string.compose_discard_confirm)
-                .setPositiveButton(R.string.compose_discard, (dialog, which) -> deleteDraft())
+                .setMessage(
+                        saved
+                                ? host.getResources()
+                                        .getQuantityString(R.plurals.drafts_delete_confirm, 1, 1)
+                                : host.getString(R.string.compose_discard_confirm))
+                .setPositiveButton(
+                        saved ? R.string.message_delete : R.string.compose_discard,
+                        (dialog, which) -> deleteDraft())
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
-    /** Deletes the saved draft, as the list does, then leaves the composer. */
+    /**
+     * Deletes the saved draft, as the list does, then leaves the composer.
+     *
+     * <p>{@link MessageView#stageDelete} asks for the upload, so none is owed.
+     */
     private void deleteDraft() {
         MailStore.StoredMessage draft = drafts.held(opened);
         if (draft == null) {
@@ -738,7 +756,7 @@ public final class MessageCompose {
                 deleted -> {
                     busy(false);
                     if (deleted) {
-                        owing = true;
+                        owing = false;
                         leave();
                     }
                 });
