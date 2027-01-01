@@ -1380,9 +1380,11 @@ public class UnsentMessageTest {
         delete(controller.get(), listed("Drafts"));
         press(DialogInterface.BUTTON_POSITIVE);
         settled(controller.get());
+        ShadowToast.reset();
         startAgain();
         assertEquals(List.of(), listed("Drafts"));
         assertFalse(file.exists());
+        assertNull("in no drafts, so not said to be", toast());
     }
 
     @Test
@@ -1472,6 +1474,7 @@ public class UnsentMessageTest {
         assertEquals(1, listed("Drafts").size());
         assertEquals(id, listed("Drafts").get(0).id);
         assertFalse(file.exists());
+        assertEquals("The message you were writing is in Drafts", toast());
     }
 
     @Test

@@ -361,7 +361,8 @@ public final class MessageCompose {
     }
 
     /**
-     * Moves the message a crash left to the drafts, saying so; opens it when it
+     * Moves the message a crash left to the drafts, saying so, but for one
+     * autosaved there and gone since; opens it when it
      * cannot be saved there, so it is never out of sight. Done after any save
      * under way, as the autosave of a screen just closed holds this message.
      */
@@ -370,7 +371,11 @@ public final class MessageCompose {
                 () ->
                         kept.recover(
                                 drafts::save,
-                                () -> host.postAlive(this::recovered),
+                                message -> {
+                                    if (drafts.held(message) != null) {
+                                        host.postAlive(this::recovered);
+                                    }
+                                },
                                 unsent ->
                                         host.postAlive(
                                                 () -> {

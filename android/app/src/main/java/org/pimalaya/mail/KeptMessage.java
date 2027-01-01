@@ -141,7 +141,10 @@ public final class KeptMessage {
      * <p>In this file's one turn, so a message begun meanwhile is kept after
      * it, never lost to it.
      */
-    void recover(Saver saver, Runnable saved, Consumer<MessageCompose.Prefill> failed) {
+    void recover(
+            Saver saver,
+            Consumer<MessageCompose.Prefill> saved,
+            Consumer<MessageCompose.Prefill> failed) {
         DISK.execute(
                 () -> {
                     MessageCompose.Prefill message;
@@ -162,7 +165,7 @@ public final class KeptMessage {
                         failed.accept(message);
                         return;
                     }
-                    saved.run();
+                    saved.accept(message);
                 });
     }
 
