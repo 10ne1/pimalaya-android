@@ -270,11 +270,12 @@ fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, Br
     Ok(out)
 }
 
-/// Whether an address has both a local part and a domain.
+/// Whether an address has a local part, with no `@` of its own but in quotes,
+/// and a domain.
 fn whole(address: &str) -> bool {
-    address
-        .rsplit_once('@')
-        .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty())
+    address.rsplit_once('@').is_some_and(|(local, domain)| {
+        !local.is_empty() && !domain.is_empty() && (local.starts_with('"') || !local.contains('@'))
+    })
 }
 
 /// The message with its `Bcc` header and that header's folded
@@ -779,6 +780,7 @@ mod tests {
             ("@example.com", "@example.com"),
             ("Bob <@example.com>", "@example.com"),
             ("@", "@"),
+            ("ann@bob@example.com", "ann@bob@example.com"),
         ] {
             let mut draft = draft();
             draft.to = to.into();
@@ -810,7 +812,7 @@ mod tests {
             assert!(compose(&draft).is_ok(), "{to}");
         }
         let mut draft = draft();
-        draft.to = "\"ann lee\"@example.com, Bob <\"b, c\"@example.com>, \
+        draft.to = "\"ann lee\"@example.com, \"a@b\"@example.com, Bob <\"b, c\"@example.com>, \
                     O'Hara+x/y=z@Sub.Example.com, root@[192.0.2.1], root@localhost"
             .into();
         let message = text(&draft);
@@ -818,6 +820,7 @@ mod tests {
             envelope(message.as_bytes()).unwrap().recipients,
             [
                 "\"ann lee\"@example.com",
+                "\"a@b\"@example.com",
                 "\"b, c\"@example.com",
                 "O'Hara+x/y=z@Sub.Example.com",
                 "root@[192.0.2.1]",
