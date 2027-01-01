@@ -749,8 +749,9 @@
         <item quantity="other">%1$d messages not sent: the server refused them. They are in the Outbox</item>
     </plurals>
     <string name="message_news_mixed">%1$d sent, %2$d refused by the server: see the Outbox</string>
-    <string name="message_news_uncertain">May have been sent: see the Outbox</string>
-    <string name="message_news_waiting">Not sent yet: it waits in the Outbox</string>
+    <string name="message_news_lost">Connection lost. It may have been sent, so it is not retried: see the Outbox</string>
+    <string name="message_news_interrupted">The app was stopped while sending. It may have been sent: see the Outbox</string>
+    <string name="message_news_waiting">Not sent yet: the app will try again by itself</string>
     <string name="message_delete_no_trash">This account names no trash mailbox, and JMAP has no marker to delete a message in place with</string>
 
     <string name="size_bytes">%d B</string>

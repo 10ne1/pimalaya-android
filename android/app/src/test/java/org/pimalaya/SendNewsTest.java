@@ -60,8 +60,11 @@ public class SendNewsTest {
     private static final String SENT = "Sent";
     private static final String REFUSED =
             "Not sent: the server refused it. It is in the Outbox";
-    private static final String UNCERTAIN = "May have been sent: see the Outbox";
-    private static final String WAITING = "Not sent yet: it waits in the Outbox";
+    private static final String LOST =
+            "Connection lost. It may have been sent, so it is not retried: see the Outbox";
+    private static final String INTERRUPTED =
+            "The app was stopped while sending. It may have been sent: see the Outbox";
+    private static final String WAITING = "Not sent yet: the app will try again by itself";
     private static final String QUEUED =
             "In the outbox; it goes out as soon as there is a network";
 
@@ -157,12 +160,17 @@ public class SendNewsTest {
                                 server,
                                 new OfflineClient()));
         boolean again = job.run(new SyncPasses(context, parts, SyncPasses.HEADLESS));
-        shadowOf(Looper.getMainLooper()).idle();
+        pass(1);
         return again;
     }
 
-    /** What was said since the last time asked, in order. */
+    private static void pass(int seconds) {
+        shadowOf(Looper.getMainLooper()).idleFor(seconds, TimeUnit.SECONDS);
+    }
+
+    /** What was said since the last time asked, in order; what comes next is counted anew. */
     private List<String> said() {
+        pass(6);
         List<String> said = new ArrayList<>();
         for (Toast toast : shadowOf((Application) context).getShownToasts()) {
             said.add(textOf(toast));
@@ -225,7 +233,7 @@ public class SendNewsTest {
         upload(new Server());
         assertEquals(
                 "the last one was not handed over",
-                List.of(SENT, UNCERTAIN, WAITING),
+                List.of(SENT, LOST, WAITING),
                 said());
         upload(new Server());
         assertEquals(List.of(SENT), said());
@@ -326,7 +334,7 @@ public class SendNewsTest {
         assertEquals(List.of(WAITING), said());
         server.reached = true;
         upload(server);
-        assertEquals(List.of(UNCERTAIN), said());
+        assertEquals(List.of(LOST), said());
     }
 
     /** Two screens alive, as a message opened from another app makes, say it once. */
@@ -393,7 +401,8 @@ public class SendNewsTest {
         assertEquals(
                 List.of(
                         "Envoyés : 1 ; refusés par le serveur : 1, dans la boîte d'envoi",
-                        "Peut-être envoyé : voir la boîte d'envoi"),
+                        "Connexion perdue. Peut-être envoyé, donc pas réessayé :"
+                                + " voir la boîte d'envoi"),
                 said());
     }
 
@@ -455,16 +464,54 @@ public class SendNewsTest {
         assertTrue("first Sending toast cancelled", shadowOf(first).isCancelled());
     }
 
-    /** At once each, a server slow to answer holding no other account's news. */
-    @Test
-    public void eachAccountsNewsIsItsOwn() {
+    /** Two accounts' messages, {@code apart} seconds from one answer to the other. */
+    private List<String> saidOfTwoAccounts(int apart) {
         String bob = "bob@example.org";
         connect(bob);
         host();
         MailFixtures.queue(mail, JANE, "m1@example.org", "One", "Mon, 5 Jan 2026 09:00:00 +0000");
         MailFixtures.queue(mail, bob, "m2@example.org", "Two", "Mon, 5 Jan 2026 09:00:00 +0000");
+        upload(
+                new Server() {
+                    @Override
+                    public String submit(MailSession session, byte[] source, String payload) {
+                        pass(apart);
+                        return super.submit(session, source, payload);
+                    }
+                });
+        return said();
+    }
+
+    @Test
+    public void messagesGoingOutTogetherAreCountedTogether() {
+        assertEquals(List.of("2 messages sent"), saidOfTwoAccounts(0));
+    }
+
+    /** The first is said at once, then counted with the next. */
+    @Test
+    public void aMessageSoonAfterAnotherJoinsIt() {
+        assertEquals(List.of(SENT, "2 messages sent"), saidOfTwoAccounts(3));
+    }
+
+    /** No slow server holds the news of what went already. */
+    @Test
+    public void messagesFarApartAreSaidEach() {
+        assertEquals(List.of(SENT, SENT), saidOfTwoAccounts(6));
+    }
+
+    /** What went unseen is not counted with what is said. */
+    @Test
+    public void whatWentWithTheAppLeftIsNotCounted() {
+        send("ann");
+        screen.pause().stop();
+        ShadowToast.reset();
         upload(new Server());
-        assertEquals(List.of(SENT, SENT), said());
+        screen.start().resume();
+        settled();
+        send("ann");
+        ShadowToast.reset();
+        upload(new Server());
+        assertEquals(List.of(SENT), said());
     }
 
     @Test
@@ -473,7 +520,7 @@ public class SendNewsTest {
         said();
         mail.outbox().handing(mail.outbox().outgoing(JANE).get(0).id);
         upload(new Server());
-        assertEquals(List.of(UNCERTAIN), said());
+        assertEquals(List.of(INTERRUPTED), said());
     }
 
     /** Takes what it is handed, but for what the recipient's name asks. */
