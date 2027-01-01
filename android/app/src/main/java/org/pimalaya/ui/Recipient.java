@@ -25,14 +25,17 @@ public record Recipient(String name, String address) {
                             + "|((?:" + QUOTED + "|[^\\s,;\"]++|\")++)",
                     Pattern.DOTALL);
 
-    /** On one line, a name only repeating the address dropped. */
+    /**
+     * On one line, a name only repeating the address dropped, one with no
+     * address taken for what was typed of it, in its quotes if it needs them.
+     */
     public Recipient {
         name = name.replaceAll("[\\s\\p{Cntrl}]+", " ").trim();
         address = address.trim();
         if (name.equalsIgnoreCase(address)) {
             name = "";
         } else if (address.isEmpty()) {
-            address = name;
+            address = spelled(name);
             name = "";
         }
     }
@@ -74,15 +77,22 @@ public record Recipient(String name, String address) {
     @Override
     public String toString() {
         if (name.isEmpty()) {
-            return address.chars().anyMatch(Character::isWhitespace)
+            return address.chars().anyMatch(Recipient::blank)
                     ? "<" + address + ">"
                     : address;
         }
+        return spelled(name) + " <" + address + ">";
+    }
+
+    /** A name as it is, or in quotes with any of the list's own characters. */
+    private static String spelled(String name) {
         boolean bare = name.chars().noneMatch(character -> "\"\\,;<>".indexOf(character) >= 0);
-        return (bare ? name : "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"")
-                + " <"
-                + address
-                + ">";
+        return bare ? name : "\"" + name.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
+    /** Whether a character may part two words, on Android's own reading too. */
+    private static boolean blank(int character) {
+        return Character.isWhitespace(character) || Character.isSpaceChar(character);
     }
 
     /** A name with its quotes gone and its escapes undone. */
