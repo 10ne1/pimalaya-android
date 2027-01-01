@@ -1200,6 +1200,15 @@ public class MainActivity extends Host
         super.onPause();
     }
 
+    /** Autosaves the message being written, but for a rotation, which opens it again. */
+    @Override
+    protected void onStop() {
+        if (!isChangingConfigurations()) {
+            compose.left();
+        }
+        super.onStop();
+    }
+
     /**
      * Catches up with the background check on return.
      *

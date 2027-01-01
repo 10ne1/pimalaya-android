@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.util.Base64;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -182,7 +183,12 @@ public final class KeptMessage {
                             .put("inReplyTo", message.inReplyTo)
                             .put("references", message.references)
                             .put("draftCollection", message.draftCollection)
-                            .put("draftId", message.draftId);
+                            .put("draftId", message.draftId)
+                            .put("autosavedAt", message.autosavedAt)
+                            .put("stored", message.stored)
+                            .put(
+                                    "original",
+                                    Base64.getEncoder().encodeToString(message.original));
             if (message.parent != null) {
                 content.put("parentCollection", message.parent.collection)
                         .put("parentId", message.parent.id);
@@ -208,6 +214,9 @@ public final class KeptMessage {
         message.references = read.getString("references");
         message.draftCollection = read.optString("draftCollection", "");
         message.draftId = read.optString("draftId", "");
+        message.autosavedAt = read.optLong("autosavedAt");
+        message.stored = read.optBoolean("stored");
+        message.original = Base64.getDecoder().decode(read.optString("original", ""));
         message.parentCollection = read.optString("parentCollection", "");
         message.parentId = read.optString("parentId", "");
         return message;

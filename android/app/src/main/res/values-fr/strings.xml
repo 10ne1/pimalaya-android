@@ -793,12 +793,15 @@
     <string name="compose_more">Autres actions</string>
     <string name="compose_draft_ask">Enregistrer dans les brouillons ?</string>
     <string name="compose_draft_kept">Sinon, le brouillon reste tel qu\'il a été enregistré.</string>
+    <string name="compose_draft_autosaved_removed">Sinon, le brouillon enregistré automatiquement est supprimé.</string>
     <string name="compose_draft_yes">Oui</string>
     <string name="compose_draft_no">Non</string>
     <string name="compose_draft_save">Enregistrer le brouillon</string>
     <string name="compose_draft_saved">Enregistré dans les brouillons</string>
+    <string name="compose_draft_autosaved">Brouillon enregistré automatiquement</string>
     <string name="compose_draft_saved_here">Enregistré dans les brouillons de ce téléphone seulement : ce compte ne prend pas les brouillons de l\'application</string>
     <string name="compose_state_saved">Enregistré · %1$s</string>
+    <string name="compose_state_autosaved">Enregistré auto · %1$s</string>
     <string name="compose_state_unsaved">Non enregistré</string>
     <string name="compose_draft_failed">Impossible d\'enregistrer le brouillon</string>
     <string name="compose_draft_no_mailbox">%1$s n\'a pas de dossier Brouillons</string>

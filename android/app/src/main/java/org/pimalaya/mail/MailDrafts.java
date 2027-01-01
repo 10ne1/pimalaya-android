@@ -6,6 +6,7 @@ import android.util.Log;
 import org.json.JSONException;
 import org.pimalaya.R;
 import org.pimalaya.client.ComposeDraft;
+import org.pimalaya.client.Derived;
 import org.pimalaya.client.Flags;
 import org.pimalaya.client.PimdirSql;
 import org.pimalaya.client.ReopenedDraft;
@@ -17,6 +18,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * The drafts of the accounts' mailboxes, as the composer saves and reads them.
@@ -42,10 +44,60 @@ final class MailDrafts {
     }
 
     /**
-     * Saves the message among its account's drafts, in place of the version it
-     * was opened from, and makes it the version to save over next.
+     * Saves the message as its writer asked, in place of the version the
+     * drafts hold, which is enough as it is when an autosave stored this very
+     * text.
      */
     void save(MessageCompose.Prefill message) throws JSONException {
+        if (message.stored && held(message) != null) {
+            message.savedAt = message.autosavedAt;
+        } else {
+            store(message);
+            message.savedAt = System.currentTimeMillis();
+        }
+        message.savedByHand();
+    }
+
+    /**
+     * Saves the message with nobody asking, the version its writer last saved
+     * being kept in it for {@link #revert}.
+     */
+    void autosave(MessageCompose.Prefill message) throws IOException, JSONException {
+        byte[] original = message.autosavedAt > 0 ? message.original : source(held(message));
+        store(message);
+        message.original = original;
+        message.autosavedAt = System.currentTimeMillis();
+        message.stored = true;
+    }
+
+    /**
+     * Puts back the version its writer last saved in place of the autosaved
+     * one, or removes that one when there is none.
+     *
+     * <p>Byte for byte but for its {@code Message-ID}: a server may refuse one
+     * it had. An autosaved version gone since was saved, sent or deleted in
+     * another client, so nothing is put back.
+     */
+    void revert(MessageCompose.Prefill message) throws JSONException {
+        String restored = "";
+        if (held(message) != null) {
+            if (message.original.length > 0) {
+                String messageId = MailSubmit.messageId(message.from);
+                byte[] source = renamed(message.original, messageId);
+                restored = PimdirSummary.bare(messageId);
+                add(message.draftCollection, restored, source);
+            }
+            remove(message);
+        }
+        message.draftId = restored;
+        if (restored.isEmpty()) {
+            message.draftCollection = "";
+        }
+        message.savedByHand();
+    }
+
+    /** Stages the message as a new one, then the removal of the version before. */
+    private void store(MessageCompose.Prefill message) throws JSONException {
         String drafts = parts.mail().draftsOf(message.from);
         if (drafts == null) {
             throw new IllegalStateException(
@@ -72,17 +124,61 @@ final class MailDrafts {
                                         message.references,
                                         true));
         String id = PimdirSummary.bare(messageId);
-        stager().mutateAdd(
-                        drafts,
-                        id,
-                        new String(source, StandardCharsets.UTF_8),
-                        Flags.of(Flags.Marker.SEEN, Flags.Marker.DRAFT),
-                        PimdirSql.derive(PimdirSummary.MAIL, source).summary(),
-                        PimdirSummary.mailSortKey(date));
+        add(drafts, id, source);
         remove(message);
         message.draftCollection = drafts;
         message.draftId = id;
-        message.savedAt = System.currentTimeMillis();
+    }
+
+    private void add(String drafts, String id, byte[] source) throws JSONException {
+        Derived derived = PimdirSql.derive(PimdirSummary.MAIL, source);
+        stager().mutateAdd(
+                        drafts,
+                        id,
+                        source,
+                        Flags.of(Flags.Marker.SEEN, Flags.Marker.DRAFT),
+                        derived.summary(),
+                        derived.sortKey());
+    }
+
+    /** A draft's message as stored, empty for none. */
+    private byte[] source(MailStore.StoredMessage draft) throws IOException {
+        if (draft == null) {
+            return new byte[0];
+        }
+        File source = parts.mail().sourceFile(draft);
+        if (source == null) {
+            throw new IOException("draft not on the phone: " + draft.id);
+        }
+        return Files.readAllBytes(source.toPath());
+    }
+
+    /**
+     * {@code source} under another {@code Message-ID}, every other byte kept:
+     * it is read a character a byte, so 8-bit parts come back as they were.
+     */
+    static byte[] renamed(byte[] source, String messageId) {
+        String text = new String(source, StandardCharsets.ISO_8859_1);
+        StringBuilder renamed = new StringBuilder("Message-ID: " + messageId + "\r\n");
+        boolean dropping = false;
+        int at = 0;
+        while (at < text.length()) {
+            int end = text.indexOf('\n', at);
+            String line = text.substring(at, end < 0 ? text.length() : end + 1);
+            if (line.trim().isEmpty()) {
+                break;
+            }
+            boolean folded = line.startsWith(" ") || line.startsWith("\t");
+            dropping =
+                    folded ? dropping : line.toLowerCase(Locale.ROOT).startsWith("message-id:");
+            if (!dropping) {
+                renamed.append(line);
+            }
+            at += line.length();
+        }
+        return renamed.append(text, at, text.length())
+                .toString()
+                .getBytes(StandardCharsets.ISO_8859_1);
     }
 
     /**

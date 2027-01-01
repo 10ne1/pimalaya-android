@@ -35,7 +35,9 @@ import java.util.function.Consumer;
  * <p>Rich (styled, with a formatting bar, sent with its Markdown) or plain.
  * What is typed is kept on the phone meanwhile ({@link KeptMessage}), for a
  * crash. It becomes a draft of the account's mailbox ({@link MailDrafts}) when
- * its writer says so: by the bar's button, or asked as the composer is left.
+ * its writer says so, by the bar's button or asked as the composer is left, and
+ * by itself after a pause in the typing or when the app is left. What was only
+ * autosaved is still asked about, and a no puts back what its writer last saved.
  * Sending queues, offline too; both go out right after ({@link #upload}). The
  * account is fixed once opened (a server checks the sender), so with several
  * the picker comes first.
@@ -52,6 +54,9 @@ public final class MessageCompose {
     /** How soon after a change the bar tells whether it is saved. */
     private static final long STATE_MILLIS = 300;
 
+    /** The pause in the typing after which the message is autosaved. */
+    private static final long AUTOSAVE_MILLIS = 30_000;
+
     /** Saves drafts one at a time across screens so rotation never cuts one. */
     private static final ExecutorService SAVES =
             Executors.newSingleThreadExecutor(
@@ -67,17 +72,40 @@ public final class MessageCompose {
     /** The draft save currently in flight, or null. */
     private static InFlight saving;
 
+    /** What a save does to the drafts. */
+    private enum Kind {
+        /** Saves the message, as its writer asked. */
+        SAVE,
+        /** Saves it with nobody asking ({@link MailDrafts#autosave}). */
+        AUTOSAVE,
+        /** Puts back what its writer last saved ({@link MailDrafts#revert}). */
+        REVERT
+    }
+
     /** One draft save shared with a screen replacing the one that began it. */
     private static final class InFlight {
+        final Kind kind;
         final Prefill message;
         final boolean uploads;
+
+        /** Whether nobody asked for it, so the bar's buttons go on answering. */
+        final boolean quiet;
+
         MessageCompose screen;
         Runnable then;
         boolean done;
         Exception failure;
 
-        InFlight(MessageCompose screen, Prefill message, boolean uploads, Runnable then) {
+        InFlight(
+                MessageCompose screen,
+                Kind kind,
+                boolean quiet,
+                Prefill message,
+                boolean uploads,
+                Runnable then) {
             this.screen = screen;
+            this.kind = kind;
+            this.quiet = quiet;
             this.message = message;
             this.uploads = uploads;
             this.then = then;
@@ -98,6 +126,9 @@ public final class MessageCompose {
     /** Tells in the bar whether the message is saved, soon after a change. */
     private final Runnable stating = this::showState;
 
+    /** Autosaves the message, after a pause in the typing. */
+    private final Runnable autosaving = this::autosave;
+
     /** Whether {@link #stating} is on its way. */
     private boolean stateDue;
 
@@ -112,6 +143,24 @@ public final class MessageCompose {
 
     /** Whether the message is being saved, sent or deleted, off this thread. */
     private boolean busy;
+
+    /** Whether {@link #busy} is for an autosave, which holds no button. */
+    private boolean quiet;
+
+    /** What was asked during an autosave, done once it ends; null for nothing. */
+    private Runnable next;
+
+    /** The text last autosaved over {@link #opened}; null for none. */
+    private Prefill autosaved;
+
+    /** Whether a failure to autosave this message was told, once being enough. */
+    private boolean autosaveFailed;
+
+    /** Whether the app is off the screen, where Android shows no toast. */
+    private boolean away;
+
+    /** Whether an autosave is still to be told, once back on the screen. */
+    private boolean untold;
 
     /** Whether a draft was saved since the last {@link #upload}. */
     private boolean owing;
@@ -176,11 +225,53 @@ public final class MessageCompose {
 
         String draftId = "";
 
-        /** When that draft was saved, in epoch milliseconds; 0 for unknown. */
+        /** When its writer saved that draft, in epoch milliseconds; 0 for unknown. */
         long savedAt;
+
+        /** When that draft was autosaved; 0 for one its writer saved. */
+        long autosavedAt;
+
+        /** Whether the draft autosaved holds this very text. */
+        boolean stored;
+
+        /**
+         * The draft an autosave replaced, as its writer last saved it; empty
+         * when there was none.
+         */
+        byte[] original = new byte[0];
 
         /** Whether it was being written before, so it has something to lose. */
         boolean resumed;
+
+        /** The draft held is its writer's from here on, no longer an autosave's. */
+        void savedByHand() {
+            autosavedAt = 0;
+            stored = false;
+            original = new byte[0];
+        }
+
+        /** Whether its writer ever saved it, an autosave not counting. */
+        boolean isSavedByHand() {
+            return autosavedAt > 0 ? original.length > 0 : !draftId.isEmpty();
+        }
+
+        /** Goes on over the draft {@code saved} is, the text left alone. */
+        void over(Prefill saved) {
+            draftCollection = saved.draftCollection;
+            draftId = saved.draftId;
+            autosavedAt = saved.autosavedAt;
+            original = saved.original;
+        }
+
+        /** Whether {@code other} says the same. */
+        boolean reads(Prefill other) {
+            return to.equals(other.to)
+                    && cc.equals(other.cc)
+                    && bcc.equals(other.bcc)
+                    && subject.equals(other.subject)
+                    && body.equals(other.body)
+                    && Objects.equals(rich, other.rich);
+        }
 
         /** Whether it says nothing at all. */
         boolean isBlank() {
@@ -303,25 +394,28 @@ public final class MessageCompose {
 
     /**
      * Moves the message a crash left to the drafts, saying so; opens it when it
-     * cannot be saved there, so it is never out of sight.
+     * cannot be saved there, so it is never out of sight. Done after any save
+     * under way, as the autosave of a screen just closed holds this message.
      */
     public void recoverUnsent() {
-        kept.recover(
-                drafts::save,
+        SAVES.execute(
                 () ->
-                        host.postAlive(
-                                () -> {
-                                    upload.run();
-                                    host.toast(host.getString(R.string.compose_draft_recovered));
-                                    mailList.reload();
-                                }),
-                unsent ->
-                        host.postAlive(
-                                () -> {
-                                    if (!writing) {
-                                        resume(unsent);
-                                    }
-                                }));
+                        kept.recover(
+                                drafts::save,
+                                () -> host.postAlive(this::recovered),
+                                unsent ->
+                                        host.postAlive(
+                                                () -> {
+                                                    if (!writing) {
+                                                        resume(unsent);
+                                                    }
+                                                })));
+    }
+
+    private void recovered() {
+        upload.run();
+        host.toast(host.getString(R.string.compose_draft_recovered));
+        mailList.reload();
     }
 
     /**
@@ -362,7 +456,7 @@ public final class MessageCompose {
         if (done) {
             finishSave(active, this::keep);
         } else {
-            busy(true);
+            hold(active);
         }
     }
 
@@ -371,26 +465,62 @@ public final class MessageCompose {
         if (!writing || opened == null) {
             return;
         }
+        quiet = false;
         busy(false);
+        Runnable asked = next;
+        next = null;
         if (save.failure != null) {
             Log.w("pimalaya", "draft not saved", save.failure);
-            host.showError(save.failure, R.string.compose_draft_failed);
+            if (!save.quiet) {
+                host.showError(save.failure, R.string.compose_draft_failed);
+            } else if (!autosaveFailed && !away) {
+                autosaveFailed = true;
+                host.toast(host.getString(R.string.compose_draft_failed));
+            }
             keptContent = null;
             keep();
+            if (asked != null) {
+                asked.run();
+            }
             return;
         }
-        opened = save.message;
-        loaded = save.message.body;
+        if (save.kind == Kind.SAVE) {
+            opened = save.message;
+            loaded = save.message.body;
+            autosaved = null;
+        } else {
+            opened.over(save.message);
+            autosaved = save.kind == Kind.AUTOSAVE ? save.message : null;
+        }
         keptContent = "";
         owing = true;
         showState();
-        host.toast(
-                host.getString(
-                        save.uploads
-                                ? R.string.compose_draft_saved
-                                : R.string.compose_draft_saved_here));
+        if (save.kind == Kind.SAVE) {
+            host.toast(
+                    host.getString(
+                            save.uploads
+                                    ? R.string.compose_draft_saved
+                                    : R.string.compose_draft_saved_here));
+        } else if (save.kind == Kind.AUTOSAVE) {
+            untold = true;
+            tell();
+        }
         mailList.reload();
         then.run();
+        if (away) {
+            uploadDrafts();
+        }
+        if (asked != null) {
+            asked.run();
+        }
+    }
+
+    /** Says the message was autosaved, once the app is on the screen. */
+    private void tell() {
+        if (untold && !away) {
+            untold = false;
+            host.toast(host.getString(R.string.compose_draft_autosaved));
+        }
     }
 
     private void resume(Prefill unsent) {
@@ -432,6 +562,7 @@ public final class MessageCompose {
         }
         prefill.draftCollection = "";
         prefill.draftId = "";
+        prefill.savedByHand();
         if (accounts.size() == 1) {
             open(accounts.get(0), prefill);
             return;
@@ -473,8 +604,13 @@ public final class MessageCompose {
 
         keptContent = null;
         keepFailed = false;
+        autosaved = prefill.stored ? typed() : null;
+        autosaveFailed = false;
+        quiet = false;
+        next = null;
         busy(false);
         write();
+        autosaveLater();
     }
 
     /** Whether a message is open, to be opened again on a screen made anew. */
@@ -500,7 +636,51 @@ public final class MessageCompose {
         writing = false;
         onWriting.accept(false);
         host.main.removeCallbacks(keeping);
+        host.main.removeCallbacks(autosaving);
         uploadDrafts();
+    }
+
+    /** Autosaves once nothing was typed for a while. */
+    private void autosaveLater() {
+        host.main.removeCallbacks(autosaving);
+        host.main.postDelayed(autosaving, AUTOSAVE_MILLIS);
+    }
+
+    /**
+     * Saves the message to the drafts with nobody asking, if it says anything
+     * new; typed back to what its writer last saved, that is put back instead.
+     */
+    private void autosave() {
+        host.main.removeCallbacks(autosaving);
+        if (!writing) {
+            return;
+        }
+        if (busy) {
+            autosaveLater();
+            return;
+        }
+        if (untouched()) {
+            if (opened.autosavedAt > 0) {
+                run(Kind.REVERT, true, typed(), this::keep);
+            }
+            return;
+        }
+        Prefill message = typed();
+        if (message.stored || message.isBlank() || !drafts.keeps(account.email)) {
+            return;
+        }
+        run(Kind.AUTOSAVE, true, message, this::keep);
+    }
+
+    /**
+     * Whether {@code action} has to wait: until an autosave ends, which then
+     * does it, or for good while the message is worked on otherwise.
+     */
+    private boolean waits(Runnable action) {
+        if (busy && quiet) {
+            next = action;
+        }
+        return busy;
     }
 
     /** Sends the drafts out, if one changed. */
@@ -516,12 +696,16 @@ public final class MessageCompose {
         write();
     }
 
-    /** Keeps what the fields say, if it changed; nothing for one untouched. */
+    /**
+     * Keeps what the fields say, if it changed; nothing for one untouched,
+     * unless an autosaved draft is still to be put back as it was.
+     */
     private void keep() {
         if (!writing || busy) {
             return;
         }
-        String content = untouched() ? null : KeptMessage.content(typed());
+        String content =
+                untouched() && opened.autosavedAt == 0 ? null : KeptMessage.content(typed());
         if (Objects.equals(content, keptContent)) {
             return;
         }
@@ -559,6 +743,9 @@ public final class MessageCompose {
         typed.draftCollection = opened.draftCollection;
         typed.draftId = opened.draftId;
         typed.savedAt = opened.savedAt;
+        typed.autosavedAt = opened.autosavedAt;
+        typed.original = opened.original;
+        typed.stored = autosaved != null && typed.reads(autosaved);
         return typed;
     }
 
@@ -573,10 +760,21 @@ public final class MessageCompose {
         kept.settle();
     }
 
+    /** Autosaves the message, the app having left the screen. */
+    public void left() {
+        away = true;
+        if (!waits(this::autosave)) {
+            autosave();
+        }
+    }
+
     /** Goes on keeping what is typed, back on the screen. */
     public void resumed() {
+        away = false;
+        tell();
         if (writing) {
             write();
+            autosaveLater();
         }
     }
 
@@ -596,14 +794,14 @@ public final class MessageCompose {
     /**
      * Goes on with {@code then} once the open message may go: at once when it
      * is as it was opened or saved, else as its writer answers, saved to the
-     * drafts, let go, or, cancelled, not at all.
+     * drafts, let go, or, cancelled, not at all. An autosave is no answer.
      */
     private void settle(Runnable then) {
-        if (busy) {
+        if (waits(() -> settle(then))) {
             return;
         }
         if (untouched()) {
-            then.run();
+            revert(then);
             return;
         }
         AlertDialog.Builder ask =
@@ -614,18 +812,32 @@ public final class MessageCompose {
                     .show();
             return;
         }
-        if (!opened.draftId.isEmpty()) {
+        if (opened.isSavedByHand()) {
             ask.setMessage(R.string.compose_draft_kept);
+        } else if (opened.autosavedAt > 0) {
+            ask.setMessage(R.string.compose_draft_autosaved_removed);
         }
         ask.setTitle(R.string.compose_draft_ask)
                 .setPositiveButton(R.string.compose_draft_yes, (dialog, which) -> save(then))
-                .setNeutralButton(R.string.compose_draft_no, (dialog, which) -> then.run())
+                .setNeutralButton(R.string.compose_draft_no, (dialog, which) -> revert(then))
                 .show();
+    }
+
+    /** Lets what was typed go, an autosave of it included, then {@code then}. */
+    private void revert(Runnable then) {
+        if (waits(() -> revert(then))) {
+            return;
+        }
+        if (opened.autosavedAt == 0) {
+            then.run();
+            return;
+        }
+        run(Kind.REVERT, false, typed(), then);
     }
 
     /** Saves the message to the drafts and stays on it. */
     public void saveDraft() {
-        if (account == null || busy || !savable(untouched())) {
+        if (account == null || waits(this::saveDraft) || !savable(untouched())) {
             return;
         }
         save(this::keep);
@@ -633,11 +845,14 @@ public final class MessageCompose {
 
     /** Whether a save has anything new to store. */
     private boolean savable(boolean untouched) {
-        return !untouched || opened.draftId.isEmpty() && !opened.isBlank();
+        return !untouched || !opened.isSavedByHand() && !opened.isBlank();
     }
 
     /** Has the bar tell whether the message is saved, once for many changes. */
     private void changed() {
+        if (writing) {
+            autosaveLater();
+        }
         if (writing && !stateDue) {
             stateDue = true;
             host.main.postDelayed(stating, STATE_MILLIS);
@@ -646,8 +861,8 @@ public final class MessageCompose {
 
     /**
      * Tells in the bar what is open: a draft or a new message, when it was
-     * saved or that it is not, nothing being said of one still as it opened,
-     * and the save button inert with nothing new to save.
+     * saved or autosaved or that it is not, nothing being said of one still as
+     * it opened, and the save button inert with nothing new to save.
      */
     public void showState() {
         host.main.removeCallbacks(stating);
@@ -658,9 +873,14 @@ public final class MessageCompose {
         boolean draft = !opened.draftId.isEmpty();
         boolean untouched = untouched();
         String state = "";
-        if (!untouched) {
+        if (!untouched && opened.autosavedAt > 0 && typed().stored) {
+            state =
+                    host.getString(
+                            R.string.compose_state_autosaved,
+                            Dates.brief(host, opened.autosavedAt));
+        } else if (!untouched) {
             state = host.getString(R.string.compose_state_unsaved);
-        } else if (draft && opened.savedAt > 0) {
+        } else if (opened.isSavedByHand() && opened.savedAt > 0) {
             state =
                     host.getString(
                             R.string.compose_state_saved, Dates.brief(host, opened.savedAt));
@@ -673,17 +893,23 @@ public final class MessageCompose {
         line.setText(state);
         line.setVisibility(state.isEmpty() ? View.GONE : View.VISIBLE);
         View save = host.findViewById(R.id.bar_draft);
-        save.setEnabled(!busy && savable(untouched));
+        save.setEnabled((!busy || quiet) && savable(untouched));
         save.setAlpha(save.isEnabled() ? 1f : 0.4f);
     }
 
     /** Saves the message to the drafts, then goes on with {@code then}. */
     private void save(Runnable then) {
-        Prefill message = typed();
+        if (!waits(() -> save(then))) {
+            run(Kind.SAVE, false, typed(), then);
+        }
+    }
+
+    /** Changes the drafts by {@code message}, then goes on with {@code then}. */
+    private void run(Kind kind, boolean quiet, Prefill message, Runnable then) {
         boolean uploads = account.server(PimDomain.MAIL).info().filesDrafts();
         keep();
-        busy(true);
-        InFlight current = new InFlight(this, message, uploads, then);
+        InFlight current = new InFlight(this, kind, quiet, message, uploads, then);
+        hold(current);
         synchronized (SAVE_LOCK) {
             saving = current;
         }
@@ -691,13 +917,17 @@ public final class MessageCompose {
                 () -> {
                     Exception failure = null;
                     try {
-                        drafts.save(message);
+                        switch (kind) {
+                            case SAVE -> drafts.save(message);
+                            case AUTOSAVE -> drafts.autosave(message);
+                            case REVERT -> drafts.revert(message);
+                        }
                         kept.keep(KeptMessage.content(message), error -> {});
                     } catch (Exception error) {
                         failure = error;
                     }
                     MessageCompose target;
-                    Runnable next;
+                    Runnable after;
                     synchronized (SAVE_LOCK) {
                         if (saving == current) {
                             saving = null;
@@ -705,9 +935,9 @@ public final class MessageCompose {
                         current.done = true;
                         current.failure = failure;
                         target = current.screen;
-                        next = current.then;
+                        after = current.then;
                     }
-                    target.host.postAlive(() -> target.finishSave(current, next));
+                    target.host.postAlive(() -> target.finishSave(current, after));
                 });
     }
 
@@ -721,7 +951,7 @@ public final class MessageCompose {
      * one never saved is discarded.
      */
     public void discard() {
-        if (account == null || busy) {
+        if (account == null || waits(this::discard)) {
             return;
         }
         boolean saved = isDraft();
@@ -748,6 +978,9 @@ public final class MessageCompose {
      * <p>{@link MessageView#stageDelete} asks for the upload, so none is owed.
      */
     private void deleteDraft() {
+        if (waits(this::deleteDraft)) {
+            return;
+        }
         MailStore.StoredMessage draft = drafts.held(opened);
         if (draft == null) {
             leave();
@@ -763,6 +996,16 @@ public final class MessageCompose {
                         leave();
                     }
                 });
+    }
+
+    /** Waits for {@code save}, holding the bar's buttons if it was asked for. */
+    private void hold(InFlight save) {
+        quiet = save.quiet;
+        if (quiet) {
+            busy = true;
+        } else {
+            busy(true);
+        }
     }
 
     /** Holds the bar's buttons while the message is worked on elsewhere. */
@@ -823,7 +1066,7 @@ public final class MessageCompose {
     }
 
     private void send(boolean wait) {
-        if (account == null || busy) {
+        if (account == null || waits(() -> send(wait))) {
             return;
         }
         if (recipients(R.id.compose_to).isEmpty()
@@ -888,6 +1131,7 @@ public final class MessageCompose {
                                 if (outcome != null) {
                                     keptContent = null;
                                     write();
+                                    autosaveLater();
                                     host.showError(outcome, R.string.compose_failed);
                                     return;
                                 }
