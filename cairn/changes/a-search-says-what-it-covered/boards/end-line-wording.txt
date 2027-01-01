@@ -1,0 +1,11 @@
+Search end line, other cases (hidden when the search is complete):
+
+Several accounts short: Mail before 1 May on 2 accounts is not on the phone yet
+
+The floor is the account's own bound: Mail before 1 May on alex@example.org is not kept on the phone
+
+A round still open: Still syncing (prefixed with a dot before a date line when both hold)
+
+Unindexed in scope: Search is catching up on 40 new messages
+
+Bodies not on the phone: 1 message searched by subject and sender only (plural as drawn)

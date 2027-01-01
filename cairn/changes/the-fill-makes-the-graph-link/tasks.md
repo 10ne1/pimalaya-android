@@ -11,4 +11,5 @@ change: the-fill-makes-the-graph-link
 - [x] Tests, seen failing first: the pass after a fill asks for a delta from the link; no link step on another backend, off Wi-Fi, or again after a failure; a pass meeting the round under way waits, then asks for the changes
 - [x] CHANGELOG
 - [ ] Device check by the owner: add a Microsoft account, leave the app open on Wi-Fi until the dock goes and a minute more (the links are made after the older mail, with no dock of their own), then pull: the pass is as short as the second one
-- [ ] Fold into spec/mail.md, log
+- [x] Fold into spec/mail.md (2027-01-01)
+- [ ] Log, once the device check is done
