@@ -901,25 +901,28 @@ public final class MessageCompose {
                         target = current.screen;
                         after = current.then;
                     }
+                    boolean written = failure == null;
                     target.ended(
-                            failure == null && !target.host.isChangingConfigurations(),
-                            () -> target.finishSave(current, after));
+                            () -> target.finishSave(current, after),
+                            () -> {
+                                synchronized (SAVE_LOCK) {
+                                    if (saving == current) {
+                                        saving = null;
+                                    }
+                                }
+                                if (written && !target.host.isChangingConfigurations()) {
+                                    target.upload.run();
+                                }
+                            });
                 });
     }
 
     /**
-     * Goes on with {@code then} on the main thread; the screen gone, {@code
-     * uploads} says whether what was written is to go out all the same.
+     * Goes on with {@code then} on the main thread, or with {@code gone} when
+     * the screen is no more.
      */
-    private void ended(boolean uploads, Runnable then) {
-        host.main.post(
-                () -> {
-                    if (!host.isDestroyed()) {
-                        then.run();
-                    } else if (uploads) {
-                        upload.run();
-                    }
-                });
+    private void ended(Runnable then, Runnable gone) {
+        host.main.post(() -> (host.isDestroyed() ? gone : then).run());
     }
 
     /** Whether the message open is one the drafts hold, once saved included. */
@@ -1106,7 +1109,6 @@ public final class MessageCompose {
 
                     Exception outcome = failure;
                     ended(
-                            outcome == null,
                             () -> {
                                 busy(false);
                                 if (outcome != null) {
@@ -1138,6 +1140,11 @@ public final class MessageCompose {
                                             mailList::reload);
                                 } else {
                                     mailList.reload();
+                                }
+                            },
+                            () -> {
+                                if (outcome == null) {
+                                    upload.run();
                                 }
                             });
                 });
