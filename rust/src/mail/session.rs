@@ -1128,7 +1128,8 @@ pub struct Refused {
     pub permanent: bool,
     /// The whole message went over and no verdict came back.
     pub uncertain: bool,
-    /// 401 for a credential the server refused, else none.
+    /// The HTTP status answered, 401 for a credential SMTP refused, else
+    /// none.
     pub status: Option<u16>,
 }
 
@@ -1157,7 +1158,7 @@ impl Refused {
             message: err.to_string(),
             permanent,
             uncertain,
-            status: None,
+            status: err.status,
         }
     }
 }
@@ -1361,6 +1362,22 @@ mod tests {
         let refused = Refused::http(failed, false, refused_by_api);
 
         assert!(parked_uncertain(&refused), "{}", refused.message);
+    }
+
+    /// The app tells a server's error from a lost connection by its status,
+    /// and a sign-in refused after the session opened.
+    #[test]
+    fn a_failed_send_keeps_its_status() {
+        for status in [401, 502] {
+            let answered = BridgeError {
+                message: "answered".into(),
+                status: Some(status),
+                ..Default::default()
+            };
+            let refused = Refused::http(answered.into(), false, refused_by_api);
+            assert_eq!(refused.status, Some(status));
+            assert_eq!(parked_uncertain(&refused), status == 502);
+        }
     }
 
     /// Graph answered its 202 and the connection dropped before the body:
