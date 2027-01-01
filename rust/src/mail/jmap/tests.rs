@@ -426,19 +426,23 @@ fn answered(refusal: Option<Value>) -> JmapEmailSubmissionSetOutput {
 fn a_sender_the_server_refuses_is_refused_for_good() {
     let refusal = json!({ "type": "forbiddenFrom", "description": "Not yours" });
 
-    let refused = submission_outcome(answered(Some(refusal))).unwrap_err();
+    let refused = submission_outcome(answered(Some(refusal)))
+        .unwrap_err()
+        .error;
 
     assert_eq!(refused.status, Some(REFUSED));
     assert_eq!(
         refused.message,
         "The server refused to send the message: JMAP forbiddenFrom: Not yours"
     );
-    assert_eq!(submission_outcome(answered(None)).unwrap(), None, "sent");
+    assert_eq!(submission_outcome(answered(None)).ok(), Some(None), "sent");
 }
 
 #[test]
 fn a_rate_limit_waits_for_the_next_drain() {
-    let failed = submission_outcome(answered(Some(json!({ "type": "rateLimit" })))).unwrap_err();
+    let failed = submission_outcome(answered(Some(json!({ "type": "rateLimit" }))))
+        .unwrap_err()
+        .error;
 
     assert_eq!(failed.status, None);
     assert!(!failed.refused);
@@ -451,7 +455,7 @@ fn a_rate_limit_waits_for_the_next_drain() {
         created: BTreeMap::new(),
         ..nothing
     };
-    let empty = submission_outcome(nothing).unwrap_err();
+    let empty = submission_outcome(nothing).unwrap_err().error;
     assert_eq!(empty.status, None, "answered with nothing");
 }
 
@@ -468,6 +472,23 @@ fn a_submission_whose_answer_never_came_keeps_its_draft() {
 
     assert!(!submission_failure(lost(), false).unwrap_err().taken);
     assert!(submission_failure(Ok(Ok(answered(None))), true).is_ok());
+}
+
+/// So does one the server handed on and heard nothing of: said of the
+/// submission or of the whole call.
+#[test]
+fn a_submission_the_server_cannot_tell_of_is_taken() {
+    let partial = json!({ "type": "serverPartialFail", "description": "no answer after DATA" });
+    let failed = submission_outcome(answered(Some(partial))).unwrap_err();
+    assert!(failed.taken);
+    assert_eq!(failed.error.status, None);
+
+    let failed = submission_outcome(answered(Some(json!({ "type": "serverFail" })))).unwrap_err();
+    assert!(!failed.taken, "nothing changed");
+
+    let method = |err| submission_taken(&JmapEmailSubmissionSetError::Method(err));
+    assert!(method(JmapMethodError::ServerPartialFail));
+    assert!(!method(JmapMethodError::ServerFail { description: None }));
 }
 
 #[test]

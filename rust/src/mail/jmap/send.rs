@@ -70,7 +70,7 @@ pub enum JmapSendReply {
 ///
 /// What no later pass changes is refused for good before anything is
 /// written ([`send_plan`]). Only the submission's own call may have sent it
-/// ([`SendFailure::taken`]): a submission never answered keeps its draft,
+/// ([`SendFailure::taken`]): a submission with no verdict keeps its draft,
 /// one refused destroys it.
 pub async fn jmap_send(
     io: Io<JmapSendCall>,
@@ -125,7 +125,8 @@ pub async fn jmap_send(
             }
             Ok(())
         }
-        Err(err) => {
+        Err(failure) if failure.taken => Err(failure),
+        Err(failure) => {
             let JmapSendReply::Destroy(destroyed) =
                 call(io, JmapSendAsk::Destroy(email.clone())).await
             else {
@@ -134,7 +135,7 @@ pub async fn jmap_send(
             if let Err(err) = destroyed {
                 warn!("draft {email} left behind: {err}");
             }
-            Err(SendFailure::unsent(err))
+            Err(failure)
         }
     }
 }
