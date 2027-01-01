@@ -832,17 +832,27 @@ public final class MessageCompose {
         run(Kind.REVERT, false, typed(), then);
     }
 
-    /** Saves the message to the drafts and stays on it. */
+    /**
+     * Saves the message to the drafts and stays on it. Asked during an
+     * autosave, it makes the draft its writer's once that ends.
+     */
     public void saveDraft() {
-        if (account == null || waits(this::saveDraft) || !savable(untouched())) {
+        if (account == null
+                || waits(() -> save(this::keep))
+                || !savable(untouched(), autosaveHolds())) {
             return;
         }
         save(this::keep);
     }
 
-    /** Whether a save has anything new to store. */
-    private boolean savable(boolean untouched) {
-        return !untouched || !opened.isSavedByHand() && !opened.isBlank();
+    /** Whether a save has anything new to store, an autosave counting as one. */
+    private boolean savable(boolean untouched, boolean autosaved) {
+        return !autosaved && (!untouched || !opened.isSavedByHand() && !opened.isBlank());
+    }
+
+    /** Whether the draft an autosave stored holds what the fields say. */
+    private boolean autosaveHolds() {
+        return opened.autosavedAt > 0 && typed().stored;
     }
 
     /** Has the bar tell whether the message is saved, once for many changes. */
@@ -869,8 +879,9 @@ public final class MessageCompose {
         }
         boolean draft = !opened.draftId.isEmpty();
         boolean untouched = untouched();
+        boolean held = !untouched && autosaveHolds();
         String state = "";
-        if (!untouched && opened.autosavedAt > 0 && typed().stored) {
+        if (held) {
             state =
                     host.getString(
                             R.string.compose_state_autosaved,
@@ -890,7 +901,7 @@ public final class MessageCompose {
         line.setText(state);
         line.setVisibility(state.isEmpty() ? View.GONE : View.VISIBLE);
         View save = host.findViewById(R.id.bar_draft);
-        save.setEnabled((!busy || quiet) && savable(untouched));
+        save.setEnabled((!busy || quiet) && savable(untouched, held));
         save.setAlpha(save.isEnabled() ? 1f : 0.4f);
     }
 

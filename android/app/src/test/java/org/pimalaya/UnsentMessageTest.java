@@ -1432,6 +1432,7 @@ public class UnsentMessageTest {
         View bar = host.findViewById(R.id.compose_bar);
         TextView line = bar.findViewById(R.id.page_state);
         assertTrue(line.getText().toString(), line.getText().toString().startsWith("Auto-saved "));
+        assertFalse("nothing new to save", host.findViewById(R.id.bar_draft).isEnabled());
         pausing(host);
         assertEquals("nothing new", id, listed("Drafts").get(0).id);
 
@@ -1465,7 +1466,13 @@ public class UnsentMessageTest {
         pausing(host);
         TextView line = host.findViewById(R.id.compose_bar).findViewById(R.id.page_state);
         assertTrue(line.getText().toString(), line.getText().toString().startsWith("Auto-saved "));
-        assertTrue("its writer may save it", host.findViewById(R.id.bar_draft).isEnabled());
+        assertFalse("nothing new to save", host.findViewById(R.id.bar_draft).isEnabled());
+
+        subject(host, "Dinner");
+        assertBar(host, R.string.message_draft, "Not saved", true);
+        subject(host, "Lunch");
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500));
+        assertFalse("typed back", host.findViewById(R.id.bar_draft).isEnabled());
 
         subject(host, "Dinner");
         assertBar(host, R.string.message_draft, "Not saved", true);
@@ -1492,6 +1499,26 @@ public class UnsentMessageTest {
         settled(host);
         assertEquals(1, store().outbox().outgoing(JANE).size());
         assertEquals(List.of(), listed("Drafts"));
+        assertEquals(Panels.MAIL, host.screen);
+    }
+
+    /** Save pressed during an autosave is its writer's answer, asked no more. */
+    @Test
+    public void savePressedDuringAnAutosaveSavesByHand() {
+        MainActivity host = start().get();
+        type(host);
+        synchronized (App.of(context).pimdir().locks().store) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31));
+            assertTrue(host.findViewById(R.id.bar_draft).isEnabled());
+            host.findViewById(R.id.bar_draft).performClick();
+        }
+        settled(host);
+        settled(host);
+        assertBar(host, R.string.message_draft, SAVED, false);
+        assertEquals(1, listed("Drafts").size());
+        ShadowDialog.reset();
+        host.compose.close();
+        assertNull(ShadowDialog.getLatestDialog());
         assertEquals(Panels.MAIL, host.screen);
     }
 
