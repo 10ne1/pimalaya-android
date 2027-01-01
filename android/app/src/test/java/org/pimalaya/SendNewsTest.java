@@ -1,6 +1,7 @@
 package org.pimalaya;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -13,6 +14,7 @@ import android.view.View;
 import android.widget.EditText;
 import android.widget.Toast;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -49,6 +51,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowNetworkCapabilities;
+import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowToast;
 
 /** What is said of a message sent, from the composer to the server's answer. */
@@ -63,7 +66,7 @@ public class SendNewsTest {
     private static final String LOST =
             "Connection lost. It may have been sent, so it is not retried: see the Outbox";
     private static final String INTERRUPTED =
-            "The app was stopped while sending. It may have been sent: see the Outbox";
+            "App stopped. It may have been sent, so it is not retried: see the Outbox";
     private static final String WAITING = "Not sent yet: the app will try again by itself";
     private static final String QUEUED =
             "In the outbox; it goes out as soon as there is a network";
@@ -489,7 +492,23 @@ public class SendNewsTest {
     /** The first is said at once, then counted with the next. */
     @Test
     public void aMessageSoonAfterAnotherJoinsIt() {
-        assertEquals(List.of(SENT, "2 messages sent"), saidOfTwoAccounts(3));
+        String bob = "bob@example.org";
+        connect(bob);
+        host();
+        MailFixtures.queue(mail, JANE, "m1@example.org", "One", "Mon, 5 Jan 2026 09:00:00 +0000");
+        MailFixtures.queue(mail, bob, "m2@example.org", "Two", "Mon, 5 Jan 2026 09:00:00 +0000");
+        List<Toast> first = new ArrayList<>();
+        upload(
+                new Server() {
+                    @Override
+                    public String submit(MailSession session, byte[] source, String payload) {
+                        pass(3);
+                        first.add(ShadowToast.getLatestToast());
+                        return super.submit(session, source, payload);
+                    }
+                });
+        assertTrue("its popup taken", shadowOf(first.get(1)).isCancelled());
+        assertEquals(List.of(SENT, "2 messages sent"), said());
     }
 
     /** No slow server holds the news of what went already. */
@@ -520,6 +539,57 @@ public class SendNewsTest {
         mail.outbox().handing(mail.outbox().outgoing(JANE).get(0).id);
         upload(new Server());
         assertEquals(List.of(INTERRUPTED), said());
+    }
+
+    /** No try is promised where the user must sign in first. */
+    @Test
+    public void aMessageWhoseSignInIsRefusedIsSaidToNeedOne() {
+        send("ann");
+        said();
+        boolean again =
+                upload(
+                        new Server() {
+                            @Override
+                            public MailSession open(Account account) {
+                                throw new PimalayaException("Authentication failed", 401);
+                            }
+                        });
+        assertFalse(again);
+        assertEquals(
+                List.of("Not sent: the server refused the sign-in. Sign in again to send it"),
+                said());
+    }
+
+    @Test
+    public void aServersErrorIsNoLostConnection() {
+        send("ann");
+        said();
+        upload(
+                new Server() {
+                    @Override
+                    public String submit(MailSession session, byte[] source, String payload) {
+                        throw new SubmissionUncertain("502 Bad Gateway", 502);
+                    }
+                });
+        assertEquals(
+                List.of(
+                        "Server error. It may have been sent, so it is not retried: see the"
+                                + " Outbox"),
+                said());
+    }
+
+    /** The phone asleep between two messages keeps them apart. */
+    @Test
+    public void messagesAcrossASleepAreSaidEach() {
+        send("ann");
+        said();
+        upload(new Server());
+        ShadowToast.reset();
+        ShadowSystemClock.simulateDeepSleep(Duration.ofHours(1));
+        send("bob");
+        ShadowToast.reset();
+        upload(new Server());
+        assertEquals(List.of(SENT), said());
     }
 
     /** Takes what it is handed, but for what the recipient's name asks. */

@@ -9,6 +9,11 @@ package org.pimalaya.client;
 public final class SubmissionUncertain extends PimalayaException {
     /** An uncertain submission, carrying the failure. */
     public SubmissionUncertain(String message) {
-        super(message);
+        this(message, null);
+    }
+
+    /** One the server answered with no verdict, its HTTP status with it. */
+    public SubmissionUncertain(String message, Integer status) {
+        super(message, status);
     }
 }

@@ -229,10 +229,10 @@ public class MailClient {
             if (reply.optBoolean("permanent")) {
                 throw new SubmissionRefused(error);
             }
+            Integer status = reply.isNull("status") ? null : reply.optInt("status");
             throw reply.optBoolean("uncertain")
-                    ? new SubmissionUncertain(error)
-                    : new PimalayaException(
-                            error, reply.has("status") ? reply.optInt("status") : null);
+                    ? new SubmissionUncertain(error, status)
+                    : new PimalayaException(error, status);
         }
         return reply.isNull("messageId") ? null : reply.optString("messageId", null);
     }

@@ -122,10 +122,18 @@ public final class SendNews {
         hear(() -> count(0, 1));
     }
 
-    /** The connection was lost with {@code messageId} handed over: it may have gone. */
-    public void lost(String messageId) {
+    /**
+     * {@code messageId} was handed over and may have gone: the server
+     * {@code answered} with no verdict, or the connection was lost.
+     */
+    public void uncertain(String messageId, boolean answered) {
         awaited.remove(messageId);
-        hear(() -> others.add(R.string.message_news_lost));
+        hear(
+                () ->
+                        others.add(
+                                answered
+                                        ? R.string.message_news_unclear
+                                        : R.string.message_news_lost));
     }
 
     /** The app was stopped while sending these: they may have gone. */
@@ -138,15 +146,19 @@ public final class SendNews {
 
     /**
      * Says that messages of {@code tried}, awaited as an upload began, wait
-     * still: once, a later try saying only what comes of it.
+     * still: once, a later try saying only what comes of it. Those of
+     * {@code signIn} wait for the user, no try being made before.
      */
-    public void waiting(Set<String> tried, Collection<String> waiting) {
-        boolean some = false;
+    public void waiting(
+            Set<String> tried, Collection<String> waiting, Collection<String> signIn) {
         for (String id : tried) {
-            some |= waiting.contains(id) && awaited.remove(id);
-        }
-        if (some) {
-            hear(() -> others.add(R.string.message_news_waiting));
+            if (waiting.contains(id) && awaited.remove(id)) {
+                int words =
+                        signIn.contains(id)
+                                ? R.string.message_news_sign_in
+                                : R.string.message_news_waiting;
+                hear(() -> others.add(words));
+            }
         }
     }
 
@@ -164,7 +176,7 @@ public final class SendNews {
 
     /** Counts a message with those before it, or anew {@link #APART_MS} after the last. */
     private void count(int taken, int turnedDown) {
-        long now = SystemClock.uptimeMillis();
+        long now = SystemClock.elapsedRealtime();
         if (now - counted > APART_MS) {
             forgetCount();
         }

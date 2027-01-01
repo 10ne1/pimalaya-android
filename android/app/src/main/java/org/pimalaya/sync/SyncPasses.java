@@ -579,6 +579,18 @@ public final class SyncPasses {
         return waiting;
     }
 
+    /** Those of {@link #waiting} whose account must sign in again first. */
+    Set<String> waitingSignIn() {
+        Set<String> waiting = new HashSet<>();
+        for (MailStore.StoredMessage message : mail.outbox().waiting()) {
+            if (SignInRefusals.refused(
+                    context, message.accountEmail, PimDomain.MAIL.id, SignInRefusals.SENDING)) {
+                waiting.add(message.id);
+            }
+        }
+        return waiting;
+    }
+
     /** Whether a pass listing nothing would have anything to do. */
     boolean owes(SyncScope scope) {
         Set<String> queued = queued(scope);
@@ -822,7 +834,7 @@ public final class SyncPasses {
                 // failure of the connection.
                 Log.w("pimalaya", "submission uncertain: " + AccountEntry.redacted(account.email), unknown);
                 mail.outbox().parkUncertain(waiting.id, unknown.getMessage());
-                news.lost(waiting.messageId);
+                news.uncertain(waiting.messageId, unknown.status != null);
                 throw unknown;
             } catch (Exception error) {
                 mail.outbox().retryOutgoing(waiting.id);
