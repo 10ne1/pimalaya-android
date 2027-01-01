@@ -310,6 +310,7 @@ fn plan(sent: Option<&str>) -> SendPlan {
         identity: "i1".into(),
         drafts: "mb-drafts".into(),
         sent: sent.map(String::from),
+        trash: None,
     }
 }
 
@@ -325,6 +326,7 @@ fn a_submission_names_its_identity_its_blind_copy_and_files_in_sent() {
     let args = submission_args(
         &plan(Some("mb-sent")),
         "email1",
+        false,
         "jane@example.com",
         &recipients(),
     );
@@ -355,7 +357,7 @@ fn a_submission_names_its_identity_its_blind_copy_and_files_in_sent() {
 
 #[test]
 fn an_account_with_no_sent_mailbox_keeps_no_copy() {
-    let args = submission_args(&plan(None), "email1", "jane@example.com", &recipients());
+    let args = submission_args(&plan(None), "email1", false, "jane@example.com", &recipients());
     let args = to_value(args).unwrap();
 
     assert_eq!(args["onSuccessDestroyEmail"], json!(["#s0"]));
