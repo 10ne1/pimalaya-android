@@ -122,14 +122,15 @@ pub fn attached(part: &MimeEntity<'_>) -> bool {
 /// cannot be without a change its writer would see.
 ///
 /// As it stands when it is 7-bit already. Else a single part is encoded again
-/// in base64, every header but that encoding kept; a nested message, which
-/// takes no encoding, only has its line ends made CRLF.
+/// in base64, every header but that encoding kept; a nested message, or a
+/// report of that type, which takes no encoding, only has its line ends made
+/// CRLF.
 pub fn carried(part: &MimeEntity<'_>) -> Option<Vec<u8>> {
     let raw = part.to_bytes();
     if clean(&raw) {
         return Some(raw);
     }
-    if part.body.leaf().is_none() {
+    if part.body.leaf().is_none() || part.content_type().is_top("message") {
         let raw = crlf(&raw).into_owned();
         return clean(&raw).then_some(raw);
     }
@@ -373,5 +374,18 @@ mod tests {
             let cst = MimeCst::parse(raw.as_bytes());
             assert_eq!(carried(&cst.root), None, "{raw}");
         }
+    }
+
+    /// RFC 2046 section 5.2 lets no `message/*` be encoded, a delivery status
+    /// included, which the parser takes as a leaf.
+    #[test]
+    fn a_report_is_never_encoded() {
+        let carry = |raw: &[u8]| carried(&MimeCst::parse(raw).root);
+        let report = b"Content-Type: message/delivery-status\n\nReporting-MTA: dns; x\n";
+        assert_eq!(
+            carry(report).unwrap(),
+            b"Content-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; x\r\n"
+        );
+        assert!(carry("Content-Type: message/delivery-status\r\n\r\né".as_bytes()).is_none());
     }
 }
