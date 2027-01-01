@@ -37,7 +37,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added a vCard 4.0 editor keeping the properties it does not show.
 - Added deleting a contact or a task from its own page.
 - Added a question before leaving a contact, an entry or a task with unsaved changes.
-- Added managing Google, Microsoft and JMAP calendars from the account's settings: creating, renaming, recoloring and deleting one, sharing it on Google, or removing someone else's from the list on Google and JMAP.
+- Added managing calendars from the account's settings, on Google, Microsoft, JMAP and CalDAV: creating, renaming, recoloring and deleting one, sharing it on Google, or removing someone else's from the list on Google and JMAP.
+
+  A new CalDAV calendar holds events or tasks, which gives a task list to an account whose calendars take events only.
 
   Each change is sent when saved, and needs a connection. A JMAP calendar shared with you that you are not subscribed to no longer shows. Microsoft has no olive nor violet, which Outlook shows brown and gray.
 - Added vCard import and export.

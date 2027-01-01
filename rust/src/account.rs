@@ -120,14 +120,6 @@ impl Backend {
         matches!(self, Self::Jmap)
     }
 
-    /// True when the app creates calendars there ([`manage`]), and so lists
-    /// them in the account's settings to be changed.
-    ///
-    /// [`manage`]: crate::calendar::Calendars::manage
-    pub fn creates_calendars(self) -> bool {
-        matches!(self, Self::Google | Self::Graph | Self::Jmap)
-    }
-
     /// True when mailboxes are labels over an All Mail holding every
     /// message (Gmail).
     pub fn has_all_mail(self) -> bool {
@@ -197,6 +189,12 @@ impl Backend {
     /// account submits over SMTP instead.
     pub fn submits_over_session(self) -> bool {
         matches!(self, Self::Jmap | Self::Graph | Self::Google)
+    }
+
+    /// True when a calendar holds events or tasks, as it is created to
+    /// (CalDAV, RFC 4791 section 5.2.3); the others keep tasks apart.
+    pub fn types_calendars(self) -> bool {
+        matches!(self, Self::Carddav)
     }
 
     /// The backend tag on the JNI wire.
@@ -281,8 +279,6 @@ pub struct AccountInfo {
     pub card_push: CardPush,
     /// See [`Backend::card_round_guards`].
     pub card_round_guards: bool,
-    /// See [`Backend::creates_calendars`].
-    pub creates_calendars: bool,
     /// See [`Backend::has_all_mail`].
     pub has_all_mail: bool,
     /// The host the base URL reaches, the providers' APIs by their name;
@@ -304,6 +300,8 @@ pub struct AccountInfo {
     pub sessions: u32,
     /// See [`Backend::submits_over_session`].
     pub submits_over_session: bool,
+    /// See [`Backend::types_calendars`].
+    pub types_calendars: bool,
 }
 
 impl AccountInfo {
@@ -318,7 +316,6 @@ impl AccountInfo {
             card_fetch: backend.card_fetch(),
             card_push: backend.card_push(),
             card_round_guards: backend.card_round_guards(),
-            creates_calendars: backend.creates_calendars(),
             has_all_mail: backend.has_all_mail(),
             host,
             keeps_answered: backend.keeps_answered(),
@@ -329,6 +326,7 @@ impl AccountInfo {
             reads_back_revision: backend.reads_back_revision(),
             sessions: backend.sessions(),
             submits_over_session: backend.submits_over_session(),
+            types_calendars: backend.types_calendars(),
         };
 
         // NOTE: the local account has no transport, so it is not a
@@ -339,6 +337,7 @@ impl AccountInfo {
                 names_resources: false,
                 protocol: Protocol::Local,
                 reads_back_revision: false,
+                types_calendars: false,
                 ..info
             };
         }
@@ -527,17 +526,17 @@ mod tests {
         let table = [
             // url, level, caps, appends, fetch, push, all mail, host
             // answered, deleted, step, names, protocol, reads back, sessions, submits
-            // round guards, creates calendars
+            // round guards, types calendars
             ("google://jane@gmail.com", true, false, false, BatchGet, Batch, true, "googleapis.com",
-                false, false, AccountStep, false, Protocol::Google, false, 2, true, false, true),
+                false, false, AccountStep, false, Protocol::Google, false, 2, true, false, false),
             ("msgraph://jane@outlook.com", false, false, false, JsonBatch, Round, false, "graph.microsoft.com",
-                false, false, Store, false, Protocol::Graph, false, 4, true, false, true),
+                false, false, Store, false, Protocol::Graph, false, 4, true, false, false),
             ("jmap://api.fastmail.com/jmap/session", true, true, false, Changes, Round, false, "api.fastmail.com",
-                true, false, Store, false, Protocol::Jmap, false, 4, true, true, true),
+                true, false, Store, false, Protocol::Jmap, false, 4, true, true, false),
             ("imaps://imap.example.org:993", false, false, true, Multiget, Parallel, false, "imap.example.org",
-                true, true, Store, true, Protocol::Standard, true, 3, false, false, false),
+                true, true, Store, true, Protocol::Standard, true, 3, false, false, true),
             ("https://dav.example.org/", false, false, true, Multiget, Parallel, false, "dav.example.org",
-                true, true, Store, true, Protocol::Standard, true, 3, false, false, false),
+                true, true, Store, true, Protocol::Standard, true, 3, false, false, true),
             ("local://on-this-device", false, false, true, Multiget, Parallel, false, "on-this-device",
                 true, true, Store, false, Protocol::Local, false, 3, false, false, false),
         ];
@@ -560,7 +559,7 @@ mod tests {
                 sessions: row.14,
                 submits_over_session: row.15,
                 card_round_guards: row.16,
-                creates_calendars: row.17,
+                types_calendars: row.17,
             };
             assert_eq!(AccountInfo::of(row.0), expected, "{}", row.0);
         }

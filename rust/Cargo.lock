@@ -869,7 +869,7 @@ dependencies = [
 [[package]]
 name = "io-webdav"
 version = "0.14.0"
-source = "git+https://github.com/pimalaya/io-webdav?branch=master#ba8a0d18b3eaed391fdd431f2b5bc9073545cf0b"
+source = "git+https://github.com/pimalaya/io-webdav?branch=master#37dce149a4001043583b4cf4f33edaec56310f27"
 dependencies = [
  "io-free",
  "io-http",

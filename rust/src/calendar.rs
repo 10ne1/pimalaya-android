@@ -101,6 +101,10 @@ pub struct Calendar {
     /// Whether the user may write into it, true where the source says
     /// nothing.
     pub writable: bool,
+    /// Whether its server takes an event there, as [`Self::vtodo`]: false
+    /// for a CalDAV task list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vevent: Option<bool>,
     /// Whether its server takes a to-do there (RFC 4791 §5.2.3): false when
     /// its `supported-calendar-component-set` names components but not
     /// `VTODO`, true when it names `VTODO`, [`None`] when it states none or
@@ -108,7 +112,7 @@ pub struct Calendar {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vtodo: Option<bool>,
     /// What the user may do with the calendar itself, [`None`] for a task
-    /// list and where the backend manages none (CalDAV).
+    /// list of Graph's or Google's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rights: Option<CalendarRights>,
 }

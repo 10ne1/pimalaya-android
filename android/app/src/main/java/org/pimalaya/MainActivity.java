@@ -341,7 +341,7 @@ public class MainActivity extends Host
         accountSettings.chooseSync =
                 (domain, email) ->
                         filterPage.openSync(domain, email, () -> accountSettings.refresh(email));
-        calendarPage = new CalendarPage(this, syncParts, sync, this);
+        calendarPage = new CalendarPage(this, syncParts, accounts, sync, this);
         calendarPage.closed = accountSettings::refresh;
         accountSettings.openCalendars(calendarPage::open);
         // NOTE: a restore reloads the lists, so the page is built after them.

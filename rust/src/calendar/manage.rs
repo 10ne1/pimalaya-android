@@ -6,14 +6,14 @@
 //!
 //! A change is one request of the user's, sent at once and never staged, so
 //! nothing here is retried. A backend states what it can do by the rights
-//! it lists its calendars with; one listing none refuses every change.
+//! it lists its calendars with.
 
 use serde::{Deserialize, Serialize};
 
 use crate::{
     account::{self, Backend},
     calendar::{Calendar, Calendars, gcal::Gcal, task_list_of},
-    client::{Host, jmap::Jmap, msgraph::Msgraph},
+    client::{Host, jmap::Jmap, msgraph::Msgraph, parse_url, webdav::Webdav},
     error::BridgeError,
 };
 
@@ -22,15 +22,17 @@ use crate::{
 #[serde(rename_all = "camelCase")]
 pub struct CalendarRights {
     /// The user's access, as the server spells it; empty where it has no one
-    /// word for it (Graph, JMAP).
+    /// word for it (Graph, JMAP, CalDAV).
     pub access: String,
     /// Whether it is the account's primary or default calendar, never
     /// deleted.
     pub primary: bool,
     /// Whether it is the user's own, its name everyone's rather than the
-    /// user's alone. False where the server does not say.
+    /// user's alone. Where the server does not say, as the backend reads it:
+    /// what it does not say is never theirs to delete.
     pub owned: bool,
-    /// Who shares it with the user, by address, when the server names them.
+    /// Who shares it with the user, by address, when the server names them
+    /// by one, which CalDAV does not.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
     /// Whether its name changes, for everyone or for the user alone.
@@ -65,7 +67,13 @@ pub struct CalendarPerson {
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum CalendarChange {
     /// Creates a calendar by its name, its color a change of its own.
-    Create { name: String },
+    Create {
+        name: String,
+        /// Whether it holds tasks rather than events, which CalDAV alone
+        /// tells apart ([`Backend::types_calendars`]).
+        #[serde(default)]
+        tasks: bool,
+    },
     /// Renames a calendar, for the user alone when it is someone else's.
     Rename { url: String, name: String },
     /// Recolors a calendar with a `#RRGGBB`.
@@ -141,14 +149,14 @@ fn created(calendar: Calendar) -> CalendarChanged {
 impl<H: Host> Calendars<'_, H> {
     /// Sends one change of a calendar.
     ///
-    /// Google, Graph and JMAP are wired: another backend, a change its
-    /// backend has none of (Google alone shares, Graph takes nothing off a
-    /// list) and a task list answer a 501.
+    /// A change its backend has none of (Google alone shares, Graph and
+    /// CalDAV take nothing off a list) and a task list of Graph's or Google's
+    /// answer a 501.
     pub fn manage(&mut self, change: &CalendarChange) -> Result<CalendarChanged, BridgeError> {
         let account = self.account;
         let url = change.url().unwrap_or_default();
 
-        if let CalendarChange::Create { name } | CalendarChange::Rename { name, .. } = change
+        if let CalendarChange::Create { name, .. } | CalendarChange::Rename { name, .. } = change
             && name.trim().is_empty()
         {
             return Err(BridgeError::refusal("A calendar needs a name"));
@@ -161,7 +169,7 @@ impl<H: Host> Calendars<'_, H> {
             Backend::Google => self.manage_google(change, url),
             Backend::Graph => self.manage_graph(change, url),
             Backend::Jmap => self.manage_jmap(change, url),
-            _ => Err(unmanaged()),
+            Backend::Carddav => self.manage_caldav(change, url),
         }
     }
 
@@ -177,7 +185,7 @@ impl<H: Host> Calendars<'_, H> {
             token: account.auth.secret(),
         };
         match change {
-            CalendarChange::Create { name } => {
+            CalendarChange::Create { name, .. } => {
                 let mut calendar = gcal.create_calendar(name)?;
                 calendar.url = format!("{}/{}", account.base_url, calendar.id);
                 return Ok(created(calendar));
@@ -213,7 +221,7 @@ impl<H: Host> Calendars<'_, H> {
             token: account.auth.secret(),
         };
         match change {
-            CalendarChange::Create { name } => {
+            CalendarChange::Create { name, .. } => {
                 let mut calendar = msgraph.create_calendar(name)?;
                 calendar.url = format!("{}/{}", account.base_url, calendar.id);
                 return Ok(created(calendar));
@@ -239,7 +247,7 @@ impl<H: Host> Calendars<'_, H> {
             auth: account.auth,
         };
         match change {
-            CalendarChange::Create { name } => {
+            CalendarChange::Create { name, .. } => {
                 let mut calendar = jmap.calls()?.create_calendar(name)?;
                 calendar.url = format!("{}/{}", account.base_url, calendar.url);
                 return Ok(created(calendar));
@@ -248,6 +256,34 @@ impl<H: Host> Calendars<'_, H> {
             CalendarChange::Recolor { color, .. } => jmap.calls()?.recolor_calendar(id, color)?,
             CalendarChange::Delete { .. } => jmap.calls()?.delete_calendar(id)?,
             CalendarChange::Unlist { .. } => jmap.calls()?.unlist_calendar(id)?,
+            _ => return Err(unmanaged()),
+        }
+        Ok(CalendarChanged::default())
+    }
+
+    fn manage_caldav(
+        &mut self,
+        change: &CalendarChange,
+        url: &str,
+    ) -> Result<CalendarChanged, BridgeError> {
+        let account = self.account;
+        let base_url = parse_url(account.base_url)?;
+        let mut webdav = Webdav {
+            client: self.client,
+            auth: account.auth,
+        };
+        match change {
+            CalendarChange::Create { name, tasks } => {
+                let calendar = webdav.create_calendar(&base_url, name, *tasks)?;
+                return Ok(created(calendar));
+            }
+            CalendarChange::Rename { name, .. } => {
+                webdav.rename_calendar(&parse_url(url)?, name)?
+            }
+            CalendarChange::Recolor { color, .. } => {
+                webdav.recolor_calendar(&parse_url(url)?, color)?
+            }
+            CalendarChange::Delete { .. } => webdav.delete_calendar(&base_url, &parse_url(url)?)?,
             _ => return Err(unmanaged()),
         }
         Ok(CalendarChanged::default())

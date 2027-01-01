@@ -408,10 +408,11 @@ public final class EventView implements ItemPage {
             byId.put(calendar.id, calendar);
             local |= LocalBook.is(calendar.url);
         }
-        List<PimdirCollections.Stored> collections =
-                new PimdirCollections(parts.pimdir(), host).list(PimdirSummary.CALENDAR);
         // NOTE: a task list takes tasks alone, never an event.
-        collections.removeIf(collection -> EventStore.isTaskList(collection.id));
+        List<PimdirCollections.Stored> collections =
+                EventStore.takingEvents(
+                        host,
+                        new PimdirCollections(parts.pimdir(), host).list(PimdirSummary.CALENDAR));
         // NOTE: a local calendar takes no event write and lists as read only,
         // and the line for no calendar at all would leave its owner guessing
         // why.

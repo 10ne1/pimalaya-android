@@ -10,6 +10,10 @@
 //! The enumeration takes the whole collection, not VEVENTs alone: a
 //! `sync-collection` has no component filter, and the expander and the
 //! entry page handle to-dos and journal entries like events.
+//!
+//! [`manage`] changes the calendars themselves.
+
+pub mod manage;
 
 use std::{collections::BTreeSet, pin::pin};
 
@@ -56,12 +60,35 @@ use crate::{
     error::{BridgeError, coroutine_error},
 };
 
+/// Whose calendars an account lists, and where.
+pub struct CalendarHome {
+    /// The principal signed in, [`None`] when the server names none.
+    pub principal: Option<Url>,
+    /// The collection the user's calendars are in.
+    pub url: Url,
+}
+
 impl<H: Host> Webdav<'_, H> {
-    /// Walks current-user-principal -> calendar-home-set -> list.
+    /// The calendars of the user's home set, each with what they may do
+    /// with it ([`manage::rights`]).
     ///
     /// Doubles as the connection check when a CalDAV account is added: any
     /// failure (TLS, auth, discovery walk) surfaces here.
     pub fn list_calendars(&mut self, base_url: &Url) -> Result<Vec<Calendar>, BridgeError> {
+        let home = self.calendar_home(base_url)?;
+        let auth = self.auth.authorization()?;
+        let coroutine =
+            caldav_calendar_list(IO, &home.url, Some(&auth), USER_AGENT, home.url.path());
+        let calendars: BTreeSet<DavCalendar> = self.client.run(&home.url, coroutine)?;
+
+        Ok(calendars
+            .into_iter()
+            .map(|calendar| into_calendar(&home, calendar))
+            .collect())
+    }
+
+    /// Walks current-user-principal -> calendar-home-set.
+    fn calendar_home(&mut self, base_url: &Url) -> Result<CalendarHome, BridgeError> {
         let auth = self.auth.authorization()?;
 
         // NOTE: RFC 6764 5: a bare origin is not necessarily the context
@@ -83,24 +110,14 @@ impl<H: Host> Webdav<'_, H> {
 
         // NOTE: some servers expose the home-set off the context root,
         // so a missing principal is not fatal.
-        let principal = self
+        let principal = self.client.principal(base_url, &auth)?;
+        let named = principal.as_ref().unwrap_or(base_url);
+        let url = self
             .client
-            .principal(base_url, &auth)?
-            .unwrap_or_else(|| base_url.clone());
-
-        let home_set = self
-            .client
-            .calendar_home_set(&principal, &auth)?
+            .calendar_home_set(named, &auth)?
             .ok_or_else(|| "No calendar home set found".to_string())?;
 
-        let coroutine =
-            caldav_calendar_list(IO, &home_set, Some(&auth), USER_AGENT, home_set.path());
-        let calendars: BTreeSet<DavCalendar> = self.client.run(&home_set, coroutine)?;
-
-        Ok(calendars
-            .into_iter()
-            .map(|calendar| into_calendar(&home_set, calendar))
-            .collect())
+        Ok(CalendarHome { principal, url })
     }
 
     /// Lists the events of the calendar collection at `url`.
@@ -329,11 +346,8 @@ fn collection_fallback(url: &Url, properties: &WebdavMultistatus) -> Result<bool
         .responses
         .iter()
         .find(|entry| {
-            url.join(&entry.href).is_ok_and(|href| {
-                href.origin() == url.origin()
-                    && percent_decode_str(href.path().trim_end_matches('/'))
-                        .eq(percent_decode_str(url.path().trim_end_matches('/')))
-            })
+            url.join(&entry.href)
+                .is_ok_and(|href| href.origin() == url.origin() && same_path(&href, url))
         })
         .ok_or_else(|| format!("No calendar capabilities returned for {url}"))?;
     if collection.status.is_some_and(|status| status / 100 != 2)
@@ -351,39 +365,57 @@ fn collection_fallback(url: &Url, properties: &WebdavMultistatus) -> Result<bool
         .contains(SYNC_COLLECTION.local))
 }
 
+/// Whether two URLs name one path, percent-encoding and a trailing slash
+/// set aside.
+fn same_path(one: &Url, other: &Url) -> bool {
+    percent_decode_str(one.path().trim_end_matches('/'))
+        .eq(percent_decode_str(other.path().trim_end_matches('/')))
+}
+
 /// An io-webdav calendar as a [`Calendar`], its URL rebuilt from the home set
 /// and the id ([`collection_path`]): the last path segment of a calendar
 /// under the home set, the path itself of one outside it (Google lists each
 /// as `/caldav/v2/<calendar>/events/`).
-fn into_calendar(home_set: &Url, calendar: DavCalendar) -> Calendar {
-    let mut url = home_set.clone();
-    url.set_path(&collection_path(home_set.path(), &calendar.id));
+fn into_calendar(home: &CalendarHome, calendar: DavCalendar) -> Calendar {
+    let mut url = home.url.clone();
+    url.set_path(&collection_path(home.url.path(), &calendar.id));
 
     Calendar {
+        rights: Some(manage::rights(home, &calendar)),
         name: calendar.display_name.unwrap_or_else(|| calendar.id.clone()),
         id: calendar.id,
         url: url.to_string(),
         description: calendar.description,
-        color: calendar.color,
-        // NOTE: io-webdav reads neither RFC 6638's
-        // schedule-default-calendar-URL nor RFC 3744 privileges yet: no
-        // default, and writable.
+        color: calendar.color.map(opaque),
+        // NOTE: RFC 6638's schedule-default-calendar-URL is the scheduling
+        // inbox's, a request of its own: no default. Every calendar reads
+        // as writable, its server refusing the write of one that is not.
         role: String::new(),
         writable: true,
-        vtodo: vtodo_of(&calendar.components),
-        rights: None,
+        vevent: takes(&calendar.components, "VEVENT"),
+        vtodo: takes(&calendar.components, "VTODO"),
     }
 }
 
 /// Whether a calendar of this `supported-calendar-component-set` takes a
-/// to-do: [`None`] for an empty set, which restricts nothing (RFC 4791
+/// `component`: [`None`] for an empty set, which restricts nothing (RFC 4791
 /// §5.2.3).
-fn vtodo_of(components: &BTreeSet<String>) -> Option<bool> {
+fn takes(components: &BTreeSet<String>, component: &str) -> Option<bool> {
     (!components.is_empty()).then(|| {
         components
             .iter()
-            .any(|component| component.eq_ignore_ascii_case("VTODO"))
+            .any(|held| held.eq_ignore_ascii_case(component))
     })
+}
+
+/// A color without its opacity: Apple's `calendar-color` is `#RRGGBBAA`,
+/// which Android reads `#AARRGGBB`. Any other spelling stays as it is.
+fn opaque(mut color: String) -> String {
+    let hex = color.strip_prefix('#').unwrap_or_default();
+    if hex.len() == 8 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        color.truncate(7);
+    }
+    color
 }
 
 /// An io-webdav item entry as an [`Event`], its bytes kept as served
@@ -415,17 +447,24 @@ mod tests {
     //! # CalDAV tests
     //!
     //! The choices the app makes over parsed WebDAV answers: how a calendar
-    //! is enumerated, and the URL and kinds it is listed with.
+    //! is enumerated, and the URL, the kinds and the color it is listed with.
 
     use io_webdav::rfc4918::{WebdavMultistatus, parse_multistatus};
     use url::Url;
 
-    use crate::calendar::caldav::{DavCalendar, collection_fallback, into_calendar};
+    use crate::calendar::caldav::{CalendarHome, DavCalendar, collection_fallback, into_calendar};
 
     const CALENDAR_URL: &str = "https://caldav.example.org/calendar/";
 
     const SYNC_REPORT: &str = "<D:supported-report><D:report>\
         <D:sync-collection/></D:report></D:supported-report>";
+
+    fn home(url: &str) -> CalendarHome {
+        CalendarHome {
+            principal: None,
+            url: url.parse().unwrap(),
+        }
+    }
 
     /// A Depth 0 answer holding `rows`.
     fn multistatus(rows: &str) -> WebdavMultistatus {
@@ -500,9 +539,7 @@ mod tests {
     /// which its URL is, never the home set joined with it.
     #[test]
     fn a_calendar_outside_the_home_set_is_addressed_by_its_path() {
-        let home: Url = "https://apidata.googleusercontent.com/caldav/v2/jane%40pimalaya.org/"
-            .parse()
-            .unwrap();
+        let home = home("https://apidata.googleusercontent.com/caldav/v2/jane%40pimalaya.org/");
         let at = |id: &str| {
             into_calendar(
                 &home,
@@ -525,26 +562,45 @@ mod tests {
     }
 
     #[test]
-    fn a_calendar_states_whether_it_takes_tasks() {
-        let home: Url = "https://caldav.example.org/dav/calendars/user/"
-            .parse()
-            .unwrap();
+    fn a_calendar_states_whether_it_takes_events_and_tasks() {
+        let home = home("https://caldav.example.org/dav/calendars/user/");
         let listed = |components: &[&str]| {
-            into_calendar(
+            let calendar = into_calendar(
                 &home,
                 DavCalendar {
                     id: "work".into(),
                     components: components.iter().map(|c| c.to_string()).collect(),
                     ..Default::default()
                 },
-            )
-            .vtodo
+            );
+            (calendar.vevent, calendar.vtodo)
         };
 
         // NOTE: an events-only calendar refuses a VTODO PUT (Google answers
         // 403); no set stated restricts nothing (RFC 4791 §5.2.3).
-        assert_eq!(listed(&["VEVENT"]), Some(false));
-        assert_eq!(listed(&["VEVENT", "VTODO"]), Some(true));
-        assert_eq!(listed(&[]), None);
+        assert_eq!(listed(&["VEVENT"]), (Some(true), Some(false)));
+        assert_eq!(listed(&["VTODO"]), (Some(false), Some(true)));
+        assert_eq!(listed(&["VEVENT", "VTODO"]), (Some(true), Some(true)));
+        assert_eq!(listed(&[]), (None, None));
+    }
+
+    /// Apple writes the opacity last, where Android reads it first: an
+    /// opaque blue would show as a pale green.
+    #[test]
+    fn a_color_loses_its_opacity_alone() {
+        let home = home("https://caldav.example.org/dav/calendars/user/");
+        let listed = |color: &str| {
+            let calendar = DavCalendar {
+                color: Some(color.into()),
+                ..Default::default()
+            };
+            into_calendar(&home, calendar).color.unwrap()
+        };
+
+        assert_eq!(listed("#2A6FDBFF"), "#2A6FDB");
+        assert_eq!(listed("#2a6fdb80"), "#2a6fdb");
+        for kept in ["#2A6FDB", "#26D", "slateblue", "#notacol", "2A6FDBFF"] {
+            assert_eq!(listed(kept), kept);
+        }
     }
 }

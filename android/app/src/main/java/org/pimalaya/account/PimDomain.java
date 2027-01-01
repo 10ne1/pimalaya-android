@@ -52,17 +52,11 @@ public enum PimDomain {
 
     /**
      * What an account's settings call the collections of this domain it
-     * syncs (cairn/changes/one-filter-panel).
+     * syncs (cairn/changes/one-filter-panel); its calendars are on the
+     * settings themselves, under no such title.
      */
     public int syncLabel() {
-        switch (this) {
-            case MAIL:
-                return R.string.sync_mailboxes;
-            case CALENDAR:
-                return R.string.sync_calendars;
-            default:
-                return R.string.sync_books;
-        }
+        return this == MAIL ? R.string.sync_mailboxes : R.string.sync_books;
     }
 
     /** The domain a stored id names, contacts when it names none. */

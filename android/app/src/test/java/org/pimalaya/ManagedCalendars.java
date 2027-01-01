@@ -96,7 +96,8 @@ final class ManagedCalendars extends CalendarClient {
             CalendarRights rights) {
         String role = rights != null && rights.primary() ? Calendar.DEFAULT : "";
         calendars.put(
-                url, new Calendar(id, name, url, null, color, role, writable, null, rights));
+                url,
+                new Calendar(id, name, url, null, color, role, writable, null, null, rights));
     }
 
     /** The calendars of the account at {@code base}. */
@@ -124,6 +125,9 @@ final class ManagedCalendars extends CalendarClient {
     public List<Calendar> listCalendars(Transport transport, Account account) {
         if (!account.baseUrl.equals(BASE)) {
             synchronized (this) {
+                if (unlistable) {
+                    throw new PimalayaException("connection reset");
+                }
                 return of(account.baseUrl);
             }
         }
@@ -168,20 +172,42 @@ final class ManagedCalendars extends CalendarClient {
         calendars.put(
                 url,
                 new Calendar(
-                        held.id(), name, url, null, color, held.role(), held.writable(), null,
-                        held.rights()));
+                        held.id(), name, url, null, color, held.role(), held.writable(),
+                        held.vevent(), held.vtodo(), held.rights()));
     }
 
+    /** The last segment of an address, a CalDAV one ending in a slash. */
     private static String idOf(String url) {
-        return url.substring(url.lastIndexOf('/') + 1);
+        String path = url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+        return path.substring(path.lastIndexOf('/') + 1);
+    }
+
+    /** Has a calendar hold events alone, or tasks alone. */
+    void type(String url, boolean tasks) {
+        Calendar held = calendars.get(url);
+        calendars.put(
+                url,
+                new Calendar(
+                        held.id(), held.name(), url, null, held.color(), held.role(),
+                        held.writable(), !tasks, tasks, held.rights()));
     }
 
     @Override
-    public Calendar createCalendar(Transport transport, Account account, String name) {
+    public Calendar createCalendar(
+            Transport transport, Account account, String name, boolean tasks) {
         String id = "new" + (of(account.baseUrl).size() + 1);
-        String url = account.baseUrl + "/" + id;
+        boolean dav = account.baseUrl.startsWith("https://");
+        String url = dav ? account.baseUrl + id + "/" : account.baseUrl + "/" + id;
         CalendarRights rights = account.baseUrl.equals(BASE) ? owned(false) : unshared(false);
-        change("create", name, () -> add(url, id, name, "#9fe1e7", true, rights));
+        change(
+                "create",
+                tasks ? name + " for tasks" : name,
+                () -> {
+                    add(url, id, name, dav ? null : "#9fe1e7", true, rights);
+                    if (dav) {
+                        type(url, tasks);
+                    }
+                });
         return calendars.get(url);
     }
 

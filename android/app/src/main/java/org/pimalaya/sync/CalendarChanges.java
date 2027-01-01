@@ -376,7 +376,8 @@ public final class CalendarChanges {
                         new Doubt(Set.copyOf(known), left.name()),
                         (transport, account) -> {
                             Calendar created =
-                                    client.createCalendar(transport, account, left.name());
+                                    client.createCalendar(
+                                            transport, account, left.name(), left.tasks());
                             calendar = server.idOf(created);
                         });
                 left = left.named();

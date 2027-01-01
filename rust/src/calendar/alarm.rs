@@ -298,8 +298,8 @@ fn patch(alarm: &mut IcalCst<'static>, wanted: &Alarm) -> bool {
 }
 
 /// A random UUID (RFC 9562 §5.4, version 4), what RFC 9074 §4 names a new
-/// alarm by.
-fn uuid() -> String {
+/// alarm by, and the path a new CalDAV calendar is created at.
+pub fn uuid() -> String {
     let random: u128 = random();
     let bits = (random & !(0xF << 76) & !(0x3 << 62)) | (0x4 << 76) | (0x2 << 62);
     let hex = format!("{bits:032x}");

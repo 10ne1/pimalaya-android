@@ -11,12 +11,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import org.pimalaya.R;
-import org.pimalaya.account.AccountEntry;
 import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.calendar.CalendarFacts;
 import org.pimalaya.calendar.EventStore;
-import org.pimalaya.client.Account;
 import org.pimalaya.client.CalendarRights;
 import org.pimalaya.pimdir.DefaultCollection;
 import org.pimalaya.pimdir.PimdirCollections;
@@ -29,8 +27,8 @@ import org.pimalaya.ui.Host;
 import org.pimalaya.ui.Switches;
 
 /**
- * An account's calendars in its settings, where the app manages them: each
- * with its switch, its name opening its page, then the row adding one.
+ * An account's calendars in its settings: each with its switch, its name
+ * opening its page, then the row adding one.
  */
 final class AccountCalendars {
     private final Host host;
@@ -47,12 +45,6 @@ final class AccountCalendars {
         this.sync = sync;
         this.changes = new CalendarChanges(host, sync.passes(), parts);
         this.shell = shell;
-    }
-
-    /** Whether the app manages the calendars of an account's server. */
-    static boolean managed(AccountEntry account) {
-        Account server = account.server(PimDomain.CALENDAR);
-        return server != null && server.info().createsCalendars();
     }
 
     /**
@@ -84,7 +76,11 @@ final class AccountCalendars {
             }
         }
         PimdirCollections.Stored standard =
-                DefaultCollection.of(host, email, PimdirSummary.CALENDAR, own);
+                DefaultCollection.of(
+                        host,
+                        email,
+                        PimdirSummary.CALENDAR,
+                        EventStore.takingEvents(host, own));
 
         List<View> rows = new ArrayList<>();
         for (PimdirCollections.Stored calendar : own) {
@@ -141,7 +137,8 @@ final class AccountCalendars {
 
     /** What sets a calendar apart from the others, empty for nothing. */
     private String line(PimdirCollections.Stored calendar, boolean standard) {
-        if (EventStore.isTaskList(calendar.id)) {
+        if (EventStore.isTaskList(calendar.id)
+                || CalendarFacts.tasksAlone(host, calendar.id)) {
             return host.getString(R.string.tasks_title);
         }
         if (standard) {

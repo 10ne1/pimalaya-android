@@ -84,7 +84,7 @@ public final class AccountSettings {
 
     private final SetupShell shell;
 
-    /** The rows of an account's calendars, where the app manages them. */
+    /** The rows of an account's calendars. */
     private final AccountCalendars calendars;
 
     /** The account whose settings screen is open (null outside it). */
@@ -188,7 +188,7 @@ public final class AccountSettings {
         title.setAlpha(!reset && header.scrolled() ? 1f : 0f);
         host.openOverlay(Panels.ACCOUNT);
         AccountEntry opened = AccountEntry.find(accounts, email);
-        if (opened != null && AccountCalendars.managed(opened)) {
+        if (opened != null && opened.server(PimDomain.CALENDAR) != null) {
             calendars.refresh(email, () -> renderIfOpen(email));
         }
 
@@ -878,8 +878,8 @@ public final class AccountSettings {
 
     /**
      * Calendar's rows, the setup's: the phone's calendar, one switch for the
-     * account, then its calendars where the app manages them ({@link
-     * AccountCalendars}), else which are subscribed, then where tasks go.
+     * account, then its calendars ({@link AccountCalendars}), then where
+     * tasks go.
      *
      * <p>The switch reads as off while the calendar permission is missing, and
      * says so when another app fills the phone's calendar already.
@@ -908,13 +908,7 @@ public final class AccountSettings {
                                         ? R.string.phone_calendar_elsewhere
                                         : R.string.phone_calendar_note),
                         phone));
-        if (AccountCalendars.managed(account)) {
-            rows.addAll(calendars.rows(email, this::render));
-        } else {
-            rows.add(
-                    subscribedRow(
-                            sections, PimDomain.CALENDAR, R.string.subscribed_calendars, email));
-        }
+        rows.addAll(calendars.rows(email, this::render));
         View tasks = tasksRow(sections, email);
         if (tasks != null) {
             rows.add(tasks);
@@ -967,6 +961,9 @@ public final class AccountSettings {
         }
         if (base.startsWith("google:")) {
             return R.string.account_tasks_none_google;
+        }
+        if (EventStore.isCaldav(base)) {
+            return R.string.account_tasks_none_caldav;
         }
         return R.string.account_tasks_none;
     }

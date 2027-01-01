@@ -74,10 +74,14 @@ public final class EventStore {
 
         List<PimdirCollections.Stored> listed = new ArrayList<>(calendars.size());
         Map<String, CalendarRights> rights = new HashMap<>();
+        Map<String, Boolean> eventless = new HashMap<>();
         for (Calendar calendar : calendars) {
             String collection = PimdirAccount.collectionId(account, calendar.url());
             if (calendar.rights() != null) {
                 rights.put(collection, calendar.rights());
+            }
+            if (Boolean.FALSE.equals(calendar.vevent())) {
+                eventless.put(collection, !Boolean.FALSE.equals(calendar.vtodo()));
             }
             listed.add(
                     new PimdirCollections.Stored(
@@ -90,7 +94,7 @@ public final class EventStore {
                             calendar.writable()));
         }
         collections.replace(accountEmail, PimdirSummary.CALENDAR, listed);
-        CalendarFacts.keep(context, account, rights);
+        CalendarFacts.keep(context, account, rights, eventless);
         declareTasks(account, calendars);
     }
 
@@ -204,6 +208,23 @@ public final class EventStore {
     }
 
     /**
+     * Whether a calendar takes events: neither a task list of To Do's or
+     * Google's, nor a CalDAV calendar whose
+     * {@code supported-calendar-component-set} names no {@code VEVENT}.
+     */
+    public static boolean takesEvents(Context context, PimdirCollections.Stored calendar) {
+        return !isTaskList(calendar.id) && !CalendarFacts.refusesEvents(context, calendar.id);
+    }
+
+    /** The calendars among {@code all} taking events. */
+    public static List<PimdirCollections.Stored> takingEvents(
+            Context context, List<PimdirCollections.Stored> all) {
+        List<PimdirCollections.Stored> taking = new ArrayList<>(all);
+        taking.removeIf(calendar -> !takesEvents(context, calendar));
+        return taking;
+    }
+
+    /**
      * Whether an address names a Google task list, whose tasks keep only a
      * title, notes, a due day and a done flag: their state, categories and
      * the rest stay on the phone (CalendarEngine lays them back).
@@ -236,7 +257,7 @@ public final class EventStore {
     /** Drops one account's calendars and their events. */
     public void forget(String accountEmail) {
         collections.replace(accountEmail, PimdirSummary.CALENDAR, List.of());
-        CalendarFacts.keep(context, accounts.idOf(accountEmail), Map.of());
+        CalendarFacts.keep(context, accounts.idOf(accountEmail), Map.of(), Map.of());
     }
 
     /** One stored calendar, with the account it belongs to. */

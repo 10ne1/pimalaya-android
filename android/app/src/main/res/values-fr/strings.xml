@@ -817,7 +817,6 @@
     <string name="account_send_none">Aucun serveur</string>
     <string name="book_remote_sync">Synchroniser avec le serveur</string>
     <string name="sync_mailboxes">Boîtes synchronisées</string>
-    <string name="sync_calendars">Agendas synchronisés</string>
     <string name="sync_books">Carnets synchronisés</string>
     <string name="server_token">Jeton</string>
     <string name="delete_account">Retirer ce compte</string>
@@ -1125,6 +1124,7 @@
     <string name="account_tasks_none">Pas encore disponible sur ce compte : Pimalaya ne garde les tâches que dans des agendas CalDAV. Vos tâches peuvent vivre dans un autre compte en attendant.</string>
     <string name="account_tasks_none_microsoft">Ses listes To Do se synchronisent une fois ce compte ajouté de nouveau, pour que Pimalaya les demande à Microsoft.</string>
     <string name="account_tasks_none_google">Ses listes Google Tasks se synchronisent une fois ce compte ajouté de nouveau, pour que Pimalaya les demande à Google.</string>
+    <string name="account_tasks_none_caldav">Aucun de ses agendas n\'accepte de tâches. Un nouvel agenda de type Tâches en accepterait.</string>
     <string name="compose_send_wait">Envoyer et attendre une réponse</string>
     <string name="clarify_actionable">Est-ce actionnable ?</string>
     <string name="clarify_actionable_hint">Quelque chose à faire, pas seulement à savoir.</string>
@@ -1197,6 +1197,8 @@
     <string name="calendar_shared_with_you">Partagé avec vous</string>
     <string name="calendar_read_only">Lecture seule</string>
     <string name="calendar_color">Couleur</string>
+    <string name="calendar_type">Type</string>
+    <string name="calendar_events">Événements</string>
     <string name="hue_coral">Corail</string>
     <string name="hue_amber">Ambre</string>
     <string name="hue_olive">Olive</string>
@@ -1237,6 +1239,15 @@
         <item quantity="other">Au moins %1$d événements sont supprimés pour de bon</item>
     </plurals>
     <string name="calendar_delete_events_unknown">Ses événements sont supprimés pour de bon</string>
+    <plurals name="calendar_delete_tasks">
+        <item quantity="one">Sa tâche (%1$d) est supprimée pour de bon</item>
+        <item quantity="other">Ses %1$d tâches sont supprimées pour de bon</item>
+    </plurals>
+    <plurals name="calendar_delete_tasks_least">
+        <item quantity="one">Au moins %1$d tâche est supprimée pour de bon</item>
+        <item quantity="other">Au moins %1$d tâches sont supprimées pour de bon</item>
+    </plurals>
+    <string name="calendar_delete_tasks_unknown">Ses tâches sont supprimées pour de bon</string>
     <string name="calendar_delete_empty">Il est supprimé pour de bon</string>
     <plurals name="calendar_delete_people">
         <item quantity="one">%2$s, pour vous et pour la personne avec qui il est partagé.</item>

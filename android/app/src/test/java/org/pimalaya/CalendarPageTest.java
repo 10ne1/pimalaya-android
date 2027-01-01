@@ -50,12 +50,14 @@ import org.pimalaya.client.ContactClient;
 import org.pimalaya.client.Flags;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.client.OfflineClient;
+import org.pimalaya.filter.FilterPage;
 import org.pimalaya.pimdir.DefaultCollection;
 import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.pimdir.PimdirSummary;
 import org.pimalaya.setup.AccountSettings;
 import org.pimalaya.setup.CalendarPage;
+import org.pimalaya.task.TaskStore;
 import org.pimalaya.task.TasksList;
 import org.pimalaya.ui.Panels;
 import org.robolectric.Robolectric;
@@ -74,6 +76,7 @@ public class CalendarPageTest {
     private static final String EMAIL = ManagedCalendars.EMAIL;
     private static final String DAV_EMAIL = "jane@example.org";
     private static final String DAV = "https://dav.example.org/";
+    private static final String WORK = DAV + "work/";
     private static final String GRAPH_EMAIL = "alex@outlook.com";
     private static final String GRAPH = AccountClient.msgraphBase(GRAPH_EMAIL);
     private static final String JMAP_EMAIL = "alex@fastmail.com";
@@ -128,7 +131,13 @@ public class CalendarPageTest {
         servers.grant(ManagedCalendars.url(FAMILY), LEA, CalendarRole.WRITE);
         servers.grant(ManagedCalendars.url(FAMILY), BRUNO, CalendarRole.READ);
 
-        servers.add(DAV + "work/", "work", "Work", null, true, null);
+        servers.add(WORK, "work", "Work", "#5e75d1", true, ManagedCalendars.unshared(false));
+        servers.type(WORK, false);
+        servers.add(
+                DAV + "team/", "team", "Team", null, true,
+                new CalendarRights(
+                        "", false, false, null, false, false, false, false, false));
+        servers.type(DAV + "team/", false);
 
         servers.add(
                 GRAPH + "/main", "main", "Agenda", null, true, ManagedCalendars.unshared(true));
@@ -179,16 +188,7 @@ public class CalendarPageTest {
     }
 
     @Test
-    public void anotherBackendKeepsItsSubscribedRowAndOpensNoPage() throws Exception {
-        ListView settings = openSettings(DAV_EMAIL);
-
-        assertTrue(shows(settings, host.getString(R.string.subscribed_calendars)));
-        assertFalse(shows(settings, "Work"));
-        assertNull(described(settings, "New calendar"));
-    }
-
-    @Test
-    public void microsoftAndJmapListTheirCalendarsInPlaceOfTheSubscribedRow() throws Exception {
+    public void everyBackendListsItsCalendarsInPlaceOfTheSubscribedRow() throws Exception {
         ListView settings = openSettings(GRAPH_EMAIL);
         assertRow(settings, "Agenda", "Default");
         assertRow(settings, "Team", "");
@@ -200,6 +200,165 @@ public class CalendarPageTest {
         assertRow(settings, "Choir", "Read only");
         assertFalse(shows(settings, host.getString(R.string.subscribed_calendars)));
         assertNotNull("the row adding one", described(settings, "New calendar"));
+
+        settings = openSettings(DAV_EMAIL);
+        assertRow(settings, "Work", "");
+        assertRow(settings, "Team", "Shared with you");
+        assertFalse(shows(settings, host.getString(R.string.subscribed_calendars)));
+        assertNotNull("the row adding one", described(settings, "New calendar"));
+    }
+
+    @Test
+    public void aCalendarOnCaldavIsManagedWhenItIsTheUsers() throws Exception {
+        open(DAV_EMAIL, WORK);
+        assertEquals(
+                "no people, and its type is set for good",
+                List.of("Name", "Work", "Color", "Blue"),
+                texts(page()));
+        assertEquals(List.of("Delete"), bar());
+
+        rename("Office");
+        pickHue("Violet");
+        save().performClick();
+        settle();
+        assertEquals(List.of("rename work Office", "recolor work #A670CC"), servers.asked);
+        assertEquals(List.of("Office", "Team"), roster(DAV_EMAIL));
+    }
+
+    @Test
+    public void someoneElsesCalendarOnCaldavIsLeftAsItIs() throws Exception {
+        open(DAV_EMAIL, DAV + "team/");
+
+        assertEquals(List.of(), bar());
+        assertFalse(rowOf("Name").hasOnClickListeners());
+        assertFalse(rowOf("Color").hasOnClickListeners());
+        assertTrue("and the page says why", shows(page(), "Shared with you"));
+    }
+
+    @Test
+    public void aTaskListIsCreatedOnCaldavAndHoldsNoEvent() throws Exception {
+        ListView settings = openSettings(DAV_EMAIL);
+        assertTrue(shows(settings, host.getString(R.string.account_tasks_none_caldav)));
+
+        open(DAV_EMAIL, null);
+        assertEquals(
+                List.of("Name", "Not set", "Type", "Events", "Color", "Blue"), texts(page()));
+        rename("Errands");
+        pickType("Tasks");
+        assertTrue(shows(page(), "Tasks"));
+        save().performClick();
+        settle();
+
+        assertEquals(
+                List.of("create Errands for tasks", "recolor new3 #5E75D1"), servers.asked);
+        String list = id(DAV_EMAIL, DAV + "new3/");
+        for (EventStore.StoredCalendar calendar : events.loadCalendars()) {
+            if (calendar.accountEmail.equals(DAV_EMAIL)) {
+                assertEquals(
+                        calendar.name, calendar.id.equals(list), TaskStore.takesTasks(calendar));
+            }
+        }
+        settings = openSettings(DAV_EMAIL);
+        assertRow(settings, "Errands", "Tasks");
+        assertTrue(shows(settings, host.getString(R.string.account_tasks_in, "Errands")));
+
+        host.eventView.composeNew();
+        idle();
+        ViewGroup rows = ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.picker_rows);
+        List<String> offered = texts(rows);
+        assertTrue(offered.toString(), offered.contains("Work\n" + DAV_EMAIL));
+        assertFalse(offered.toString(), offered.contains("Errands\n" + DAV_EMAIL));
+
+        PhoneCalendars.setAccount(context, DAV_EMAIL, true);
+        mirror();
+        assertTrue(CalendarRows.shown(context).contains(id(DAV_EMAIL, WORK)));
+        assertFalse(CalendarRows.shown(context).contains(list));
+    }
+
+    @Test
+    public void aTaskListIsNeverTheDefaultOfNewEvents() throws Exception {
+        servers.calendars.remove(DAV + "team/");
+        servers.add(
+                DAV + "errands/", "errands", "Errands", null, true,
+                ManagedCalendars.unshared(false));
+        servers.type(DAV + "errands/", true);
+        events.replaceCalendars(DAV_EMAIL, servers.of(DAV));
+
+        ListView settings = openSettings(DAV_EMAIL);
+        assertRow(settings, "Work", "Default");
+        assertRow(settings, "Errands", "Tasks");
+
+        ((FilterPage) field(host, "filterPage")).open(PimDomain.CALENDAR);
+        idle();
+        List<String> filter = texts(host.findViewById(R.id.filter_content));
+        int work = filter.indexOf("Work");
+        assertEquals(List.of("Work", "Default"), filter.subList(work, work + 2));
+        assertFalse(
+                "none to choose but Work",
+                filter.contains(host.getString(R.string.filter_set_default)));
+    }
+
+    @Test
+    public void aCreateInDoubtKeepsItsType() throws Exception {
+        servers.lost = "create";
+        open(DAV_EMAIL, null);
+        rename("Errands");
+        pickType("Tasks");
+        servers.cut = true;
+        save().performClick();
+        settle();
+        assertTrue("it may be there already", shows(page(), "Tasks"));
+        assertFalse(rowOf("Type").hasOnClickListeners());
+
+        servers.unlistable = false;
+        save().performClick();
+        settle();
+        assertEquals(
+                List.of("create Errands for tasks", "recolor new3 #5E75D1"), servers.asked);
+        assertEquals(Panels.ACCOUNT, host.screen);
+    }
+
+    @Test
+    public void aRefusedCreateKeepsItsTypeToSend() throws Exception {
+        servers.refused = "create";
+        open(DAV_EMAIL, null);
+        rename("Errands");
+        pickType("Tasks");
+        save().performClick();
+        settle();
+        assertEquals("The server says no", said());
+        assertTrue("nothing is there, so it changes", rowOf("Type").hasOnClickListeners());
+
+        servers.refused = null;
+        servers.asked.clear();
+        save().performClick();
+        settle();
+        assertEquals("create Errands for tasks", servers.asked.get(0));
+    }
+
+    @Test
+    public void aTypePickedIsAskedForBeforeThePageIsLeft() throws Exception {
+        open(DAV_EMAIL, null);
+        pickType("Tasks");
+        host.onBackPressed();
+        assertEquals("Discard your changes?", said());
+        answer(AlertDialog.BUTTON_NEGATIVE);
+
+        pickType("Events");
+        host.onBackPressed();
+        assertEquals("nothing left to lose", Panels.ACCOUNT, host.screen);
+    }
+
+    @Test
+    public void deletingATaskListCountsItsTasks() throws Exception {
+        servers.type(WORK, true);
+        events.replaceCalendars(DAV_EMAIL, servers.of(DAV));
+        open(DAV_EMAIL, WORK);
+        press("Delete");
+        settle();
+        assertEquals(
+                "Its tasks are deleted for good, for you and for everyone it is shared with.",
+                said());
     }
 
     @Test
@@ -884,6 +1043,15 @@ public class CalendarPageTest {
         AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
         first(dialog.getWindow().getDecorView()).setText(name);
         answer(AlertDialog.BUTTON_POSITIVE);
+    }
+
+    private void pickType(String type) {
+        rowOf("Type").performClick();
+        idle();
+        ViewGroup rows = ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.picker_rows);
+        assertEquals(List.of("Events", "Tasks"), texts(rows));
+        find(rows, type).performClick();
+        idle();
     }
 
     private void pickHue(String hue) {

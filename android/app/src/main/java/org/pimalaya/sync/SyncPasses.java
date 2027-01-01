@@ -1135,4 +1135,15 @@ public final class SyncPasses {
                 return base.subscribedBooks(collections);
         }
     }
+
+    /**
+     * Those of a domain's {@code collections} that take its new items: every
+     * one but, among calendars, the task lists, which take no event.
+     */
+    public List<PimdirCollections.Stored> takingNew(
+            PimDomain domain, List<PimdirCollections.Stored> collections) {
+        return domain == PimDomain.CALENDAR
+                ? EventStore.takingEvents(context, collections)
+                : collections;
+    }
 }

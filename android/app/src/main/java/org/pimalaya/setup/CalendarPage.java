@@ -13,10 +13,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 import org.pimalaya.R;
+import org.pimalaya.account.AccountEntry;
 import org.pimalaya.account.MergedFilter;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.calendar.CalendarFacts;
 import org.pimalaya.calendar.EventStore;
+import org.pimalaya.client.Account;
 import org.pimalaya.client.CalendarPerson;
 import org.pimalaya.client.CalendarRights;
 import org.pimalaya.client.CalendarRole;
@@ -49,6 +51,10 @@ public final class CalendarPage implements ItemPage {
 
     private final Host host;
     private final EventStore events;
+
+    /** The activity's live account list. */
+    private final List<AccountEntry> accounts;
+
     private final SyncCoordinator sync;
     private final CalendarChanges changes;
     private final SetupShell shell;
@@ -74,6 +80,15 @@ public final class CalendarPage implements ItemPage {
      * a listing says it.
      */
     private CalendarRights rights;
+
+    /**
+     * Whether a new calendar is asked its type, events or tasks, which its
+     * server sets for good.
+     */
+    private boolean typed;
+
+    /** Whether a new calendar holds tasks rather than events. */
+    private boolean tasks;
 
     /** Its name and hue as its server has them. */
     private String name;
@@ -102,9 +117,14 @@ public final class CalendarPage implements ItemPage {
 
     /** The page over the calendars {@code sync} passes over. */
     public CalendarPage(
-            Host host, SyncPasses.Parts parts, SyncCoordinator sync, SetupShell shell) {
+            Host host,
+            SyncPasses.Parts parts,
+            List<AccountEntry> accounts,
+            SyncCoordinator sync,
+            SetupShell shell) {
         this.host = host;
         this.events = parts.events();
+        this.accounts = accounts;
         this.sync = sync;
         this.changes = new CalendarChanges(host, sync.passes(), parts);
         this.shell = shell;
@@ -139,6 +159,8 @@ public final class CalendarPage implements ItemPage {
         name = "";
         hue = NEW;
         rights = null;
+        typed = calendar == null && types();
+        tasks = false;
         read();
         bar.busy(false);
         render();
@@ -170,6 +192,13 @@ public final class CalendarPage implements ItemPage {
             }
         }
         return false;
+    }
+
+    /** Whether the account's server creates a calendar to a type. */
+    private boolean types() {
+        AccountEntry account = AccountEntry.find(accounts, email);
+        Account server = account == null ? null : account.server(PimDomain.CALENDAR);
+        return server != null && server.info().typesCalendars();
     }
 
     private boolean shares() {
@@ -212,7 +241,10 @@ public final class CalendarPage implements ItemPage {
     private CalendarEdit edit() {
         Hue sent = calendar == null ? shownHue() : newHue;
         return new CalendarEdit(
-                newName, sent == null ? null : sent.color, List.copyOf(newPeople.values()));
+                newName,
+                sent == null ? null : sent.color,
+                List.copyOf(newPeople.values()),
+                tasks);
     }
 
     private void render() {
@@ -231,6 +263,22 @@ public final class CalendarPage implements ItemPage {
                                 renames ? this::pickName : null)),
                 null,
                 false);
+
+        if (typed && calendar == null) {
+            // NOTE: one whose answer was lost may be there with its type, so
+            // another is no longer taken.
+            sections.section(
+                    R.string.calendar_type,
+                    R.drawable.ic_section_label,
+                    List.of(
+                            sections.row(
+                                    host.getString(R.string.calendar_type),
+                                    host.getString(typeOf(tasks)),
+                                    null,
+                                    doubt == null ? this::pickType : null)),
+                    null,
+                    false);
+        }
 
         LinearLayout color =
                 (LinearLayout)
@@ -337,7 +385,9 @@ public final class CalendarPage implements ItemPage {
         }
         String owner = rights.owner();
         if (!rights.rename()) {
-            return owner == null ? null : host.getString(R.string.calendar_shared_by, owner);
+            return owner == null
+                    ? host.getString(R.string.calendar_shared_with_you)
+                    : host.getString(R.string.calendar_shared_by, owner);
         }
         if (owner == null) {
             return host.getString(
@@ -371,6 +421,22 @@ public final class CalendarPage implements ItemPage {
                 shownName(),
                 typed -> {
                     newName = typed.equals(name) ? null : typed;
+                    render();
+                });
+    }
+
+    private static int typeOf(boolean tasks) {
+        return tasks ? R.string.tasks_title : R.string.calendar_events;
+    }
+
+    private void pickType() {
+        Picker.one(
+                host,
+                R.string.calendar_type,
+                List.of(false, true),
+                offered -> host.getString(typeOf(offered)),
+                picked -> {
+                    tasks = picked;
                     render();
                 });
     }
@@ -492,7 +558,10 @@ public final class CalendarPage implements ItemPage {
 
     @Override
     public boolean unsaved() {
-        return newName != null || newHue != null || !newPeople.isEmpty();
+        return newName != null
+                || newHue != null
+                || !newPeople.isEmpty()
+                || calendar == null && tasks;
     }
 
     @Override
@@ -664,20 +733,24 @@ public final class CalendarPage implements ItemPage {
         // holds of it may have fallen behind.
         boolean whole =
                 held.whole() && MergedFilter.of(host, PimDomain.CALENDAR).ticked(email, calendar);
+        boolean tasks = CalendarFacts.tasksAlone(host, calendar);
         String events;
-        if (held.events() == 0) {
-            events =
-                    host.getString(
-                            whole
-                                    ? R.string.calendar_delete_empty
-                                    : R.string.calendar_delete_events_unknown);
+        if (held.events() > 0) {
+            int counted =
+                    tasks ? R.plurals.calendar_delete_tasks : R.plurals.calendar_delete_events;
+            int least =
+                    tasks
+                            ? R.plurals.calendar_delete_tasks_least
+                            : R.plurals.calendar_delete_events_least;
+            events = plural(whole ? counted : least, held.events());
+        } else if (whole) {
+            events = host.getString(R.string.calendar_delete_empty);
         } else {
             events =
-                    plural(
-                            whole
-                                    ? R.plurals.calendar_delete_events
-                                    : R.plurals.calendar_delete_events_least,
-                            held.events());
+                    host.getString(
+                            tasks
+                                    ? R.string.calendar_delete_tasks_unknown
+                                    : R.string.calendar_delete_events_unknown);
         }
 
         // NOTE: a server whose people the app cannot list never has them

@@ -435,6 +435,7 @@ fn graph_calendar(calendar: MsgraphCalendar, user: Option<&str>) -> Option<Calen
         description: None,
         role: default_role(calendar.is_default_calendar == Some(true)),
         writable: calendar.can_edit != Some(false),
+        vevent: None,
         vtodo: None,
         rights: Some(rights),
     })

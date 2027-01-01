@@ -62,7 +62,8 @@ pub fn run<T>(
                 .replace("/v1.0", "")
                 .replace("%40", "@")
         });
-        request.or_else(|| line.starts_with('{').then_some(line))
+        let body = line.starts_with('{') || line.starts_with("<?xml");
+        request.or_else(|| body.then_some(line))
     });
     (answered, lines.collect())
 }

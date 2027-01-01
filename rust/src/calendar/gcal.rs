@@ -1021,6 +1021,7 @@ fn gcal_calendar(entry: GcalCalendarListEntry, primary: Option<&str>) -> Option<
         color: entry.background_color.filter(|color| !color.is_empty()),
         role: default_role(entry.primary == Some(true)),
         writable,
+        vevent: None,
         vtodo: None,
         rights: Some(rights),
     })

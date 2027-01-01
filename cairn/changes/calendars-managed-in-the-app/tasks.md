@@ -22,16 +22,16 @@ change: calendars-managed-in-the-app
 
 ## The other backends
 
-Until theirs is done, a backend's calendars state no rights (`CalendarRights`): they keep the Subscribed calendars row and open no page.
-
 - [x] Microsoft: create, rename, recolor and delete, each of the eight hues mapped to one of Graph's presets
 - [x] JMAP: create, rename, recolor, delete, and remove from the list (`isSubscribed`), which keeps it off the app's list
-- [ ] io-webdav: read a calendar's `current-user-privilege-set` and `owner`, released before CalDAV offers Delete
-- [ ] CalDAV: create with its type, rename, recolor and delete
-- [ ] The page's Type row, for a new calendar on CalDAV
-- [ ] The Subscribed calendars row and the page it opens gone for every account
+- [x] io-webdav: read a calendar's `current-user-privilege-set`, `owner` and `resourcetype`, a creation refused in a 207 told as a refusal
+- [x] io-webdav pushed, and rust/Cargo.lock moved to it
+- [x] CalDAV: create with its type, rename, recolor and delete
+- [x] The page's Type row, for a new calendar on CalDAV
+- [x] A CalDAV task list kept out of where events go: a new event, the default calendar, the phone's calendars
+- [x] The Subscribed calendars row and the page it opens gone for every account
 - [x] Tests, Microsoft and JMAP: the bridge against scripted answers; the page without people, the rights of each, a hue read back
-- [ ] Tests, CalDAV: the bridge against scripted answers
+- [x] Tests, CalDAV: the bridge against scripted answers; the page of a calendar of the user's and of someone else's, the Type row, a task list holding no event
 
 ## Landing
 

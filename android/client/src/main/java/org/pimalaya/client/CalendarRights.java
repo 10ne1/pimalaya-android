@@ -11,8 +11,8 @@ import org.json.JSONObject;
  *     has no one word for it
  * @param primary whether it is the account's primary or default calendar,
  *     never deleted
- * @param owned whether it is the user's own, its name everyone's; false where
- *     the server does not say
+ * @param owned whether it is the user's own, its name everyone's; what the
+ *     server does not say is never theirs to delete
  * @param owner who shares it with the user, by address, or null
  * @param rename whether its name changes, for everyone or the user alone
  * @param recolor whether its color changes

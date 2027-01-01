@@ -34,9 +34,14 @@ public class CalendarClient {
      * <p>As every change below, one request sent once, which fails with no
      * status when its answer is lost: whether it landed is then read off a
      * listing. A backend that cannot answers a 501 ({@link Calendar#rights}).
+     *
+     * @param tasks whether it holds tasks rather than events, which counts
+     *     where calendars have a type ({@link BackendInfo#typesCalendars})
      */
-    public Calendar createCalendar(Transport transport, Account account, String name) {
-        JSONObject created = manage(transport, account, change("create", null, "name", name));
+    public Calendar createCalendar(
+            Transport transport, Account account, String name, boolean tasks) {
+        JSONObject change = change("create", null, "name", name, "tasks", tasks);
+        JSONObject created = manage(transport, account, change);
         return Calendar.from(Json.object(created, "calendar"));
     }
 
@@ -122,11 +127,11 @@ public class CalendarClient {
     }
 
     /** One change of a calendar, its {@code fields} a key then its value. */
-    private static JSONObject change(String op, String url, String... fields) {
+    private static JSONObject change(String op, String url, Object... fields) {
         try {
             JSONObject change = new JSONObject().put("op", op).putOpt("url", url);
             for (int index = 0; index < fields.length; index += 2) {
-                change.put(fields[index], fields[index + 1]);
+                change.put((String) fields[index], fields[index + 1]);
             }
             return change;
         } catch (JSONException error) {

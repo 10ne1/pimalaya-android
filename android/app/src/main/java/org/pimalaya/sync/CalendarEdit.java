@@ -11,10 +11,17 @@ import org.pimalaya.client.CalendarRole;
  * @param name its name, null to leave it
  * @param color its color, a {@code #RRGGBB}, null to leave it
  * @param people the people added, changed and removed
+ * @param tasks whether a calendar being created holds tasks rather than
+ *     events, no change of its own
  */
-public record CalendarEdit(String name, String color, List<Person> people) {
+public record CalendarEdit(String name, String color, List<Person> people, boolean tasks) {
     /** An edit asking nothing. */
     public static final CalendarEdit NONE = new CalendarEdit(null, null, List.of());
+
+    /** An edit of a calendar whose type is not asked. */
+    public CalendarEdit(String name, String color, List<Person> people) {
+        this(name, color, people, false);
+    }
 
     /**
      * One person's change.
@@ -31,16 +38,16 @@ public record CalendarEdit(String name, String color, List<Person> people) {
     }
 
     CalendarEdit named() {
-        return new CalendarEdit(null, color, people);
+        return new CalendarEdit(null, color, people, tasks);
     }
 
     CalendarEdit colored() {
-        return new CalendarEdit(name, null, people);
+        return new CalendarEdit(name, null, people, tasks);
     }
 
     CalendarEdit without(Person person) {
         List<Person> left = new ArrayList<>(people);
         left.remove(person);
-        return new CalendarEdit(name, color, List.copyOf(left));
+        return new CalendarEdit(name, color, List.copyOf(left), tasks);
     }
 }

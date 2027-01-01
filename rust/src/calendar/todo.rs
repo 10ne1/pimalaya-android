@@ -309,6 +309,7 @@ fn task_list(list: MsgraphTodoList) -> Option<Calendar> {
         color: None,
         role: default_role(false),
         writable: list.wellknown_list_name != Some(Wellknown::FlaggedEmails),
+        vevent: Some(false),
         vtodo: Some(true),
         rights: None,
     })

@@ -211,11 +211,10 @@ public final class FilterPage {
                 continue;
             }
 
+            List<PimdirCollections.Stored> taking =
+                    filters.sync.passes().takingNew(domain, account.collections);
             PimdirCollections.Stored fallback =
-                    defaults
-                            ? DefaultCollection.of(
-                                    host, account.email, kind, account.collections)
-                            : null;
+                    defaults ? DefaultCollection.of(host, account.email, kind, taking) : null;
             for (PimdirCollections.Stored collection : account.collections) {
                 boolean ticked = filter.chosen(collection.id);
                 boolean isDefault = fallback != null && fallback.id.equals(collection.id);
@@ -227,8 +226,8 @@ public final class FilterPage {
                 Runnable choose =
                         defaults
                                         && !isDefault
-                                        && DefaultCollection.choosable(
-                                                collection, account.collections)
+                                        && taking.contains(collection)
+                                        && DefaultCollection.choosable(collection, taking)
                                 ? () -> {
                                     DefaultCollection.choose(
                                             host, account.email, kind, collection.id);

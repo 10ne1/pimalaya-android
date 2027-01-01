@@ -10,7 +10,8 @@ import org.pimalaya.pimdir.PimdirAccount;
 
 /**
  * What the last listing said of each calendar beyond its roster row: what the
- * user may do with it, and how many people it is shared with.
+ * user may do with it, how many people it is shared with, and whether it takes
+ * no event.
  *
  * <p>So an account's settings say it offline. Keyed by collection id, app
  * state pimdir has no column for.
@@ -21,6 +22,9 @@ public final class CalendarFacts {
     private static final String RIGHTS = "rights:";
 
     private static final String PEOPLE = "people:";
+
+    /** Kept for a calendar taking no event alone: whether it takes tasks. */
+    private static final String EVENTLESS = "eventless:";
 
     private CalendarFacts() {}
 
@@ -48,21 +52,42 @@ public final class CalendarFacts {
         prefs(context).edit().putInt(PEOPLE + collection, count).apply();
     }
 
+    /** Whether a calendar's server takes no event there. */
+    static boolean refusesEvents(Context context, String collection) {
+        return prefs(context).contains(EVENTLESS + collection);
+    }
+
+    /** Whether a calendar holds tasks alone, as a CalDAV task list does. */
+    public static boolean tasksAlone(Context context, String collection) {
+        return prefs(context).getBoolean(EVENTLESS + collection, false);
+    }
+
     /**
      * Keeps what a listing of {@code account} (an account id) said of each of
      * its calendars, by collection id, and drops those it no longer lists.
+     *
+     * @param eventless those taking no event, each with whether it takes
+     *     tasks
      */
-    static void keep(Context context, String account, Map<String, CalendarRights> listed) {
+    static void keep(
+            Context context,
+            String account,
+            Map<String, CalendarRights> listed,
+            Map<String, Boolean> eventless) {
         SharedPreferences.Editor editor = prefs(context).edit();
         for (String key : prefs(context).getAll().keySet()) {
             String collection = key.substring(key.indexOf(':') + 1);
+            Map<String, ?> said = key.startsWith(EVENTLESS) ? eventless : listed;
             if (PimdirAccount.accountIdOf(collection).equals(account)
-                    && !listed.containsKey(collection)) {
+                    && !said.containsKey(collection)) {
                 editor.remove(key);
             }
         }
         for (Map.Entry<String, CalendarRights> calendar : listed.entrySet()) {
             editor.putString(RIGHTS + calendar.getKey(), calendar.getValue().toJson().toString());
+        }
+        for (Map.Entry<String, Boolean> calendar : eventless.entrySet()) {
+            editor.putBoolean(EVENTLESS + calendar.getKey(), calendar.getValue());
         }
         editor.apply();
     }

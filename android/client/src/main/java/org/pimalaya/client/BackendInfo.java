@@ -17,8 +17,6 @@ import org.json.JSONObject;
  * @param cardPush how a round of card changes is pushed
  * @param cardRoundGuards whether a card update is guarded by the round that
  *     pushes it, so a lone change is pushed as a round too
- * @param createsCalendars whether the app creates calendars there, and so
- *     lists them in the account's settings to be changed
  * @param hasAllMail whether mailboxes are labels over an All Mail holding
  *     every message
  * @param host the host the base URL reaches, an API by its name; the URL
@@ -35,6 +33,8 @@ import org.json.JSONObject;
  * @param sessions how many mail sessions the account runs at once
  * @param submitsOverSession whether mail submits over the session it reads
  *     from
+ * @param typesCalendars whether a calendar holds events or tasks, as it is
+ *     created to
  */
 public record BackendInfo(
         boolean accountLevel,
@@ -43,7 +43,6 @@ public record BackendInfo(
         CardFetch cardFetch,
         CardPush cardPush,
         boolean cardRoundGuards,
-        boolean createsCalendars,
         boolean hasAllMail,
         String host,
         boolean keepsAnswered,
@@ -53,7 +52,8 @@ public record BackendInfo(
         Protocol protocol,
         boolean readsBackRevision,
         int sessions,
-        boolean submitsOverSession) {
+        boolean submitsOverSession,
+        boolean typesCalendars) {
     static BackendInfo from(JSONObject reply) {
         return new BackendInfo(
                 reply.optBoolean("accountLevel"),
@@ -62,7 +62,6 @@ public record BackendInfo(
                 CardFetch.of(reply.optString("cardFetch")),
                 CardPush.of(reply.optString("cardPush")),
                 reply.optBoolean("cardRoundGuards"),
-                reply.optBoolean("createsCalendars"),
                 reply.optBoolean("hasAllMail"),
                 Json.string(reply, "host"),
                 reply.optBoolean("keepsAnswered"),
@@ -72,6 +71,7 @@ public record BackendInfo(
                 Protocol.of(reply.optString("protocol")),
                 reply.optBoolean("readsBackRevision"),
                 Json.integer(reply, "sessions"),
-                reply.optBoolean("submitsOverSession"));
+                reply.optBoolean("submitsOverSession"),
+                reply.optBoolean("typesCalendars"));
     }
 }

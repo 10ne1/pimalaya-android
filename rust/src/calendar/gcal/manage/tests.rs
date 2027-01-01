@@ -439,15 +439,9 @@ fn the_rights_follow_whose_the_calendar_is() {
     assert_eq!(holidays.owner, None);
 }
 
-/// A backend managing none is not asked, and a task list is no calendar:
-/// nothing is sent.
+/// A task list is no calendar: nothing is sent.
 #[test]
-fn another_backend_and_a_task_list_refuse_every_change() {
-    let create = json!({ "op": "create", "name": "Family" });
-    let (answered, sent) = send("https://dav.example.com/", create, []);
-    assert_eq!(answered.err().unwrap().status, Some(501));
-    assert!(sent.is_empty());
-
+fn a_task_list_refuses_every_change() {
     let tasks = "google://jane@example.com/tasks/list";
     let (answered, sent) = google(json!({ "op": "delete", "url": tasks }), []);
     assert_eq!(answered.err().unwrap().status, Some(501));

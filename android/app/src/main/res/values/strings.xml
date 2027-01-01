@@ -1046,7 +1046,6 @@
     <string name="account_send_none">No server</string>
     <string name="book_remote_sync">Sync with the server</string>
     <string name="sync_mailboxes">Mailboxes that sync</string>
-    <string name="sync_calendars">Calendars that sync</string>
     <string name="sync_books">Address books that sync</string>
     <string name="server_oauth" translatable="false">OAuth</string>
     <string name="server_token">Token</string>
@@ -1167,6 +1166,7 @@
     <string name="account_tasks_none">Not available on this account yet: Pimalaya keeps tasks in CalDAV calendars only. Your tasks can live in another account meanwhile.</string>
     <string name="account_tasks_none_microsoft">Its To Do lists sync once this account is added again, for Pimalaya to ask Microsoft for them.</string>
     <string name="account_tasks_none_google">Its Google Tasks lists sync once this account is added again, for Pimalaya to ask Google for them.</string>
+    <string name="account_tasks_none_caldav">None of its calendars takes tasks. A new calendar of type Tasks would.</string>
     <string name="compose_send_wait">Send and wait for a reply</string>
     <string name="clarify_actionable">Is it actionable?</string>
     <string name="clarify_actionable_hint">Something you can do, not only something to know.</string>
@@ -1239,6 +1239,8 @@
     <string name="calendar_shared_with_you">Shared with you</string>
     <string name="calendar_read_only">Read only</string>
     <string name="calendar_color">Color</string>
+    <string name="calendar_type">Type</string>
+    <string name="calendar_events">Events</string>
     <string name="hue_coral">Coral</string>
     <string name="hue_amber">Amber</string>
     <string name="hue_olive">Olive</string>
@@ -1279,6 +1281,15 @@
         <item quantity="other">At least %1$d events are deleted for good</item>
     </plurals>
     <string name="calendar_delete_events_unknown">Its events are deleted for good</string>
+    <plurals name="calendar_delete_tasks">
+        <item quantity="one">Its %1$d task is deleted for good</item>
+        <item quantity="other">Its %1$d tasks are deleted for good</item>
+    </plurals>
+    <plurals name="calendar_delete_tasks_least">
+        <item quantity="one">At least %1$d task is deleted for good</item>
+        <item quantity="other">At least %1$d tasks are deleted for good</item>
+    </plurals>
+    <string name="calendar_delete_tasks_unknown">Its tasks are deleted for good</string>
     <string name="calendar_delete_empty">It is deleted for good</string>
     <plurals name="calendar_delete_people">
         <item quantity="one">%2$s, for you and for the person it is shared with.</item>

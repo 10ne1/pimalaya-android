@@ -575,7 +575,7 @@ public class CalendarClientTest {
         String raw =
                 "{\"id\":\"work\",\"name\":\"Work\",\"url\":\"https://dav.example.org/cal/work/\","
                         + "\"description\":\"Team\",\"color\":\"#ff0000\",\"role\":\"default\","
-                        + "\"writable\":false,\"vtodo\":false,\"rights\":"
+                        + "\"writable\":false,\"vevent\":true,\"vtodo\":false,\"rights\":"
                         + "{\"access\":\"writer\",\"primary\":false,\"owned\":false,"
                         + "\"owner\":\"bruno@example.com\",\"rename\":true,\"recolor\":true,"
                         + "\"delete\":false,\"unlist\":true,\"share\":false}}";
@@ -588,12 +588,12 @@ public class CalendarClientTest {
         assertEquals(
                 new Calendar(
                         "work", "Work", "https://dav.example.org/cal/work/", "Team", "#ff0000",
-                        Calendar.DEFAULT, false, false, rights),
+                        Calendar.DEFAULT, false, true, false, rights),
                 Calendar.from(new JSONObject(raw)));
         assertEquals(rights, CalendarRights.from(rights.toJson()));
 
         // NOTE: what the source does not say is no description or colour,
-        // no role, writable, and no component set (vtodo null).
+        // no role, writable, and no component set (vevent and vtodo null).
         assertEquals(
                 new Calendar(
                         "bare", "bare", "https://dav.example.org/cal/bare/", null, null, "", true),
@@ -606,15 +606,14 @@ public class CalendarClientTest {
 
     @Test
     public void everyChangeOfACalendarIsReadByTheBridge() {
-        // NOTE: a backend managing none answers a 501 once the change is
-        // read, and before any request goes out.
+        // NOTE: a task list answers a 501, and a blank name a refusal, once
+        // the change is read and before any request goes out.
         CalendarClient client = new CalendarClient();
-        Account account = new Account("https://dav.example.org/", "jane", "secret");
-        String url = "https://dav.example.org/cal/work/";
+        Account account = new Account("google://jane@example.com", "jane", "secret");
+        String url = "google://jane@example.com/tasks/list";
         try (Transport transport = new Transport()) {
             for (Runnable change :
                     List.<Runnable>of(
-                            () -> client.createCalendar(transport, account, "Work"),
                             () -> client.renameCalendar(transport, account, url, "Work"),
                             () -> client.recolorCalendar(transport, account, url, "#5E75D1"),
                             () -> client.deleteCalendar(transport, account, url),
@@ -634,6 +633,11 @@ public class CalendarClientTest {
                 PimalayaException refused = assertThrows(PimalayaException.class, change::run);
                 assertEquals(refused.getMessage(), Integer.valueOf(501), refused.status);
             }
+            PimalayaException unnamed =
+                    assertThrows(
+                            PimalayaException.class,
+                            () -> client.createCalendar(transport, account, " ", true));
+            assertEquals("A calendar needs a name", unnamed.getMessage());
         }
     }
 
