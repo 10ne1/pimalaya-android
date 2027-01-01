@@ -236,8 +236,9 @@ pub fn subject(raw: &[u8]) -> Option<String> {
 }
 
 /// The bare addresses of one address header, for the envelope; refuses any
-/// mailbox whose address could not be parsed, or is a word with no domain, so
-/// no recipient is dropped in silence nor left for the server to refuse.
+/// mailbox whose address could not be parsed, or misses its domain or what
+/// stands before it, so no recipient is dropped in silence nor left for the
+/// server to refuse.
 fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, BridgeError> {
     let Some(header) = header else {
         return Ok(Vec::new());
@@ -250,7 +251,7 @@ fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, Br
             .as_deref()
             .filter(|address| !address.is_empty())
         {
-            Some(address) if address.contains('@') => out.push(address.to_string()),
+            Some(address) if whole(address) => out.push(address.to_string()),
             word => {
                 let name = mailbox.name.as_deref().unwrap_or_default();
                 let bad = word.unwrap_or(name).trim();
@@ -262,6 +263,13 @@ fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, Br
         }
     }
     Ok(out)
+}
+
+/// Whether an address has both a local part and a domain.
+fn whole(address: &str) -> bool {
+    address
+        .rsplit_once('@')
+        .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty())
 }
 
 /// The message with its `Bcc` header and that header's folded
@@ -751,6 +759,25 @@ mod tests {
         ] {
             draft.to = to.into();
             let refused = envelope(text(&draft).as_bytes()).err().unwrap();
+            assert_eq!(
+                refused.message,
+                format!("`{typed}` is not an email address")
+            );
+        }
+    }
+
+    #[test]
+    fn an_address_missing_a_side_is_refused() {
+        for (to, typed) in [
+            ("bob@", "bob@"),
+            ("Bob <bob@>", "bob@"),
+            ("@example.com", "@example.com"),
+            ("Bob <@example.com>", "@example.com"),
+            ("@", "@"),
+        ] {
+            let mut draft = draft();
+            draft.to = to.into();
+            let refused = envelope(text(&draft).as_bytes()).err().expect(to);
             assert_eq!(
                 refused.message,
                 format!("`{typed}` is not an email address")
