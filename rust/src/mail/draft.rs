@@ -315,6 +315,17 @@ mod tests {
     }
 
     #[test]
+    fn a_name_stays_beside_an_address_half_typed() {
+        for to in ["Bob Lee <bob>", "\"Lee, Bob\" <bob@>"] {
+            let mut unfinished = draft("Hi", false);
+            unfinished.unfinished = true;
+            unfinished.to = to.into();
+            let read = reopen(&compose(&unfinished).unwrap()).unwrap();
+            assert_eq!(read.to, to);
+        }
+    }
+
+    #[test]
     fn a_sender_opens_as_an_address_alone() {
         let read = reopen(b"From: Ada <ada@example.org>\r\n\r\nHi\r\n").unwrap();
         assert_eq!(read.from, "ada@example.org");
