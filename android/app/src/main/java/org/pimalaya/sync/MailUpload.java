@@ -88,7 +88,7 @@ public final class MailUpload {
             SyncPasses passes,
             BiConsumer<String, List<MailStore.StoredMessage>> notify) {
         SendNews news = SendNews.of(context);
-        Set<String> awaited = news.awaited();
+        Set<String> awaited = awaited(news, passes);
         try {
             return BackgroundCheck.mailPass(
                             context, passes, written(context, passes), false, notify)
@@ -96,6 +96,16 @@ public final class MailUpload {
         } finally {
             news.waiting(awaited, passes.waiting());
         }
+    }
+
+    /**
+     * The messages awaited that are queued by now: one queued while the pass
+     * runs is the next upload's to hand over.
+     */
+    private static Set<String> awaited(SendNews news, SyncPasses passes) {
+        Set<String> awaited = news.awaited();
+        awaited.retainAll(passes.waiting());
+        return awaited;
     }
 
     /**

@@ -804,7 +804,7 @@ public final class SyncPasses {
     private int drainOutbox(AccountEntry account, MailSession session) throws Exception {
         List<String> sent = new ArrayList<>();
         List<String> refused = new ArrayList<>();
-        List<String> uncertain = new ArrayList<>();
+        List<String> uncertain = mail.outbox().parkInterrupted(account.email);
         try {
             drainOutbox(account, session, sent, refused, uncertain);
         } finally {

@@ -323,6 +323,26 @@ public final class Outbox {
     }
 
     /**
+     * Parks an account's messages the app stopped while sending, as they may
+     * have gone; answers their {@code Message-ID}s, bare.
+     */
+    public List<String> parkInterrupted(String accountEmail) {
+        List<String> parked = new ArrayList<>();
+        java.util.Set<String> handing = handingSet();
+        if (handing.isEmpty()) {
+            return parked;
+        }
+        for (PimdirQueue.Action action : queue.pending()) {
+            if (anchoredIn(accountEmail, action)
+                    && handing.contains(String.valueOf(action.id()))) {
+                parkUncertain(action.id(), "the app stopped while sending it");
+                parked.add(submission(action).messageId());
+            }
+        }
+        return parked;
+    }
+
+    /**
      * The messages waiting in one account's outbox, oldest first.
      *
      * <p>Append order, which is the order the queue owes a drain: the
@@ -331,6 +351,7 @@ public final class Outbox {
      */
     public List<Outgoing> outgoing(String accountEmail) {
         migrateOutbox(accountEmail);
+        parkInterrupted(accountEmail);
 
         // NOTE: the account's rows wherever anchored: its sent mailbox, or the
         // outbox an account marking none, or a version before this one,
@@ -338,10 +359,6 @@ public final class Outbox {
         List<Outgoing> waiting = new ArrayList<>();
         for (PimdirQueue.Action action : queue.pending()) {
             if (!anchoredIn(accountEmail, action)) {
-                continue;
-            }
-            if (handingSet().contains(String.valueOf(action.id()))) {
-                parkUncertain(action.id(), "the app stopped while sending it");
                 continue;
             }
             if (!PimdirQueue.SUBMIT.equals(action.kind())) {
