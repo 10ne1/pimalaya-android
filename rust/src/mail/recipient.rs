@@ -72,10 +72,10 @@ impl Recipient {
 
     /// The recipient as the words its header folds between.
     ///
-    /// An address no server takes goes without its name: named, it would
-    /// parse as an address, and the submission could not refuse it.
+    /// A non-ASCII address goes encoded, which no angle brackets may hold, so
+    /// without its name.
     pub fn words(&self) -> Vec<String> {
-        if self.name.is_empty() || !self.address.is_ascii() || !self.address.contains('@') {
+        if self.name.is_empty() || !self.address.is_ascii() {
             return encode_words(&self.address);
         }
         let mut words = phrase(&self.name);
