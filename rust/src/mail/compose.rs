@@ -274,7 +274,24 @@ fn envelope_addresses(header: Option<MimeAddressList>) -> Result<Vec<String>, Br
 /// and a domain.
 fn whole(address: &str) -> bool {
     address.rsplit_once('@').is_some_and(|(local, domain)| {
-        !local.is_empty() && !domain.is_empty() && (local.starts_with('"') || !local.contains('@'))
+        !local.is_empty() && !domain.is_empty() && (quoted(local) || !local.contains('@'))
+    })
+}
+
+/// Whether a text is one quoted string from end to end.
+fn quoted(text: &str) -> bool {
+    let inner = text
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'));
+    inner.is_some_and(|inner| {
+        let mut escaped = false;
+        for letter in inner.chars() {
+            if letter == '"' && !escaped {
+                return false;
+            }
+            escaped = letter == '\\' && !escaped;
+        }
+        !escaped
     })
 }
 
@@ -781,6 +798,8 @@ mod tests {
             ("Bob <@example.com>", "@example.com"),
             ("@", "@"),
             ("ann@bob@example.com", "ann@bob@example.com"),
+            ("\"a\"@b@example.com", "\"a\"@b@example.com"),
+            ("Bob <\"a\"@\"b\"@example.com>", "\"a\"@\"b\"@example.com"),
         ] {
             let mut draft = draft();
             draft.to = to.into();
