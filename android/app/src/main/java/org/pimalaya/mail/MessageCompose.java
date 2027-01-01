@@ -532,7 +532,7 @@ public final class MessageCompose {
         if (asked != null) {
             asked.accept(this);
         }
-        if (away && !busy) {
+        if (away && !busy && !attachments.isPicking()) {
             uploadDrafts();
         }
     }
@@ -791,7 +791,9 @@ public final class MessageCompose {
         if (!writing) {
             return;
         }
-        uploadDrafts();
+        if (!attachments.isPicking()) {
+            uploadDrafts();
+        }
         keep();
         host.main.removeCallbacks(keeping);
         kept.settle();
@@ -829,6 +831,7 @@ public final class MessageCompose {
 
     /** Takes what the picker of files to attach answered; null for nothing. */
     public void picked(Intent answer) {
+        away = false;
         attachments.back();
         List<Uri> sources = ComposeAttachments.sources(answer);
         if (writing) {
@@ -838,10 +841,17 @@ public final class MessageCompose {
         }
     }
 
-    /** Notes a change of the message's files, autosaved once all are in with the app left. */
+    /**
+     * Notes a change of the message's files, autosaved once all are in with the
+     * app left.
+     *
+     * <p>Kept at once: a file may come in after the last keep of a screen on
+     * its way out.
+     */
     private void filesChanged() {
         changed();
-        if (away && !attachments.isAdding()) {
+        keep();
+        if (away && !attachments.isPicking() && !attachments.isAdding()) {
             autosave();
         }
     }
