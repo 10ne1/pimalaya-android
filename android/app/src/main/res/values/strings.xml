@@ -573,6 +573,10 @@
         <item quantity="one">Delete this message?</item>
         <item quantity="other">Delete these %d messages?</item>
     </plurals>
+    <plurals name="compose_shared_refused">
+        <item quantity="one">A file was not added: the app sharing it may not share it with this one</item>
+        <item quantity="other">%d files were not added: the app sharing them may not share them with this one</item>
+    </plurals>
     <plurals name="drafts_delete_confirm">
         <item quantity="one">Delete this draft?</item>
         <item quantity="other">Delete these %d drafts?</item>

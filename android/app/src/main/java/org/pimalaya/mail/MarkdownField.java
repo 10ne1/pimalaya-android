@@ -101,6 +101,18 @@ public final class MarkdownField extends EditText {
         load(markdown);
     }
 
+    /** Opens on text as it reads, rich or plain: no syntax in it is read. */
+    public void openText(String text, boolean rich) {
+        this.rich = rich;
+        editing = true;
+        try {
+            setText(text);
+        } finally {
+            editing = false;
+        }
+        changed();
+    }
+
     public boolean isRich() {
         return rich;
     }

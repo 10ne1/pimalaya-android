@@ -60,6 +60,7 @@ import org.pimalaya.filter.FilterPage;
 import org.pimalaya.filter.Filters;
 import org.pimalaya.link.LinkShell;
 import org.pimalaya.link.LinkedSection;
+import org.pimalaya.mail.Incoming;
 import org.pimalaya.mail.MailList;
 import org.pimalaya.mail.MailParts;
 import org.pimalaya.mail.MailStore;
@@ -385,6 +386,8 @@ public class MainActivity extends Host
         tasksList.reload();
         compose.waiting = this::waitForReply;
         compose.upload = () -> MailUpload.ask(this);
+        compose.onFree = this::takeIncoming;
+        compose.uncover = this::uncover;
         compose.onWriting =
                 writing -> {
                     if (writing) {
@@ -544,7 +547,7 @@ public class MainActivity extends Host
 
     /**
      * Opens the capture sheet when an intent asks for it: the shortcut and
-     * widget's action, or text shared from another app (ACTION_SEND).
+     * widget's action.
      */
     private void captureFrom(Intent intent) {
         if (intent == null) {
@@ -579,15 +582,44 @@ public class MainActivity extends Host
             }
             return;
         }
-        if (Intent.ACTION_SEND.equals(intent.getAction())) {
-            String subject = intent.getStringExtra(Intent.EXTRA_SUBJECT);
-            String text = intent.getStringExtra(Intent.EXTRA_TEXT);
-            intent.setAction(Intent.ACTION_MAIN);
-            String shared =
-                    subject == null || subject.isEmpty()
-                            ? text == null ? "" : text
-                            : text == null || text.isEmpty() ? subject : subject + "\n" + text;
-            capture.open(shared.trim(), null, null);
+    }
+
+    /**
+     * Opens what another app handed over ({@link ShareActivity}): a text as a
+     * task, anything else in the composer, once that is free.
+     */
+    private void takeIncoming() {
+        AppState state = App.of(this).state;
+        Incoming incoming = state.incoming;
+        if (incoming == null || !state.onScreen) {
+            return;
+        }
+        if (incoming.task() != null) {
+            state.incoming = null;
+            capture.open(incoming.task(), null, null);
+            return;
+        }
+        compose.take(
+                incoming,
+                () -> {
+                    if (state.incoming == incoming) {
+                        state.incoming = null;
+                    }
+                });
+    }
+
+    /** Takes the drawer and whatever page is over the lists off the screen. */
+    private void uncover() {
+        if (drawer.isDrawerOpen(Gravity.START)) {
+            drawer.closeDrawer(Gravity.START, false);
+        }
+        switch (screen) {
+            case Panels.ACCOUNT -> accountSettings.leave();
+            case Panels.FILTER -> filterPage.leave();
+            case Panels.DELETED -> deletedPage.leave();
+            case Panels.SETTINGS -> appSettings.leave();
+            case PANEL_AUTH -> cancelAuth();
+            default -> {}
         }
     }
 
@@ -1178,6 +1210,7 @@ public class MainActivity extends Host
         sync.resumed();
         compose.resumed();
         MailUpload.ask(this);
+        takeIncoming();
     }
 
     @Override

@@ -8,11 +8,13 @@ import org.pimalaya.client.Description;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.client.MailSession;
 import org.pimalaya.client.MessageBody;
+import org.pimalaya.client.ReopenedDraft;
 import org.pimalaya.file.FileStore;
 import org.pimalaya.pimdir.ItemLinks;
 import org.pimalaya.pimdir.PimdirAccount;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -138,6 +140,20 @@ public final class MailReader {
     }
 
     /**
+     * Writes the files of a message as the one forwarding it takes them into
+     * {@code dir}, out of its stored body {@code stored}, as {@link #part}.
+     */
+    List<ReopenedDraft.Attached> forward(
+            MailStore.StoredMessage message, File stored, File dir, Supplier<MailSession> open) {
+        try {
+            return client.forward(stored, stored.getName(), dir);
+        } catch (BodyFailing failing) {
+            File fetched = again(message, stored, open);
+            return client.forward(fetched, fetched.getName(), dir);
+        }
+    }
+
+    /**
      * The file of a message whose stored body {@code failing} failed its
      * name, the hash it is filed under: that file moved into quarantine/
      * (STORAGE §7), then the body fetched as one the store lacks, unless a
@@ -156,7 +172,8 @@ public final class MailReader {
     /**
      * A message's stand-ins, else, under a derived key or one another message
      * of its account holds (STORAGE §14.3: its stand-ins are that one's), its
-     * body's own parts.
+     * body's own parts; then, the body read, the files it was sent {@code
+     * inline}, which have no stand-in.
      */
     public List<FileStore.StoredFile> attachments(
             MailStore.StoredMessage message, MessageBody body) {
@@ -164,9 +181,19 @@ public final class MailReader {
         if (ItemLinks.derived(message.id)
                 || (!message.pending()
                         && files.keyOfAnotherMessage(accountId, message.collection, message.id))) {
-            return body == null ? List.of() : FileStore.parts(message.seq, body.attachments());
+            List<MessageBody.Attachment> parts = new ArrayList<>();
+            if (body != null) {
+                parts.addAll(body.attachments());
+                parts.addAll(body.inline());
+            }
+            return FileStore.parts(message.seq, parts);
         }
-        return files.attachments(accountId, message.id);
+        List<FileStore.StoredFile> listed =
+                new ArrayList<>(files.attachments(accountId, message.id));
+        if (body != null) {
+            listed.addAll(FileStore.parts(message.seq, body.inline()));
+        }
+        return listed;
     }
 
     /**

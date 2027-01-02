@@ -6,9 +6,13 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import org.pimalaya.client.Clients;
+import org.pimalaya.client.MailClient;
+import org.pimalaya.file.FileStore;
+import org.pimalaya.pimdir.ItemFixtures;
 import org.pimalaya.pimdir.PimdirDb;
 import org.pimalaya.pimdir.PimdirSummary;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -86,6 +90,33 @@ public final class MailFixtures {
         if (!"{}".equals(reply)) {
             throw new IllegalStateException(reply);
         }
+    }
+
+    /** Files one message with its body and its files in the inbox of {@code email}. */
+    public static MailStore.StoredMessage filed(
+            Context context, PimdirDb pimdir, String email, String messageId, byte[] source)
+            throws JSONException {
+        MailStore store = new MailStore(context, pimdir);
+        String inbox = store.collectionOf(email, "INBOX");
+        received(pimdir, inbox, messageId, true);
+        new ItemFixtures(pimdir).putObject(inbox, messageId, source);
+        new FileStore(context, pimdir)
+                .recordAttachments(
+                        store.accountIdOf(email),
+                        inbox,
+                        messageId,
+                        new MailClient().parseMessage(source).attachments());
+        for (MailStore.StoredMessage message : merged(store, 50)) {
+            if (message.collection.equals(inbox) && message.id.equals(messageId)) {
+                return message;
+            }
+        }
+        throw new AssertionError("not filed: " + messageId);
+    }
+
+    /** The file one message's body is in. */
+    public static File bodyOf(MailStore store, MailStore.StoredMessage message) {
+        return store.sourceFile(message);
     }
 
     /** Queues {@link #outgoing} from {@code from} in its outbox. */

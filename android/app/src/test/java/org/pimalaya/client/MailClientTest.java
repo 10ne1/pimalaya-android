@@ -49,7 +49,9 @@ public class MailClientTest {
                             "plain",
                             "See you at noon.\r\n",
                             List.of(),
-                            false),
+                            false,
+                            List.of(),
+                            List.of()),
                     new MessageBody(
                             "Agenda",
                             "Doe, Jane",
@@ -60,7 +62,9 @@ public class MailClientTest {
                             "html",
                             "<p>HTML <b>agenda</b></p>",
                             List.of(),
-                            false),
+                            false,
+                            List.of(),
+                            List.of()),
                     new MessageBody(
                             "Invoice",
                             "",
@@ -82,7 +86,9 @@ public class MailClientTest {
                                             "application/octet-stream",
                                             3L,
                                             "4")),
-                            true),
+                            true,
+                            List.of(),
+                            List.of()),
                     new MessageBody(
                             "Newsletter",
                             "",
@@ -93,7 +99,9 @@ public class MailClientTest {
                             "html",
                             "<img src=\"cid:logo@x\">",
                             List.of(),
-                            false),
+                            false,
+                            List.of(),
+                            List.of(new MessageBody.Picture("logo@x", "image/png", "2"))),
                     new MessageBody(
                             "Café et crème",
                             "René Dupré",
@@ -104,7 +112,9 @@ public class MailClientTest {
                             "plain",
                             "Café crème\r\n",
                             List.of(),
-                            false),
+                            false,
+                            List.of(),
+                            List.of()),
                     new MessageBody(
                             "Review",
                             "Alice",
@@ -120,7 +130,9 @@ public class MailClientTest {
                                             "application/ics",
                                             30L,
                                             "2")),
-                            true),
+                            true,
+                            List.of(),
+                            List.of()),
                     new MessageBody(
                             "Fwd: Lunch",
                             "",
@@ -136,7 +148,9 @@ public class MailClientTest {
                                             "message/rfc822",
                                             67L,
                                             "2")),
-                            true),
+                            true,
+                            List.of(),
+                            List.of()),
                     new MessageBody(
                             "",
                             "",
@@ -147,7 +161,9 @@ public class MailClientTest {
                             "plain",
                             "just a body\r\n",
                             List.of(),
-                            false),
+                            false,
+                            List.of(),
+                            List.of()),
                     new MessageBody(
                             "Broken",
                             "",
@@ -160,7 +176,9 @@ public class MailClientTest {
                             // last line break the missing delimiter's (Annex A.1).
                             "cut off",
                             List.of(),
-                            false),
+                            false,
+                            List.of(),
+                            List.of()),
                     null,
                     // NOTE: FF FE reads as a UTF-16LE byte order mark.
                     new MessageBody(
@@ -173,7 +191,9 @@ public class MailClientTest {
                             "plain",
                             "Āം耊",
                             List.of(),
-                            false));
+                            false,
+                            List.of(),
+                            List.of()));
 
     /** What each message of the corpus describes to, its summary and hash apart. */
     private static final List<Description> DESCRIBED =

@@ -22,6 +22,9 @@ import org.json.JSONObject;
  * @param attachments what the message carries beside its body
  * @param attachmentMark the parts walk's attachment mark (pimdir STORAGE
  *     Annex A.1), replacing the listing's top-level {@code Content-Type} one
+ * @param inline the files it carries that the store records none of: those
+ *     sent {@code inline}, and the pictures the body does not draw
+ * @param pictures the pictures the body draws
  */
 public record MessageBody(
         String subject,
@@ -33,7 +36,9 @@ public record MessageBody(
         String kind,
         String body,
         List<Attachment> attachments,
-        boolean attachmentMark) {
+        boolean attachmentMark,
+        List<Attachment> inline,
+        List<Picture> pictures) {
     /** What {@link #body} holds: {@code html}, {@code plain}, or empty. */
     public static final String HTML = "html";
 
@@ -55,7 +60,36 @@ public record MessageBody(
                 reply.optString("kind"),
                 reply.optString("body"),
                 Attachment.list(reply.optJSONArray("attachments")),
-                reply.optBoolean("attachmentMark"));
+                reply.optBoolean("attachmentMark"),
+                Attachment.list(reply.optJSONArray("inline")),
+                Picture.list(reply.optJSONArray("pictures")));
+    }
+
+    /** Whether it carries no file and no picture. */
+    public boolean isTextAlone() {
+        return attachments.isEmpty() && inline.isEmpty() && pictures.isEmpty();
+    }
+
+    /**
+     * One picture an HTML body draws by a {@code cid:} address (RFC 2392).
+     *
+     * @param cid its {@code Content-ID}, with no angle brackets
+     * @param mime its media type, lowercased
+     * @param part its IMAP section, as {@link Attachment#part}
+     */
+    public record Picture(String cid, String mime, String part) {
+        static List<Picture> list(JSONArray listed) {
+            List<Picture> pictures = new ArrayList<>();
+            for (int index = 0; listed != null && index < listed.length(); index++) {
+                JSONObject picture = Json.object(listed, index);
+                pictures.add(
+                        new Picture(
+                                picture.optString("cid"),
+                                picture.optString("mime"),
+                                picture.optString("part")));
+            }
+            return pictures;
+        }
     }
 
     /**

@@ -326,12 +326,38 @@ The app SHALL compose a message from the composer's fields: `Date`, `Message-ID`
 - THEN the message carries it in a `Bcc` header, which RFC 5322 section 3.6.3 provides for a message prepared for sending
 
 ### Requirement: The reader replies and forwards
-The reader SHALL offer Reply and Forward in its bar (The reader leaves the page to the message). Reply SHALL answer everyone on it: the sender, and every other address in its `To` and `Cc`, each once and under its name, the account's own left out; a message the account sent itself answers its recipients. The reply SHALL be sent from the message's account, carry the subject behind one `Re:`, quote the text under a line naming who wrote it and when, and carry `In-Reply-To` and `References` built from the `Message-ID` and `In-Reply-To` the store keeps for the message. Once queued, it SHALL mark the parent `\Answered` where the backend keeps that marker. Forward SHALL open on no recipient, the subject behind one `Fwd:`, and the message's headers over its text; the attachments stay behind.
+The reader SHALL offer Reply and Forward in its bar (The reader leaves the page to the message). Reply SHALL answer everyone on it: the sender, and every other address in its `To` and `Cc`, each once and under its name, the account's own left out; a message the account sent itself answers its recipients. The reply SHALL be sent from the message's account, carry the subject behind one `Re:`, quote the text under a line naming who wrote it and when, and carry `In-Reply-To` and `References` built from the `Message-ID` and `In-Reply-To` the store keeps for the message. Once queued, it SHALL mark the parent `\Answered` where the backend keeps that marker. Forward SHALL open on no recipient, the subject behind one `Fwd:`, and the message's headers over its text, with every file of the message (A forward takes the message's files). A reply SHALL take none.
 
 #### Scenario: Replying to a message with a copy
 - GIVEN a message from Ada to the account and Bob, copying Carol
 - WHEN Reply is pressed
 - THEN the composer goes to Ada and Bob, copies Carol, and the account's own address is on neither line
+
+### Requirement: A forward takes the message's files
+A forward SHALL attach every file the reader lists for the message and every picture its text draws, in the message's order, each a file of the composer (A message is written with its files). A part SHALL go as it stands where a draft's part may (pimdir Annex A.1, 7-bit, unstructured), and otherwise as a file of its decoded content under its name and media type; a message or a multipart that cannot go as it stands SHALL go as a file of its own bytes, `message.eml` when unnamed. Parts of a signature or an encryption SHALL NOT go, nor the other forms of the text, nor any header of the message itself. A forward SHALL open only once its text and files are read, the body fetched when the phone does not hold it; when they cannot be, the reader SHALL say why and no forward opens. One with nothing changed SHALL be let go with its files, asking nothing. The 25 MB refuse none of them.
+
+#### Scenario: A message with a PDF and a picture in its text
+- GIVEN a message drawing a picture in its text, a PDF attached and another sent `inline`
+- WHEN it is forwarded
+- THEN the recipient gets the picture and both PDFs, byte for byte, each as an attachment
+
+#### Scenario: A forward with no network
+- GIVEN a message whose body the phone does not hold, and no network
+- WHEN Forward is pressed
+- THEN a toast says the message could not be read, and the reader stays
+
+### Requirement: The reader shows what the message carries
+An HTML body SHALL draw the pictures the message itself carries and its text names by `cid:` (RFC 2392), out of the stored body, and SHALL load nothing else: any other address is answered with nothing, on top of the blocked network. Beside the attachments the store records, the reader SHALL list the files sent `inline` and the pictures no text draws, each opened as an attachment is; they change neither the attachment mark nor the stand-ins. The body SHALL be the first text part of the message, never a picture before it.
+
+#### Scenario: A document sent inline
+- GIVEN a message whose PDF is disposed `inline`, as Apple Mail sends one
+- WHEN it is opened
+- THEN the PDF is listed by its name and opens, and the row's paperclip is as it was
+
+#### Scenario: A tracking picture beside a logo
+- GIVEN an HTML message drawing `cid:logo` and a picture of a web address
+- WHEN it is opened
+- THEN the logo is drawn, and no request leaves the phone
 
 ### Requirement: The reader leaves the page to the message
 The reader SHALL give the page to the message: the subject on at most two lines with no star beside it, the mailbox and account under it, then a sender card folded by default to the avatar, the sender and how long ago it was sent. A tap on the card SHALL unfold the recipients, the exact date and the Linked badge, and another fold them away. Only the card's text SHALL scroll sideways when an address runs past it, the avatar staying put. Every action on the message SHALL sit as an icon in the bar, from left to right: delete, move, copy, flags, forward and reply, the flags icon in the star's ochre, yellow on the dark theme, while the message is important. A message in the outbox SHALL offer delete alone, and reply standing for *Send again* when its submission may have gone.
@@ -1451,6 +1477,23 @@ The composer SHALL attach files picked from the phone, several at once, each lis
 
 ### Requirement: A composed message is filed from disk
 A message composed with files SHALL be written by the bridge to a file and moved into the blob store under its hash, its body never text on the Java side, and the staged add SHALL name the body filed.
+
+### Requirement: Files and mail links of other apps open a message
+A share of one or several files of any type SHALL open a new message with them attached, its recipients, subject and text those the sharing app gave; a `mailto:` link (RFC 6068) SHALL open one filled with the link's `to`, `cc`, `bcc`, `subject` and `body`, and with the app's extras where the link leaves one empty. Any other field of a link SHALL be ignored, one naming a file above all. The text SHALL be taken as it reads, never as Markdown, and control characters in a subject or an address as spaces. A text shared with no file SHALL open the capture sheet. Nothing SHALL be sent by itself.
+
+It SHALL open in the app's own task, over whatever page is up, and once: a rotation or a return from Recents opens nothing again. A message being written SHALL be settled first as when it is left, *Cancel* dropping the newcomer; while that is asked, a send or a save runs, or a crash's message is recovered, the newcomer SHALL wait, the latest taking the place of one still waiting. With no account that can send, a toast SHALL say so.
+
+A file SHALL be refused, and a toast say how many were, when it is not behind a `content:` address, when it is the app's own, or when it belongs to the phone's contacts or calendars and Android does not say that the sharing app may read it itself (Android 15).
+
+#### Scenario: A photo shared
+- GIVEN a message written and not saved
+- WHEN a photo is shared with the app from the gallery
+- THEN the message is settled first, then a new one opens with the photo attached
+
+#### Scenario: A link naming a file
+- GIVEN a page with a link `mailto:ann@example.org?attach=/data/x&subject=Hi`
+- WHEN it is pressed
+- THEN a message to Ann opens with its subject and no file
 
 ### Requirement: The composer sends and waits for a reply
 A long press on Send SHALL offer Send and Send and wait for a reply; the latter SHALL queue the mail as Send does and file a task carrying `CATEGORIES:waiting` in the calendar the last capture went to, its first recipient as `CONTACT` and the `Message-ID` it was queued under as an `ATTACH` `mid:` URI.

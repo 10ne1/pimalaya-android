@@ -371,7 +371,7 @@ final class Native {
      * Resolves one message's MIME tree into what a reader draws, offline.
      *
      * <p>Returns {@code {subject, from, fromAddress, to, cc, date, kind, body,
-     * attachments, attachmentMark}} as {@link MessageBody}.
+     * attachments, attachmentMark, inline, pictures}} as {@link MessageBody}.
      */
     static native String parseMessage(byte[] source);
 
@@ -511,6 +511,16 @@ final class Native {
      * ReopenedDraft}, or {@code {}} for a draft the composer would lose part of.
      */
     static native String reopenDraft(String source, String dir);
+
+    /**
+     * The files of a stored message as the one forwarding it takes them.
+     *
+     * <p>Read from {@code source}, checked against {@code hash}, each written
+     * as a part into the directory {@code dir}. Returns {@code {attachments}}
+     * as {@link ReopenedDraft}'s, {@code {error, failing: true}} for bytes
+     * failing the name.
+     */
+    static native String forwardFiles(String source, String hash, String dir);
 
     /**
      * The file {@code source} written to {@code target} as the part a message

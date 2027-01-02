@@ -12,6 +12,7 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
@@ -41,18 +42,26 @@ import org.pimalaya.ui.Linked;
 import org.pimalaya.ui.Panels;
 import org.pimalaya.ui.SelectionBar;
 
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * The reader for one message: the header card, then the message itself.
  *
  * <p>The card comes from the tapped row, so it is never blank; the body from
- * the store, else fetched once and filed. HTML renders with scripts, loads and
- * images off: a remote image is a read receipt nobody agreed to.
+ * the store, else fetched once and filed. HTML renders with scripts and loads
+ * off, its pictures the message's own: a remote one is a read receipt nobody
+ * agreed to.
  */
 public final class MessageView implements FilesList.Origins {
     /** How wide a badge row may run: the reader's own inner width. */
@@ -109,6 +118,9 @@ public final class MessageView implements FilesList.Origins {
 
     /** The open message as read, quoted by replies; null until it loads. */
     private MessageBody loaded;
+
+    /** The message a forward is being made of; null for none. */
+    private MailStore.StoredMessage forwarding;
 
     /** The reader, drawn in {@code host}. */
     public MessageView(
@@ -523,7 +535,7 @@ public final class MessageView implements FilesList.Origins {
                     new SelectionBar.Action(
                             R.drawable.ic_forward,
                             R.string.message_forward,
-                            () -> compose.open(forward(current, loaded))));
+                            this::forward));
             bottom.add(
                     new SelectionBar.Action(
                             R.drawable.ic_move_item,
@@ -806,10 +818,75 @@ public final class MessageView implements FilesList.Origins {
     }
 
     /**
-     * A forward: no recipient, the subject marked, headers over the text.
+     * Opens a forward with every file of the message, the pictures of its text
+     * included, off the main thread: its body may have to be fetched first.
      *
-     * <p>Attachments stay behind: nothing brings them into the composer yet.
+     * <p>Nothing opens when it cannot be read whole, its reader told why, nor
+     * once the reader is on something else.
      */
+    private void forward() {
+        MailStore.StoredMessage message = current;
+        MessageBody read = loaded;
+        if (forwarding == message) {
+            return;
+        }
+        forwarding = message;
+        File dir = new ComposeFiles(host).fresh();
+        host.interactive.execute(
+                () -> {
+                    MessageCompose.Prefill prefill = null;
+                    Exception failure = null;
+                    try {
+                        prefill = forward(message, read, dir);
+                    } catch (Exception error) {
+                        Log.w("pimalaya", "message not forwarded: " + message.id, error);
+                        failure = error;
+                    }
+                    MessageCompose.Prefill made = prefill;
+                    Exception error = failure;
+                    host.main.post(
+                            () -> {
+                                if (forwarding == message) {
+                                    forwarding = null;
+                                }
+                                boolean here =
+                                        !host.isDestroyed()
+                                                && host.screen == Panels.MESSAGE
+                                                && current == message;
+                                if (here && made != null) {
+                                    compose.open(made);
+                                    return;
+                                }
+                                MessageCompose.drop(dir);
+                                if (here) {
+                                    host.toast(host.message(error, R.string.message_failed));
+                                }
+                            });
+                });
+    }
+
+    /** A forward, {@code read} what the reader shows, its files in {@code dir}. */
+    private MessageCompose.Prefill forward(
+            MailStore.StoredMessage message, MessageBody read, File dir) throws IOException {
+        Supplier<MailSession> open = () -> sync.openMail(fetchable(message));
+        MessageBody body = read != null ? read : reader().read(message, open).body;
+        if (body == null) {
+            throw new IllegalStateException(host.getString(R.string.message_failed));
+        }
+        MessageCompose.Prefill prefill = forward(message, body);
+        if (!body.isTextAlone()) {
+            File source = sourceOf(message);
+            if (source == null) {
+                throw new IllegalStateException(host.getString(R.string.message_failed));
+            }
+            Files.createDirectories(dir.toPath());
+            prefill.attachments = ComposeFiles.parts(reader().forward(message, source, dir, open));
+            prefill.dir = dir;
+        }
+        return prefill;
+    }
+
+    /** A forward's text: no recipient, the subject marked, headers over it. */
     private MessageCompose.Prefill forward(MailStore.StoredMessage message, MessageBody body) {
         MessageCompose.Prefill prefill = new MessageCompose.Prefill();
         prefill.from = message.accountEmail;
@@ -819,14 +896,12 @@ public final class MessageView implements FilesList.Origins {
         text.append("From: ").append(sender(message)).append('\n');
         text.append("Date: ").append(when(message)).append('\n');
         text.append("Subject: ").append(message.subject).append('\n');
-        if (body != null) {
-            text.append("To: ").append(body.to()).append('\n');
-            if (!body.cc().isEmpty()) {
-                text.append("Cc: ").append(body.cc()).append('\n');
-            }
-            prefill.rich = html(body);
-            text.append('\n').append(prefill.rich ? SpannedMarkdown.html(body.body()) : plain(body));
+        text.append("To: ").append(body.to()).append('\n');
+        if (!body.cc().isEmpty()) {
+            text.append("Cc: ").append(body.cc()).append('\n');
         }
+        prefill.rich = html(body);
+        text.append('\n').append(prefill.rich ? SpannedMarkdown.html(body.body()) : plain(body));
         prefill.body = text.toString();
         return prefill;
     }
@@ -1128,7 +1203,7 @@ public final class MessageView implements FilesList.Origins {
         fold();
 
         if (MessageBody.HTML.equals(message.kind())) {
-            body(html(message.body()));
+            body(html(current, message));
         } else if (MessageBody.PLAIN.equals(message.kind())) {
             body(text(message.body()));
         } else {
@@ -1235,8 +1310,11 @@ public final class MessageView implements FilesList.Origins {
         return scroll;
     }
 
-    /** An HTML body: a web view that can neither script nor phone home. */
-    private View html(String body) {
+    /**
+     * An HTML body: a web view that can neither script nor phone home, its
+     * pictures those the message itself carries.
+     */
+    private View html(MailStore.StoredMessage message, MessageBody body) {
         WebView view = new WebView(host);
 
         // NOTE: mail is written for a white page; a platform inversion turns
@@ -1248,7 +1326,6 @@ public final class MessageView implements FilesList.Origins {
 
         view.getSettings().setJavaScriptEnabled(false);
         view.getSettings().setBlockNetworkLoads(true);
-        view.getSettings().setLoadsImagesAutomatically(false);
         view.getSettings().setAllowFileAccess(false);
         view.getSettings().setAllowContentAccess(false);
         view.getSettings().setUseWideViewPort(true);
@@ -1276,10 +1353,66 @@ public final class MessageView implements FilesList.Origins {
                         }
                         return true;
                     }
+
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(
+                            WebView view, WebResourceRequest request) {
+                        String scheme = String.valueOf(request.getUrl().getScheme());
+                        if (request.isForMainFrame() || LOCAL_SCHEMES.contains(scheme)) {
+                            return null;
+                        }
+                        // NOTE: on top of the blocked network: whatever else
+                        // the message names is answered with nothing.
+                        return picture(message, body, request.getUrl());
+                    }
                 });
 
-        view.loadDataWithBaseURL(null, fitToWidth(body), "text/html", "UTF-8", null);
+        view.loadDataWithBaseURL(null, fitToWidth(body.body()), "text/html", "UTF-8", null);
         return view;
+    }
+
+    /** The schemes of what an HTML body holds itself, which it may load. */
+    private static final Set<String> LOCAL_SCHEMES = Set.of("about", "data");
+
+    /**
+     * The picture of the message an address in its HTML names by {@code cid:}
+     * (RFC 2392), nothing for any other; on a thread of the web view's.
+     */
+    private WebResourceResponse picture(
+            MailStore.StoredMessage message, MessageBody body, Uri url) {
+        String cid =
+                "cid".equalsIgnoreCase(url.getScheme())
+                        ? Uri.decode(url.getEncodedSchemeSpecificPart())
+                        : null;
+        for (MessageBody.Picture picture : body.pictures()) {
+            if (!picture.cid().equals(cid)) {
+                continue;
+            }
+            File scratch = MailEngine.scratch(host);
+            try {
+                File source = parts.mail().sourceFile(message);
+                if (source != null) {
+                    File content = new File(scratch, "picture");
+                    parts.clients()
+                            .mail()
+                            .messagePart(source, source.getName(), picture.part(), content);
+                    // NOTE: open, it is read to its end once its name is gone.
+                    return new WebResourceResponse(
+                            picture.mime(), null, new FileInputStream(content));
+                }
+            } catch (Exception error) {
+                Log.w("pimalaya", "picture not read: " + message.id, error);
+            } finally {
+                MailEngine.discard(scratch);
+            }
+        }
+        return new WebResourceResponse(
+                "text/plain",
+                null,
+                404,
+                "Not Found",
+                Map.of(),
+                new ByteArrayInputStream(new byte[0]));
     }
 
     /** The schemes a link in a message may open. */

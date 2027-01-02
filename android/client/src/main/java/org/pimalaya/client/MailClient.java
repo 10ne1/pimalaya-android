@@ -138,6 +138,19 @@ public class MailClient {
                 .optLong("size");
     }
 
+    /**
+     * The files a stored message carries, pictures of its text included, as
+     * the message forwarding it takes them, written into {@code dir}. No
+     * network; {@code source} is checked against {@code hash}.
+     *
+     * @throws BodyFailing when the bytes fail the name, nothing written
+     */
+    public List<ReopenedDraft.Attached> forward(File source, String hash, File dir) {
+        return ReopenedDraft.Attached.list(
+                stored(Native.forwardFiles(source.getPath(), hash, dir.getPath()))
+                        .optJSONArray("attachments"));
+    }
+
     /** A reply read off a stored body, its {@code failing} thrown apart. */
     private static JSONObject stored(String reply) {
         if (Replies.failed(reply)) {

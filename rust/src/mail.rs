@@ -14,6 +14,7 @@
 
 pub mod compose;
 pub mod draft;
+pub mod files;
 pub mod gmail;
 pub mod gmail_step;
 pub mod imap;
@@ -318,6 +319,23 @@ pub struct MessageBody {
     ///
     /// It replaces the mark a listing read off the top-level `Content-Type`.
     pub attachment_mark: bool,
+    /// The files it carries that the store records none of: those sent
+    /// `inline`, and the pictures the body does not draw.
+    pub inline: Vec<MessageAttachment>,
+    /// The pictures the body draws, by `Content-ID`.
+    pub pictures: Vec<MessagePicture>,
+}
+
+/// One picture an HTML body draws by a `cid:` address (RFC 2392).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessagePicture {
+    /// Its `Content-ID`, with no angle brackets.
+    pub cid: String,
+    /// Its media type, lowercased.
+    pub mime: String,
+    /// Its IMAP section, as [`MessageAttachment::part`].
+    pub part: String,
 }
 
 /// One attachment, named and measured but not carried.
