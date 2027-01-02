@@ -266,7 +266,8 @@ public final class MailStager extends Stager {
      * <p>On an account listed account-wide, erasing an unpushed move to the
      * trash also stages the removal in every other mailbox holding that handle
      * live, so the message leaves the phone at once and the push destroys it
-     * rather than detaching it.
+     * rather than detaching it. Each is an erase where an account keeps all
+     * mail, by the key its own mailbox holds the message under.
      */
     private void stageErase(MailStore.StoredMessage message, String handle) throws JSONException {
         String accountId = PimdirAccount.accountIdOf(message.collection);
@@ -288,9 +289,23 @@ public final class MailStager extends Stager {
                     List<String> others =
                             offline.liveElsewhere(
                                     from[0], from[1], List.of(MailStore.allMailOf(accountId)));
+                    if (MailPolicy.keepsAllMail(context(), accountId)) {
+                        markErased(from[0], from[1]);
+                        for (String holder : others) {
+                            markErased(holder, from[1]);
+                        }
+                    }
                     for (String holder : others) {
                         mutateRemove(holder, from[1]);
                     }
                 });
+    }
+
+    /** Remembers the erase of the message a mailbox binds to {@code handle}. */
+    private void markErased(String collection, String handle) {
+        String[] bound = offline.bound(collection, List.of(handle)).get(handle);
+        if (bound != null) {
+            mail().policy().markErased(collection, bound[0]);
+        }
     }
 }

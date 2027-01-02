@@ -1292,6 +1292,26 @@ public class MailMoveTest {
         assertNull("not back in the trash", rowIn("Trash"));
     }
 
+    /**
+     * Deleted, then deleted for good before any sync, while another label shows
+     * it too: the delete the user confirmed is pushed as one from each, never
+     * as leaving them, which keeps the message in All Mail.
+     */
+    @Test
+    public void aGmailEraseOfAMoveNotSentDestroysItFromEveryLabel() throws Exception {
+        file(sent, named("42", "Hello"));
+        Server server = openedThenDeletedOnGmail();
+
+        assertEquals(MailStager.Deletion.ERASED, stager().stageDelete(rowIn("Trash")));
+        server.pages.put("INBOX", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        server.pages.put("Sent", round(new JSONArray().put(named("42", "Hello")), "h1"));
+        pass(server);
+        sync(server, sent);
+
+        assertEquals(List.of("destroy INBOX 42", "destroy Sent 42"), server.calls);
+    }
+
     /** Restoring it from the trash before it lands is pushed. */
     @Test
     public void aGmailRestoreBeforeTheTrashLandsItIsPushed() throws Exception {
