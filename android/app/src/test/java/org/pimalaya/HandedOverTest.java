@@ -31,6 +31,7 @@ import org.pimalaya.account.SecureStore;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.client.MessageBody;
+import org.pimalaya.mail.Incoming;
 import org.pimalaya.mail.KeptMessage;
 import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
@@ -582,6 +583,71 @@ public class HandedOverTest {
         asked.cancel();
         settled(host);
         assertEquals(Panels.MAIL, host.screen);
+    }
+
+    /** The sender still being asked for, a newer link is the one opened. */
+    @Test
+    public void aNewerLinkTakesThePlaceOfOneAskingWhoSends() {
+        connect("joe@example.org");
+        ActivityController<MainActivity> controller = start();
+        arrive(controller, link("mailto:first@example.org"));
+        AlertDialog first = (AlertDialog) ShadowDialog.getLatestDialog();
+        arrive(controller, link("mailto:second@example.org"));
+        AlertDialog second = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(!first.isShowing() && second.isShowing());
+        second.getListView().performItemClick(null, 0, 0);
+        settled(controller.get());
+        assertEquals("second@example.org", to(controller.get()));
+        assertNull(App.of(context).state.incoming);
+    }
+
+    /** The mailboxes of an account are picked over the account's own page. */
+    @Test
+    public void nothingCoversItFromAPageOverAPage() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        host.openAccountsDrawer();
+        ((ViewGroup) host.findViewById(R.id.home_container)).getChildAt(0).performClick();
+        settled(host);
+        assertEquals(Panels.ACCOUNT, host.screen);
+        shadowOf((android.widget.ListView) host.findViewById(R.id.account_list)).populateItems();
+        View row =
+                text(
+                        host.findViewById(R.id.overlay_account),
+                        context.getString(R.string.subscribed_mailboxes));
+        while (!row.hasOnClickListeners()) {
+            row = (View) row.getParent();
+        }
+        row.performClick();
+        settled(host);
+        assertEquals(Panels.FILTER, host.screen);
+
+        arrive(controller, link("mailto:ann@example.org"));
+        assertEquals(Panels.COMPOSE, host.screen);
+        for (int page : new int[] {R.id.overlay_filter, R.id.overlay_account}) {
+            assertEquals(View.INVISIBLE, host.findViewById(page).getVisibility());
+        }
+    }
+
+    /** The reason is read first, then the question comes again. */
+    @Test
+    public void aSaveThatFailsIsToldBeforeTheQuestionComesAgain() {
+        MainActivity host = start().get();
+        host.compose.open();
+        ((EditText) host.findViewById(R.id.compose_subject)).setText("Lunch");
+        App.of(context).state.incoming = Incoming.of(link("mailto:ann@example.org"), uri -> true);
+        ShadowDialog.reset();
+        host.compose.onFree.run();
+        AlertDialog ask = (AlertDialog) ShadowDialog.getLatestDialog();
+        store().replaceMailboxes(JANE, List.of(new Mailbox("INBOX", "inbox")));
+        ShadowDialog.reset();
+        ask.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        settled(host);
+        assertEquals("the reason alone", 1, ShadowDialog.getShownDialogs().size());
+        press(DialogInterface.BUTTON_POSITIVE);
+        assertEquals("then asked", 2, ShadowDialog.getShownDialogs().size());
+        assertNotNull(App.of(context).state.incoming);
+        assertEquals("Lunch", field(host, R.id.compose_subject));
     }
 
     /** Another live screen's save may end while this one is behind it. */
