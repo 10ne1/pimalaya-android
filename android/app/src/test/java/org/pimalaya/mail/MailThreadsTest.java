@@ -290,4 +290,26 @@ public class MailThreadsTest {
         opened = store.thread(store.message(all, "gone@x"));
         assertEquals(drawn(opened).toString(), 2, opened.size());
     }
+
+    @Test
+    public void aTrashedMessageInImportantViewIsLeftOutOfAnInboxThread() throws Exception {
+        store.replaceMailboxes(
+                JANE,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("IMPORTANT", "important")));
+        file(JANE, "INBOX", "a@x", 5, "[\"\\\\Seen\"]", "");
+        file(JANE, "Trash", "gone@x", 9, "[]", "<a@x>");
+        file(JANE, "IMPORTANT", "gone@x", 9, "[]", "<a@x>");
+        pimdir.startIndex().refresh();
+
+        String inbox = store.collectionOf(JANE, "INBOX");
+        List<MailStore.Threaded> opened = store.thread(store.message(inbox, "a@x"));
+        assertEquals(
+                "trashed message in important view must stay out of an inbox thread: "
+                        + drawn(opened),
+                1,
+                opened.size());
+    }
 }

@@ -467,6 +467,46 @@ public class MailUploadTest {
         assertFalse(MailUpload.owed(context, passes));
     }
 
+    @Test
+    public void aDeleteForGoodInOneAccountIsStillOwedWhenAnotherAccountMovesTheSameMessage()
+            throws Exception {
+        AccountEntry jane = connect("jmap://api.example.org");
+        String amy = "amy@example.org";
+        store.connect(
+                amy,
+                PimDomain.MAIL,
+                "jmap://api.example.org",
+                "smtp://127.0.0.1:1",
+                AccountCredential.password(amy, "secret"));
+        mail.replaceMailboxes(
+                JANE,
+                List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Trash", "trash")));
+        mail.replaceMailboxes(
+                amy,
+                List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Trash", "trash")));
+        String janeInbox = mail.collectionOf(JANE, "INBOX");
+        String janeTrash = mail.collectionOf(JANE, "Trash");
+        String amyInbox = mail.collectionOf(amy, "INBOX");
+        String amyTrash = mail.collectionOf(amy, "Trash");
+        cover(janeInbox);
+        cover(janeTrash);
+        cover(amyInbox);
+        cover(amyTrash);
+
+        MailFixtures.received(pimdir, janeInbox, "same-msg", false);
+        MailFixtures.received(pimdir, amyInbox, "same-msg", false);
+
+        MailStager stager = new MailStager(pimdir, Clients.real());
+        stager.stageDelete(mail.message(amyInbox, "same-msg"));
+        stager.stageDelete(mail.message(janeInbox, "same-msg"));
+        assertEquals(
+                MailStager.Deletion.ERASED,
+                stager.stageDelete(mail.message(janeTrash, "same-msg")));
+
+        assertEquals(List.of(janeInbox), owing(jane));
+        assertTrue(MailUpload.owed(context, passes));
+    }
+
     private void cover(String collection) throws JSONException {
         JSONObject scope = new JSONObject().put("since", "2026-01-01T00:00:00Z");
         JSONArray writes =
