@@ -174,8 +174,8 @@ public abstract class Host extends Activity {
      * <p>The full message (often a long server body) stays and scrolls until
      * acknowledged.
      */
-    public void showError(Exception error, int fallback) {
-        new AlertDialog.Builder(this, org.pimalaya.R.style.AppNotice)
+    public AlertDialog showError(Exception error, int fallback) {
+        return new AlertDialog.Builder(this, org.pimalaya.R.style.AppNotice)
                 .setTitle(R.string.error_title)
                 .setMessage(message(error, fallback))
                 .setPositiveButton(android.R.string.ok, null)
