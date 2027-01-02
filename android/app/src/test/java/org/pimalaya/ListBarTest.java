@@ -184,6 +184,24 @@ public class ListBarTest {
         assertEquals("Send", texts(host.findViewById(R.id.compose_bar)).trim());
     }
 
+    /** Opened, the composer names what is written too, the one page that does. */
+    @Test
+    public void theComposersBarNamesTheMessageAndItsAction() throws Exception {
+        new org.pimalaya.account.SecureStore(host)
+                .connect(
+                        "jane@example.com",
+                        org.pimalaya.account.PimDomain.MAIL,
+                        "imaps://imap.example.com:993",
+                        "smtps://smtp.example.com:465",
+                        org.pimalaya.account.AccountCredential.password(
+                                "jane@example.com", "secret"));
+        host.compose.open();
+        settle();
+        assertEquals(
+                List.of("New message", "Send"),
+                List.of(texts(host.findViewById(R.id.compose_bar)).trim().split("\\s*\n\\s*")));
+    }
+
     /** A calendar a new task can go in. */
     private void calendar() {
         new EventStore(host, App.of(host).pimdir())
