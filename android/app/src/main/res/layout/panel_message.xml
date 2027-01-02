@@ -64,8 +64,7 @@
             android:visibility="gone" />
 
         <!-- The meta card, folded by default to the sender and the date: a
-             tap unfolds the recipients, the full date and the links. Its
-             text alone scrolls sideways when an address runs past it. -->
+             tap unfolds the recipients, the full date and the links. -->
         <LinearLayout
             android:id="@+id/message_view_card"
             android:layout_width="match_parent"
@@ -98,50 +97,48 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <HorizontalScrollView
+                <!-- On one line while folded, whole once unfolded. -->
+                <TextView
+                    android:id="@+id/message_view_from"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:fillViewport="true"
-                    android:scrollbars="none">
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="?android:attr/textColorPrimary"
+                    android:textSize="15sp"
+                    android:fontFamily="sans-serif-medium" />
 
-                    <LinearLayout
-                        android:id="@+id/message_view_meta"
-                        android:layout_width="wrap_content"
+                <!-- Every recipient, on as many lines as they take: on a
+                     mailing list, who is in copy is part of the message.
+                     A list longer than its share of the screen scrolls,
+                     its bar always drawn to say there is more. -->
+                <org.pimalaya.ui.CappedScroll
+                    android:id="@+id/message_view_recipients_scroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fadeScrollbars="false"
+                    android:scrollbars="vertical"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/message_view_recipients"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:orientation="vertical">
+                        android:paddingEnd="8dp"
+                        android:textColor="?android:attr/textColorSecondary"
+                        android:textSize="14sp" />
 
-                        <TextView
-                            android:id="@+id/message_view_from"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:singleLine="true"
-                            android:textColor="?android:attr/textColorPrimary"
-                            android:textSize="15sp"
-                            android:fontFamily="sans-serif-medium" />
+                </org.pimalaya.ui.CappedScroll>
 
-                        <TextView
-                            android:id="@+id/message_view_recipients"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:singleLine="false"
-                            android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="14sp" />
-
-                        <!-- How long ago folded; unfolded, the exact date
-                             beside it: the exact one answers "when", the
-                             relative one "how long have I been sitting on
-                             this". -->
-                        <TextView
-                            android:id="@+id/message_view_date"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:singleLine="true"
-                            android:textColor="?android:attr/textColorSecondary"
-                            android:textSize="13sp" />
-
-                    </LinearLayout>
-
-                </HorizontalScrollView>
+                <!-- How long ago folded; unfolded, the exact date beside
+                     it: the exact one answers "when", the relative one
+                     "how long have I been sitting on this". -->
+                <TextView
+                    android:id="@+id/message_view_date"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="13sp" />
 
                 <!-- What the message is linked to, opened in a dialog: the
                      body fills the rest of the page, so the Linked card

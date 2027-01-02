@@ -5,6 +5,9 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.LeadingMarginSpan;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -40,6 +43,7 @@ import org.pimalaya.ui.Dates;
 import org.pimalaya.ui.Host;
 import org.pimalaya.ui.Linked;
 import org.pimalaya.ui.Panels;
+import org.pimalaya.ui.Recipient;
 import org.pimalaya.ui.SelectionBar;
 
 import java.io.ByteArrayInputStream;
@@ -259,25 +263,28 @@ public final class MessageView implements FilesList.Origins {
         ((TextView) host.findViewById(R.id.message_view_mailbox))
                 .setText(message.mailboxLabel + " · " + message.accountEmail);
 
-        // NOTE: the text scrolls sideways, so it takes the tap itself.
+        // NOTE: a scroll keeps the taps on it, so its text takes them itself.
         View.OnClickListener toggle =
                 view -> {
                     unfolded = !unfolded;
                     fold();
                 };
         host.findViewById(R.id.message_view_card).setOnClickListener(toggle);
-        host.findViewById(R.id.message_view_meta).setOnClickListener(toggle);
+        host.findViewById(R.id.message_view_recipients).setOnClickListener(toggle);
     }
 
     /**
      * Draws the header card folded or not.
      *
-     * <p>Folded: the sender and how long ago. Unfolded: the recipients once
-     * the body brought them, the exact date and the Linked badge.
+     * <p>Folded: the sender, on one line, and how long ago. Unfolded: the
+     * sender whole, the recipients once the body brought them, the exact date
+     * and the Linked badge.
      */
     private void fold() {
-        boolean recipients = unfolded && loaded != null && !loaded.to().isEmpty();
-        host.findViewById(R.id.message_view_recipients)
+        boolean recipients = unfolded && loaded != null && (!loaded.to().isEmpty() || !loaded.cc().isEmpty());
+        ((TextView) host.findViewById(R.id.message_view_from))
+                .setMaxLines(unfolded ? Integer.MAX_VALUE : 1);
+        host.findViewById(R.id.message_view_recipients_scroll)
                 .setVisibility(recipients ? View.VISIBLE : View.GONE);
         host.findViewById(R.id.message_view_linked)
                 .setVisibility(unfolded && links >= 0 ? View.VISIBLE : View.GONE);
@@ -1281,6 +1288,7 @@ public final class MessageView implements FilesList.Origins {
         loaded = message;
         ((TextView) host.findViewById(R.id.message_view_recipients))
                 .setText(recipients(message));
+        host.findViewById(R.id.message_view_recipients_scroll).scrollTo(0, 0);
         long sent = MailDate.toStamp(message.date());
         if (sent > 0) {
             stamp = sent;
@@ -1296,12 +1304,34 @@ public final class MessageView implements FilesList.Origins {
         }
     }
 
-    /** Who the message went to, Cc included when it carries one. */
-    private String recipients(MessageBody message) {
-        String to = host.getString(R.string.message_to, message.to());
-        return message.cc().isEmpty()
-                ? to
-                : to + "\n" + host.getString(R.string.message_cc, message.cc());
+    /**
+     * Who the message went to: each recipient on a line of their own, under
+     * the header naming them, what runs past the line set in under it.
+     */
+    private CharSequence recipients(MessageBody message) {
+        SpannableStringBuilder text = new SpannableStringBuilder();
+        recipients(text, R.string.message_to, message.to());
+        recipients(text, R.string.message_cc, message.cc());
+        return text;
+    }
+
+    private void recipients(SpannableStringBuilder text, int header, String field) {
+        int indent = host.dp(12);
+        boolean first = true;
+        for (Recipient recipient : Recipient.parse(field)) {
+            if (text.length() > 0) {
+                text.append('\n');
+            }
+            int start = text.length();
+            text.append(
+                    first ? host.getString(header, recipient.toString()) : recipient.toString());
+            text.setSpan(
+                    new LeadingMarginSpan.Standard(first ? 0 : indent, 2 * indent),
+                    start,
+                    text.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            first = false;
+        }
     }
 
     /** Shows one view as the body, in place of whatever was there. */

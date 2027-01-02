@@ -52,6 +52,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
   Threads are known by the `References` and `In-Reply-To` ids, over messages the phone does not hold too.
 - Added a mail search over every field, the body included, with its own query language.
 - Added a message reader, attachments opened in another app or saved to a folder.
+
+  A tap on the sender shows every recipient in full, a long list scrolling on its own.
 - Added a rich-text composer and an outbox sending each message once.
 - Added Deleted items: the mail in every account's trash, to read, restore or delete for good, and the deleted contacts and events the phone still keeps.
 
