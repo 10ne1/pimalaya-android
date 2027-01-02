@@ -1140,8 +1140,7 @@ public final class MailStore {
 
     /** Whether a mailbox is a view over the whole account, the trash too. */
     private static boolean isView(String collection, String account, String role) {
-        return "all".equals(role)
-                || "flagged".equals(role)
+        return (role != null && MailEngine.VIEWS.contains(role))
                 || collection.equals(allMailOf(account));
     }
 

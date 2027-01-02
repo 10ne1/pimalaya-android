@@ -75,7 +75,7 @@ public final class MailEngine extends PimdirEngine {
      * The roles of the mailboxes that show a message for what it is marked,
      * whatever mailbox holds it.
      */
-    private static final Set<String> VIEWS = Set.of("all", "flagged", "important");
+    static final Set<String> VIEWS = Set.of("all", "flagged", "important");
 
     /** The roles of the mailboxes a message that was a draft is filed in. */
     private static final Set<String> FILED = Set.of("inbox", "sent", "trash", "junk", "archive");
@@ -1431,11 +1431,6 @@ public final class MailEngine extends PimdirEngine {
             String collection, String mailbox, String handle, JSONObject change)
             throws JSONException {
         String to = change.isNull("to") ? null : change.optString("to", null);
-        // NOTE: another account's own move of the same message: none goes from
-        // one account to another.
-        if (to != null && !ownCollection(to)) {
-            to = null;
-        }
         if (to == null) {
             MessageRef message = new MessageRef(mailbox, handle);
             try {
@@ -1536,7 +1531,10 @@ public final class MailEngine extends PimdirEngine {
             String[] held = offline.bound(collection, List.of(handle)).get(handle);
             return held != null
                     && offline.liveInAccount(
-                            collection, held[0], List.of(MailStore.allMailOf(accountId)));
+                            collection,
+                            handle,
+                            held[0],
+                            List.of(MailStore.allMailOf(accountId)));
         }
     }
 

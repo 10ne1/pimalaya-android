@@ -251,6 +251,13 @@ public class MailMoveTest {
                 .put("sortKey", PimdirSummary.mailSortKey(date));
     }
 
+    /** One listed message its server states the size of. */
+    private static JSONObject sized(String handle, int size) throws JSONException {
+        JSONObject member = named(handle, "Hello");
+        member.getJSONObject("summary").put("size", size);
+        return member;
+    }
+
     /** Files one listed member as the sync would: bound, agreed, clean. */
     private void file(String collection, JSONObject member) throws JSONException {
         JSONArray flags = member.optJSONArray("flags");
@@ -1181,7 +1188,8 @@ public class MailMoveTest {
     public void aSecondCopyDeletedAfterTheFirstWentOutIsOneInTheTrash() throws Exception {
         MailPolicy.markAccountWide(context, accountId, true);
         String archive = store.collectionOf(EMAIL, "Archive");
-        file(archive, named("42", "Hello"));
+        file(inbox, sized("42", 1200));
+        file(archive, sized("42", 1200));
         synced(archive);
         stager().stageFlag(store.message(inbox, "42"), Flags.Marker.SEEN, true);
 
@@ -1194,7 +1202,7 @@ public class MailMoveTest {
         stager().stageDelete(store.message(archive, "42"));
         server.pages.put("INBOX", delta(new JSONArray(), "h2", "42"));
         server.pages.put("Archive", delta(new JSONArray(), "h2"));
-        server.pages.put("Trash", delta(new JSONArray().put(named("42", "Hello")), "h2"));
+        server.pages.put("Trash", delta(new JSONArray().put(sized("42", 1200)), "h2"));
         sync(server, archive);
         sync(server, trash);
         assertEquals(
@@ -2683,5 +2691,75 @@ public class MailMoveTest {
         sync(server, drafts);
         assertEquals(List.of(), server.calls);
         assertNotNull(store.message(trash, lunch.draftId));
+    }
+
+    /** Another account's move of the same message is no target of a delete for good. */
+    @Test
+    public void aDeleteForGoodHasNoOtherAccountAsRemovalTarget() throws Exception {
+        String email = "amy@example.com";
+        store.replaceMailboxes(
+                email, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Trash", "trash")));
+        String amyInbox = store.collectionOf(email, "INBOX");
+        MailPolicy.markAccountWide(context, accountId, true);
+        MailPolicy.markAccountWide(context, new PimdirAccount(context).idOf(email), true);
+        file(trash, named("50", "Old"));
+        file(amyInbox, named("50", "Old"));
+
+        stager().stageDelete(store.message(amyInbox, "50"));
+        assertEquals(
+                MailStager.Deletion.ERASED, stager().stageDelete(store.message(trash, "50")));
+
+        PimdirStorage storage = new PimdirStorage(pimdir);
+        List<PimdirStorage.Removal> removals = storage.removals(trash);
+        assertEquals(1, removals.size());
+        assertNull(removals.get(0).target);
+        assertEquals(1, storage.revive(trash));
+    }
+
+    /** A message goes for good beside a sent copy sharing its Message-ID. */
+    @Test
+    public void aDeleteForGoodFromInboxBesideAnotherHandleWithSameMessageIdDestroys()
+            throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        file(sent, named("8", "SameId").put("linkId", "m@example.org"));
+        file(inbox, named("7", "SameId").put("linkId", "m@example.org"));
+
+        stager().stageDelete(store.message(inbox, "m@example.org"));
+        assertEquals(
+                MailStager.Deletion.ERASED,
+                stager().stageDelete(store.message(trash, "m@example.org")));
+
+        Server server = new Server();
+        server.listed = new JSONArray().put(named("7", "SameId").put("linkId", "m@example.org"));
+        sync(server, inbox);
+
+        assertEquals(List.of("relocate INBOX 7 Trash", "destroy Trash 7"), server.calls);
+    }
+
+    /** Of two messages sharing a Message-ID, the second moves to the trash too. */
+    @Test
+    public void deletingSecondMessageOfSameMessageIdWhileFirstIsDeliveredInTrashStillMovesToTrash()
+            throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        file(inbox, named("7", "SameId").put("linkId", "m@example.org"));
+        file(sent, named("8", "SameId").put("linkId", "m@example.org"));
+
+        stager().stageDelete(store.message(inbox, "m@example.org"));
+        Server server = new Server();
+        server.pages.put("INBOX", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        pass(server);
+        assertEquals(List.of("relocate INBOX 7 Trash"), server.calls);
+        server.calls.clear();
+
+        stager().stageDelete(store.message(sent, "m@example.org"));
+        server.pages.put(
+                "Trash",
+                delta(new JSONArray().put(named("7", "SameId").put("linkId", "m@example.org")), "h2"));
+        sync(server, trash);
+        server.pages.put("Sent", delta(new JSONArray(), "h2"));
+        sync(server, sent);
+
+        assertEquals(List.of("relocate Sent 8 Trash"), server.calls);
     }
 }

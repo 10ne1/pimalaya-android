@@ -220,16 +220,19 @@ public final class MailStager extends Stager {
      * Whether this message is in {@code target} already or on its way there from
      * another mailbox, on an account listed account-wide, where its copies are
      * one message: it only leaves this one. A second move would take the place
-     * of one not sent, its markers lost, or show it twice in the target.
+     * of one not sent, its markers lost, or show it twice in the target. Two
+     * messages may share a Message-ID: one that may be another moves.
      */
     private boolean goesThere(
             MailStore.StoredMessage message, String handle, String target) {
         if (!accountWide(message.collection)) {
             return false;
         }
-        if (offline.isDelivered(target, message.id)
-                || offline.liveElsewhere(message.collection, handle, List.of()).contains(target)) {
+        if (offline.liveElsewhere(message.collection, handle, List.of()).contains(target)) {
             return true;
+        }
+        if (offline.isDelivered(target, message.id)) {
+            return offline.sameMessage(message.collection, target, message.id);
         }
         if (!offline.isPendingCreate(target, message.id)) {
             return false;

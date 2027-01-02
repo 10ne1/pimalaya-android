@@ -2934,8 +2934,7 @@ public final class PimdirStorage {
      * Where a tombstone moves to (SYNC §3), as its origin, or null.
      *
      * <p>Another collection holding a pending create of that identity (own or
-     * minted key), with that create's handle, one of the account before any
-     * other's.
+     * minted key), with that create's handle, in the same account.
      */
     private JSONObject destinationOf(String engineCollection, String linkId)
             throws JSONException {
@@ -3198,14 +3197,28 @@ public final class PimdirStorage {
     }
 
     /**
-     * Whether the phone shows {@code linkId} live in another mailbox of the
-     * account than {@code engineCollection} and {@code engineHidden}, one it is
-     * only being moved to included.
+     * Whether two collections hold surely one message under {@code linkId}, not
+     * two stating one Message-ID: false where what they state cannot tell.
+     */
+    public boolean sameMessage(String engineCollection, String engineOther, String linkId) {
+        Map<String, Object> values = PimdirItems.key(collectionOf(engineCollection), linkId);
+        values.put("other", collectionOf(engineOther));
+        return one(store.getReadableDatabase(), "SAME_MESSAGE", values) != null;
+    }
+
+    /**
+     * Whether the phone shows the message {@code handle} names, filed under
+     * {@code linkId}, live in another mailbox of the account than {@code
+     * engineCollection} and {@code engineHidden}, one it is only being moved to
+     * included.
      */
     public boolean liveInAccount(
-            String engineCollection, String linkId, java.util.Collection<String> engineHidden) {
+            String engineCollection,
+            String handle,
+            String linkId,
+            java.util.Collection<String> engineHidden) {
         Map<String, Object> values = accountWide(engineCollection, linkId);
-        values.remove("source");
+        values.put("handle", handle);
         JSONArray hidden = new JSONArray();
         for (String collection : engineHidden) {
             hidden.put(collectionOf(collection));
