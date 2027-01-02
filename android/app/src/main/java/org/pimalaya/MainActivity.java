@@ -608,19 +608,24 @@ public class MainActivity extends Host
                 });
     }
 
-    /** Takes the drawer and whatever page is over the lists off the screen. */
+    /** Takes the drawer and every page over the lists off the screen. */
     private void uncover() {
         if (drawer.isDrawerOpen(Gravity.START)) {
             drawer.closeDrawer(Gravity.START, false);
         }
-        switch (screen) {
-            case Panels.ACCOUNT -> accountSettings.leave();
-            case Panels.FILTER -> filterPage.leave();
-            case Panels.DELETED -> deletedPage.leave();
-            case Panels.SETTINGS -> appSettings.leave();
-            case PANEL_AUTH -> cancelAuth();
-            default -> {}
-        }
+        // NOTE: a page may be over another, each left for what it is over.
+        int left;
+        do {
+            left = screen;
+            switch (screen) {
+                case Panels.ACCOUNT -> accountSettings.leave();
+                case Panels.FILTER -> filterPage.leave();
+                case Panels.DELETED -> deletedPage.leave();
+                case Panels.SETTINGS -> appSettings.leave();
+                case PANEL_AUTH -> cancelAuth();
+                default -> {}
+            }
+        } while (screen != left);
     }
 
     /** A task write landed: the Tasks tab and the widget follow. */
