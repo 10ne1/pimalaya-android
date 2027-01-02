@@ -827,7 +827,9 @@ public final class MailEngine extends PimdirEngine {
      * <p>A provider-filed sent copy takes the provider's markers; a move's
      * target keeps the user's, which the landing pushes. Account-wide, a move
      * keeps the server's id: an arrival of another is another message of that
-     * Message-ID, filed under a key of its own.
+     * Message-ID, filed under a key of its own, or on the row of a move the
+     * server took. A row under a minted key is landed on by the name it was
+     * minted over.
      */
     List<Named> nameByMessageId(String collection, List<Named> items) {
         if (items.isEmpty()) {
@@ -861,12 +863,19 @@ public final class MailEngine extends PimdirEngine {
             PimdirStorage.PendingCreate create = creates.get(messageId);
             if (create != null && accountWide()) {
                 String[] from;
+                boolean beside;
                 synchronized (locks.store) {
                     from = offline.moveSourceOf(collection, create.linkId);
+                    beside =
+                            !create.linkId.equals(item.linkId())
+                                    && offline.isDelivered(collection, item.linkId());
                 }
                 boolean known = from != null && PimdirStorage.nameOf(from[1]).equals(from[1]);
                 if (known && !from[1].equals(item.handle())) {
-                    named.add(item.linked("dup:" + create.linkId + "#" + item.handle()));
+                    named.add(
+                            beside
+                                    ? item
+                                    : item.linked("dup:" + create.linkId + "#" + item.handle()));
                     continue;
                 }
             }
@@ -911,7 +920,11 @@ public final class MailEngine extends PimdirEngine {
             // date and sender (SYNC 6). The copy read back for this very send
             // is that create's, so its summary is left out, which says
             // nothing against: kept, it would file a second copy.
-            named.add(restamped ? item.bare(create.linkId) : item.linked(create.linkId));
+            String own = item.linkId();
+            boolean minted =
+                    own != null && create.linkId.equals(PimdirStorage.mintedOf(own));
+            String link = minted ? own : create.linkId;
+            named.add(restamped ? item.bare(link) : item.linked(link));
         }
         return named;
     }

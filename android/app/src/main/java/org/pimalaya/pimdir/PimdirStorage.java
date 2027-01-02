@@ -2913,7 +2913,7 @@ public final class PimdirStorage {
      *
      * <p>{@code dup:}, the key, {@code #}, the provisional handle (STORAGE §9).
      */
-    static String mintedOf(String linkId) {
+    public static String mintedOf(String linkId) {
         return "dup:" + linkId + "#" + provisionalOf(linkId);
     }
 
@@ -3326,7 +3326,7 @@ public final class PimdirStorage {
      *
      * <p>Lands a staged copy on the provider's own arrival (a sent message).
      * Read off the provisional handle range, so cost follows the creates, not
-     * the mailbox; a delivered one included.
+     * the mailbox; a delivered one included, where no other waits beside it.
      */
     public Map<String, PendingCreate> pendingCreatesByMessageId(String engineCollection) {
         SQLiteDatabase db = store.getReadableDatabase();
@@ -3337,9 +3337,10 @@ public final class PimdirStorage {
         values.put("high", String.valueOf((char) (PROVISIONAL.charAt(0) + 1)));
         try (Cursor cursor = PimdirDb.query(db, "PENDING_CREATES_BY_MESSAGE_ID", values)) {
             while (cursor.moveToNext()) {
-                creates.put(
+                creates.merge(
                         cursor.getString(1),
-                        new PendingCreate(cursor.getString(0), cursor.getInt(2) != 0));
+                        new PendingCreate(cursor.getString(0), cursor.getInt(2) != 0),
+                        (held, next) -> held.delivered ? next : held);
             }
         }
         return creates;
