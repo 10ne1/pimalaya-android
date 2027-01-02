@@ -160,6 +160,7 @@ public class HandedOverTest {
                         .get(20, TimeUnit.SECONDS);
                 KeptMessage.forget(context, "nobody@example.org");
                 host.interactive.submit(() -> {}).get(20, TimeUnit.SECONDS);
+                UnsentMessageTest.saves().submit(() -> {}).get(20, TimeUnit.SECONDS);
                 host.io.submit(() -> {}).get(20, TimeUnit.SECONDS);
             } catch (Exception error) {
                 throw new AssertionError(error);

@@ -154,6 +154,7 @@ public class MessageAttachmentsTest {
             KeptMessage.forget(context, "nobody@example.org");
             try {
                 host.interactive.submit(() -> {}).get(20, TimeUnit.SECONDS);
+                UnsentMessageTest.saves().submit(() -> {}).get(20, TimeUnit.SECONDS);
                 host.io.submit(() -> {}).get(20, TimeUnit.SECONDS);
             } catch (Exception error) {
                 throw new AssertionError(error);
