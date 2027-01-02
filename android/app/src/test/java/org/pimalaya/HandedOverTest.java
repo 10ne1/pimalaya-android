@@ -887,6 +887,49 @@ public class HandedOverTest {
         assertEquals(Panels.TASKS, host.screen);
     }
 
+    /** What was shared is dropped for a widget pressed while it asks, not opened later. */
+    @Test
+    public void aWidgetTakingOverFromAShareClearsTheShare() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        writeTask(host);
+        ShadowDialog.reset();
+
+        arrive(controller, link("mailto:ann@example.org"));
+        assertEquals("share asked", 1, ShadowDialog.getShownDialogs().size());
+        assertNotNull(App.of(context).state.incoming);
+
+        controller.newIntent(new Intent(MainActivity.ACTION_INBOX));
+        assertEquals("same dialog reused", 1, ShadowDialog.getShownDialogs().size());
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.TASKS, host.screen);
+
+        controller.pause().resume();
+        settled(host);
+        assertNull("old share dropped", App.of(context).state.incoming);
+        assertEquals("stays on Tasks", Panels.TASKS, host.screen);
+    }
+
+    /** So it is when it asked over the composer. */
+    @Test
+    public void aWidgetTakingOverFromAShareOverTheComposerClearsTheShare() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        host.compose.open();
+        ((EditText) host.findViewById(R.id.compose_subject)).setText("Lunch");
+        handOver(link("mailto:ann@example.org"));
+        controller.pause().resume();
+        assertNotNull(ShadowDialog.getLatestDialog());
+        assertNotNull(App.of(context).state.incoming);
+
+        controller.newIntent(new Intent(MainActivity.ACTION_INBOX));
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertNull("old share dropped", App.of(context).state.incoming);
+        assertEquals("stays on Tasks", Panels.TASKS, host.screen);
+    }
+
     /** And for a widget, the message kept in the drafts when told to. */
     @Test
     public void aWidgetOverTheComposerAsksAndSaves() {

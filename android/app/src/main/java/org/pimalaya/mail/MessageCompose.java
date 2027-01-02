@@ -427,7 +427,7 @@ public final class MessageCompose {
      * who sends it, or whether the open one may go.
      */
     public void take(Incoming incoming, Runnable taken) {
-        boolean asks = question != null && question.isShowing();
+        boolean asks = asks();
         boolean picks = senders != null && senders.isShowing();
         if (recovering || host.isShowingError() || busy && (quiet == null || quiet.sends)) {
             return;
@@ -1024,6 +1024,11 @@ public final class MessageCompose {
         settle(MessageCompose::leave, () -> {}, () -> {});
     }
 
+    /** Whether it is asking what becomes of the message. */
+    public boolean asks() {
+        return question != null && question.isShowing();
+    }
+
     /**
      * Leaves the composer for {@code go} rather than what it was opened from,
      * asking as {@link #close} does. A screen made anew while the message was
@@ -1037,7 +1042,7 @@ public final class MessageCompose {
             go.run();
             return;
         }
-        if (question != null && question.isShowing()) {
+        if (asks()) {
             question.dismiss();
         }
         settle(

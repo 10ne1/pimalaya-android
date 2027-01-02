@@ -179,9 +179,6 @@ public class ListBarTest {
         host.taskPage.openNew(Panels.TASKS);
         settle();
         assertEquals("Save", texts(host.findViewById(R.id.task_bar)).trim());
-
-        show(Panels.COMPOSE);
-        assertEquals("Send", texts(host.findViewById(R.id.compose_bar)).trim());
     }
 
     /** Opened, the composer names what is written too, the one page that does. */

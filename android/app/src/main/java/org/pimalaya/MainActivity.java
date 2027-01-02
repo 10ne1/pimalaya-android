@@ -1846,13 +1846,22 @@ public class MainActivity extends Host
         leavePages(below() == Panels.COMPOSE ? () -> compose.leave(go) : go, () -> {});
     }
 
-    /** Goes to one of the lists, every page left and off the screen. */
+    /**
+     * Goes to one of the lists, every page left and off the screen; what
+     * another app handed over and still asks is dropped for it.
+     */
     private void replacePages(Runnable go) {
+        App.of(this).state.incoming = null;
         Runnable open =
                 () -> {
                     uncover();
                     go.run();
                 };
+        // The pages over the composer were asked about before it.
+        if (compose.asks()) {
+            compose.leave(open);
+            return;
+        }
         askOnce(
                 () -> {
                     if (below() == Panels.COMPOSE) {
