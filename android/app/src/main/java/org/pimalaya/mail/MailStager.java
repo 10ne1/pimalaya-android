@@ -267,7 +267,9 @@ public final class MailStager extends Stager {
      * trash also stages the removal in every other mailbox holding that handle
      * live, so the message leaves the phone at once and the push destroys it
      * rather than detaching it. Each is an erase where an account keeps all
-     * mail, by the key its own mailbox holds the message under.
+     * mail, by the key its own mailbox holds the message under, one it was
+     * deleted from after the move included: left a plain removal, it would put
+     * the message in the trash, where the erase lets it be.
      */
     private void stageErase(MailStore.StoredMessage message, String handle) throws JSONException {
         String accountId = PimdirAccount.accountIdOf(message.collection);
@@ -293,6 +295,13 @@ public final class MailStager extends Stager {
                         markErased(from[0], from[1]);
                         for (String holder : others) {
                             markErased(holder, from[1]);
+                        }
+                        for (String[] copy : offline.removedElsewhere(from[0], from[1])) {
+                            for (PimdirStorage.Removal removal : offline.removals(copy[0])) {
+                                if (removal.linkId.equals(copy[1]) && removal.target == null) {
+                                    mail().policy().markErased(copy[0], copy[1]);
+                                }
+                            }
                         }
                     }
                     for (String holder : others) {

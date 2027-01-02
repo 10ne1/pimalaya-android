@@ -1312,6 +1312,34 @@ public class MailMoveTest {
         assertEquals(List.of("destroy INBOX 42", "destroy Sent 42"), server.calls);
     }
 
+    /**
+     * Deleted from two labels before a sync, a thread being so at once, then
+     * for good: each is pushed as an erase. Sent's removal alone would put the
+     * message in Gmail's trash, where the other's erase lets it be.
+     */
+    @Test
+    public void aGmailEraseAfterDeletingTwoLabelsBeforeSyncDestroysBoth() throws Exception {
+        onGmail();
+        String work = store.collectionOf(EMAIL, "Archive");
+        file(work, named("42", "Hello"));
+        file(sent, named("42", "Hello"));
+        synced(work);
+        synced(sent);
+        synced(trash);
+
+        assertEquals(MailStager.Deletion.MOVED, stager().stageDelete(store.message(work, "42")));
+        assertEquals(MailStager.Deletion.MOVED, stager().stageDelete(store.message(sent, "42")));
+        assertEquals(MailStager.Deletion.ERASED, stager().stageDelete(rowIn("Trash")));
+
+        Server server = new Server();
+        server.pages.put("Sent", round(new JSONArray().put(named("42", "Hello")), "h1"));
+        server.pages.put("Archive", round(new JSONArray().put(named("42", "Hello")), "h1"));
+        sync(server, sent);
+        sync(server, work);
+
+        assertEquals(List.of("destroy Sent 42", "destroy Archive 42"), server.calls);
+    }
+
     /** Restoring it from the trash before it lands is pushed. */
     @Test
     public void aGmailRestoreBeforeTheTrashLandsItIsPushed() throws Exception {
