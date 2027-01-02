@@ -49,9 +49,9 @@
     <string name="google_notice_mail_name">Gmail</string>
     <string name="google_notice_mail">Read, send, organize and delete your mail</string>
     <string name="google_notice_calendar_name">Google Calendar</string>
-    <string name="google_notice_calendar">Show, create, edit and delete events, and invite your guests</string>
+    <string name="google_notice_calendar">Show, create, edit, share and delete calendars and their events, and invite your guests</string>
     <string name="google_notice_tasks_name">Google Tasks</string>
-    <string name="google_notice_tasks">Show, create, complete and delete tasks</string>
+    <string name="google_notice_tasks">Show, create, edit, complete and delete tasks</string>
     <string name="google_notice_contacts_name">Google Contacts</string>
     <string name="google_notice_contacts">Show, create, edit and delete contacts</string>
     <string name="google_notice_stays">Only on this phone</string>

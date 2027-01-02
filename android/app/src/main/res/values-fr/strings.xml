@@ -41,9 +41,9 @@
     <string name="google_notice_mail_name">Gmail</string>
     <string name="google_notice_mail">Lire, envoyer, ranger et supprimer vos e-mails</string>
     <string name="google_notice_calendar_name">Google Agenda</string>
-    <string name="google_notice_calendar">Afficher, créer, modifier et supprimer des événements, et inviter vos participants</string>
+    <string name="google_notice_calendar">Afficher, créer, modifier, partager et supprimer des agendas et leurs événements, et inviter vos participants</string>
     <string name="google_notice_tasks_name">Google Tasks</string>
-    <string name="google_notice_tasks">Afficher, créer, terminer et supprimer des tâches</string>
+    <string name="google_notice_tasks">Afficher, créer, modifier, terminer et supprimer des tâches</string>
     <string name="google_notice_contacts_name">Google Contacts</string>
     <string name="google_notice_contacts">Afficher, créer, modifier et supprimer des contacts</string>
     <string name="google_notice_stays">Uniquement sur ce téléphone</string>
