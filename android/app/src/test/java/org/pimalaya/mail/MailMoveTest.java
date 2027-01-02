@@ -3023,4 +3023,26 @@ public class MailMoveTest {
                         + " WHERE i.collection = ? AND i.deleted = 0 ORDER BY 1)",
                 collection);
     }
+
+    /** Nor is one left over when the trash is listed between the two moves. */
+    @Test
+    public void twoGmailMessagesOfOneMessageIdMovedAroundAListingAreTwoInTheTrash() throws Exception {
+        Server server = twins("google://jane@gmail.com");
+        stager().stageDelete(store.message(inbox, "m@example.org"));
+        stager().stageDelete(store.message(sent, "m@example.org"));
+
+        server.engine.sync(inbox);
+        server.pages.put("Trash", trashed("h2", "107"));
+        server.engine.sync(trash);
+        server.engine.sync(sent);
+        assertEquals(
+                List.of("relocate INBOX 107 Trash", "relocate Sent 108 Trash"), server.calls);
+
+        server.pages.put("Trash", trashed("h3", "107", "108"));
+        server.engine.sync(trash);
+        server.pages.put("Trash", trashed("h4", "107", "108"));
+        server.engine.sync(trash);
+        assertEquals("107,108", handles(trash));
+        assertFalse(new PimdirStorage(pimdir).pending(trash));
+    }
 }
