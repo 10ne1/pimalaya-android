@@ -566,6 +566,36 @@ public class HandedOverTest {
         assertEquals(Panels.MAIL, controller.get().screen);
     }
 
+    /** The message before it is gone: nothing is typed into what shows it. */
+    @Test
+    public void turningDownTheSenderLeavesTheComposer() {
+        connect("joe@example.org");
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        host.compose.open();
+        ((AlertDialog) ShadowDialog.getLatestDialog()).getListView().performItemClick(null, 0, 0);
+        settled(host);
+        assertEquals(Panels.COMPOSE, host.screen);
+        arrive(controller, share(NOTES));
+        AlertDialog asked = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(asked.isShowing());
+        asked.cancel();
+        settled(host);
+        assertEquals(Panels.MAIL, host.screen);
+    }
+
+    /** Another live screen's save may end while this one is behind it. */
+    @Test
+    public void aScreenOffTheScreenTakesNothing() {
+        ActivityController<MainActivity> behind = start();
+        behind.pause().stop();
+        start();
+        handOver(share(NOTES));
+        behind.get().compose.onFree.run();
+        assertEquals(Panels.MAIL, behind.get().screen);
+        assertNotNull(App.of(context).state.incoming);
+    }
+
     @Test
     public void withNoAccountItSaysSoAndKeepsNothing() {
         new SecureStore(context).remove(JANE);

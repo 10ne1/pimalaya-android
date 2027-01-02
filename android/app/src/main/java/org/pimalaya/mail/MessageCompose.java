@@ -411,13 +411,14 @@ public final class MessageCompose {
 
     /**
      * Opens what another app handed over, {@code taken} run once it is open or
-     * turned down; nothing while the composer is not free, to be asked again
+     * turned down; nothing while the composer is not free or this screen is not
+     * the one shown, to be asked again
      * ({@link #onFree}).
      */
     public void take(Incoming incoming, Runnable taken) {
         boolean asking =
                 question != null && question.isShowing() || senders != null && senders.isShowing();
-        if (recovering || asking || busy && (quiet == null || quiet.sends)) {
+        if (away || recovering || asking || busy && (quiet == null || quiet.sends)) {
             return;
         }
         open(
@@ -639,6 +640,15 @@ public final class MessageCompose {
      * Runs {@code opened} as it opens, {@code gone} when it does not.
      */
     private void choose(Prefill prefill, Runnable opened, Runnable gone) {
+        Runnable none =
+                () -> {
+                    gone.run();
+                    // NOTE: the message before it was let go, its fields still
+                    // up: what is typed there would be kept nowhere.
+                    if (!writing && host.screen == Panels.COMPOSE) {
+                        host.showBack(Panels.MAIL);
+                    }
+                };
         List<AccountEntry> accounts = new ArrayList<>();
         for (AccountEntry candidate : parts.store().accountsFor(PimDomain.MAIL)) {
             // NOTE: an account with nowhere to submit is not offered rather
@@ -655,7 +665,7 @@ public final class MessageCompose {
 
         if (accounts.isEmpty()) {
             host.toast(host.getString(R.string.compose_no_account));
-            gone.run();
+            none.run();
             return;
         }
         for (AccountEntry candidate : accounts) {
@@ -689,8 +699,8 @@ public final class MessageCompose {
                                     opened.run();
                                     open(accounts.get(which), prefill);
                                 })
-                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> gone.run())
-                        .setOnCancelListener(dialog -> gone.run())
+                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> none.run())
+                        .setOnCancelListener(dialog -> none.run())
                         .show();
     }
 
