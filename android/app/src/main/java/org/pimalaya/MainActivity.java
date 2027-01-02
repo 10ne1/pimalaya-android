@@ -2612,6 +2612,7 @@ public class MainActivity extends Host
         padBottom(R.id.filter_actions, 16, bottom);
         padBottom(R.id.review_actions, 16, bottom);
         padBottom(R.id.deleted_list, 24, bottom);
+        padBottom(R.id.thread_list, 16, bars.bottom);
         padBottom(R.id.email_actions, 16, bottom);
         padBottom(R.id.domain_actions, 16, bottom);
         padBottom(R.id.result_actions, 16, bottom);
