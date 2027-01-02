@@ -86,11 +86,13 @@ public final class VcfTransfer {
             return;
         }
 
-        Picker.one(
+        Picker.collection(
                 host,
                 R.string.import_target_title,
                 books,
-                editor::bookLabel,
+                entry -> entry.book.name(),
+                entry -> entry.accountEmail,
+                null,
                 target -> importInto(uri, target));
     }
 

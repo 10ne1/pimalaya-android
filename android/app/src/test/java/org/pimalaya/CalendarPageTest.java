@@ -265,9 +265,9 @@ public class CalendarPageTest {
         host.eventView.composeNew();
         idle();
         ViewGroup rows = ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.picker_rows);
-        List<String> offered = texts(rows);
-        assertTrue(offered.toString(), offered.contains("Work\n" + DAV_EMAIL));
-        assertFalse(offered.toString(), offered.contains("Errands\n" + DAV_EMAIL));
+        // NOTE: an account's collections stand just under its row.
+        int account = rows.indexOfChild(choice(rows, DAV_EMAIL));
+        assertEquals(List.of("Team", "Work"), texts(rows.getChildAt(account + 1)));
 
         PhoneCalendars.setAccount(context, DAV_EMAIL, true);
         mirror();
@@ -1050,7 +1050,7 @@ public class CalendarPageTest {
         idle();
         ViewGroup rows = ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.picker_rows);
         assertEquals(List.of("Events", "Tasks"), texts(rows));
-        find(rows, type).performClick();
+        choice(rows, type).performClick();
         idle();
     }
 
@@ -1059,8 +1059,17 @@ public class CalendarPageTest {
         idle();
         ViewGroup rows = ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.picker_rows);
         assertEquals(8, rows.getChildCount());
-        find(rows, hue).performClick();
+        choice(rows, hue).performClick();
         idle();
+    }
+
+    /** The row of a dialog's choice, which takes the tap on its text. */
+    private static View choice(ViewGroup rows, String text) {
+        View row = find(rows, text);
+        while (row.getParent() != rows) {
+            row = (View) row.getParent();
+        }
+        return row;
     }
 
     private void share(String address, String role) {

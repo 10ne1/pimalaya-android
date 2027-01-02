@@ -9,8 +9,8 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.os.Looper;
+import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckedTextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -190,17 +190,19 @@ public class ContactWriterGoogleTest {
     private String created(boolean contactsBook, boolean label) throws Exception {
         editor.addContact(MergedFilter.of(host, PimDomain.CONTACTS));
         ViewGroup picks = dialog().findViewById(R.id.picker_rows);
-        picks.getChildAt(0).performClick();
+        // NOTE: one account, open, its books under its row.
+        ((ViewGroup) picks.getChildAt(1)).getChildAt(0).performClick();
         editor.form().load(ContactClient.projectCard(named("Joe")), null, null);
 
         ContactForm.Where where = editor.form().where.get();
         where.tap.run();
         AlertDialog books = dialog();
-        ViewGroup ticks = books.findViewById(R.id.picker_rows);
+        ViewGroup rows = books.findViewById(R.id.picker_rows);
+        ViewGroup ticks = (ViewGroup) rows.getChildAt(1);
         boolean[] wanted = {contactsBook, label};
         for (int index = 0; index < wanted.length; index++) {
-            CheckedTextView tick = (CheckedTextView) ticks.getChildAt(index);
-            if (tick.isChecked() != wanted[index]) {
+            View tick = ticks.getChildAt(index);
+            if (tick.createAccessibilityNodeInfo().isChecked() != wanted[index]) {
                 tick.performClick();
             }
         }

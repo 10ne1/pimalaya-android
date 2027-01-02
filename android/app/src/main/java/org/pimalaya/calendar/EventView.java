@@ -448,11 +448,13 @@ public final class EventView implements ItemPage {
             host.toast(host.getString(R.string.event_no_calendar));
             return;
         }
-        Picker.one(
+        Picker.collection(
                 host,
                 R.string.calendar_target_title,
                 offered,
-                calendar -> host.ui.twoLine(calendar.name, calendar.accountEmail),
+                calendar -> calendar.name,
+                calendar -> calendar.accountEmail,
+                null,
                 calendar -> compose(calendar, targets));
     }
 
@@ -1047,11 +1049,13 @@ public final class EventView implements ItemPage {
 
     /** Asks which calendar a new entry goes to. */
     private void pickCalendar() {
-        Picker.one(
+        Picker.collection(
                 host,
                 R.string.calendar_target_title,
                 targets,
-                target -> host.ui.twoLine(target.name, target.accountEmail),
+                target -> target.name,
+                target -> target.accountEmail,
+                calendar,
                 target -> {
                     if (target != calendar) {
                         switchCalendar(target);

@@ -245,7 +245,7 @@ public class ItemPagesTest {
         host.findViewById(R.id.bar_add).performClick();
         settle();
         assertEquals("asked over the list", Panels.TASKS, host.screen);
-        assertPicker("Home\n" + EMAIL, "Work\n" + EMAIL);
+        assertPicker(EMAIL, "Home", "Work");
 
         pick(1);
         assertEquals(Panels.TASK, host.screen);
@@ -275,7 +275,7 @@ public class ItemPagesTest {
         host.findViewById(R.id.bar_add).performClick();
         settle();
         assertEquals("asked over the list", Panels.CALENDAR, host.screen);
-        assertPicker("Home\n" + EMAIL, "Work\n" + EMAIL);
+        assertPicker(EMAIL, "Home", "Work");
 
         pick(1);
         settle();
@@ -307,7 +307,8 @@ public class ItemPagesTest {
     }
 
     private void pick(int index) {
-        choices().getChildAt(index).performClick();
+        // NOTE: one account, open, its collections under its row.
+        ((ViewGroup) choices().getChildAt(1)).getChildAt(index).performClick();
         idle();
     }
 
@@ -344,6 +345,9 @@ public class ItemPagesTest {
     }
 
     private static void texts(View view, List<String> into) {
+        if (view.getVisibility() != View.VISIBLE) {
+            return;
+        }
         if (view instanceof TextView) {
             into.add(((TextView) view).getText().toString());
         } else if (view instanceof ViewGroup) {

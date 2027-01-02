@@ -1,24 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What a choice dialog lists (Picker): no line wraps, the whole list
-     scrolls sideways when one is longer than the dialog. -->
+<!-- What a choice dialog lists (Picker). -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content">
 
-    <HorizontalScrollView
+    <LinearLayout
+        android:id="@+id/picker_rows"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:fadingEdgeLength="32dp"
-        android:fillViewport="true"
-        android:requiresFadingEdge="horizontal"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:id="@+id/picker_rows"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
-    </HorizontalScrollView>
+        android:orientation="vertical" />
 
 </ScrollView>

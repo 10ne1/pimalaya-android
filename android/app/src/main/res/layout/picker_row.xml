@@ -1,4 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A choice taken at a tap (Picker). -->
-<TextView xmlns:android="http://schemas.android.com/apk/res/android"
-    style="@style/PickerRow" />
+<!-- A choice of a dialog (Picker): a mark before it where it has one, a check
+     after it when it is the one taken now. Its text alone scrolls sideways. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?android:attr/selectableItemBackground"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
+    android:paddingStart="24dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="24dp"
+    android:paddingBottom="10dp">
+
+    <ImageView
+        android:id="@+id/picker_mark"
+        android:layout_width="24dp"
+        android:layout_height="24dp"
+        android:layout_marginEnd="16dp"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <org.pimalaya.ui.SidewaysText
+        android:id="@+id/picker_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1" />
+
+    <ImageView
+        android:id="@+id/picker_check"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="14dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_check"
+        android:tint="@color/accent_mark"
+        android:visibility="gone" />
+
+</LinearLayout>

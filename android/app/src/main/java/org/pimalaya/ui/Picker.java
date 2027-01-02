@@ -1,13 +1,19 @@
 package org.pimalaya.ui;
 
 import android.app.AlertDialog;
+import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.CheckedTextView;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.Button;
+import android.widget.ImageView;
 import android.widget.TextView;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.pimalaya.R;
@@ -17,6 +23,8 @@ import org.pimalaya.R;
  *
  * <p>One for every domain, so where an item goes is asked the same way
  * everywhere: a tap picks and closes, or ticks where several can be taken.
+ * Collections stand under their accounts, which open and close as in a list's
+ * filters ({@link AccountFold}).
  */
 public final class Picker {
     private Picker() {}
@@ -28,23 +36,7 @@ public final class Picker {
             List<T> offered,
             Function<T, CharSequence> label,
             Consumer<T> picked) {
-        View view = View.inflate(host, R.layout.picker, null);
-        ViewGroup rows = view.findViewById(R.id.picker_rows);
-        AlertDialog dialog =
-                new AlertDialog.Builder(host)
-                        .setTitle(title)
-                        .setView(view)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .create();
-        for (T choice : offered) {
-            TextView row = row(host, rows, R.layout.picker_row, label.apply(choice));
-            row.setOnClickListener(
-                    tapped -> {
-                        dialog.dismiss();
-                        picked.accept(choice);
-                    });
-        }
-        dialog.show();
+        one(host, title, offered, label, null, null, picked);
     }
 
     /**
@@ -60,99 +52,230 @@ public final class Picker {
             T current,
             Consumer<T> picked) {
         View view = View.inflate(host, R.layout.picker, null);
-        ViewGroup rows = view.findViewById(R.id.picker_rows);
-        AlertDialog dialog =
-                new AlertDialog.Builder(host)
-                        .setTitle(title)
-                        .setView(view)
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .create();
-        int size = host.dp(36);
+        AlertDialog dialog = dialog(host, title, view).create();
         for (T choice : offered) {
-            TextView row = row(host, rows, R.layout.picker_row, label.apply(choice));
-            Drawable drawn = mark.apply(choice);
-            drawn.setBounds(0, 0, size, size);
-            Drawable check = null;
-            if (choice.equals(current)) {
-                check = host.getDrawable(R.drawable.ic_check).mutate();
-                check.setTint(host.getColor(R.color.accent_mark));
-                check.setBounds(0, 0, host.dp(20), host.dp(20));
-                row.setSelected(true);
+            View row = row(host, view.findViewById(R.id.picker_rows), label.apply(choice));
+            if (mark != null) {
+                mark(host, row, 36).setImageDrawable(mark.apply(choice));
             }
-            row.setCompoundDrawablePadding(host.dp(14));
-            row.setCompoundDrawablesRelative(drawn, null, check, null);
-            row.setOnClickListener(
-                    tapped -> {
-                        dialog.dismiss();
-                        picked.accept(choice);
-                    });
+            check(row, choice.equals(current));
+            row.setOnClickListener(tapped -> take(dialog, picked, choice));
         }
         dialog.show();
     }
 
     /**
-     * Asks which of {@code offered} to take, {@code checked} ticked first,
-     * handed to {@code picked} on OK.
+     * Asks for one collection among {@code offered}, under their accounts, in
+     * the order given; the {@code current} one is checked, null for none.
+     */
+    public static <T> void collection(
+            Host host,
+            int title,
+            List<T> offered,
+            Function<T, String> name,
+            Function<T, String> account,
+            T current,
+            Consumer<T> picked) {
+        View view = View.inflate(host, R.layout.picker, null);
+        AlertDialog dialog = dialog(host, title, view).create();
+        Map<String, List<Integer>> accounts = byAccount(offered, account);
+        for (Map.Entry<String, List<Integer>> each : accounts.entrySet()) {
+            AccountFold fold = fold(host, view, each.getKey(), false, accounts.size() == 1);
+            for (int index : each.getValue()) {
+                T choice = offered.get(index);
+                View row = under(host, fold, name.apply(choice));
+                boolean on = choice.equals(current);
+                check(row, on);
+                if (on) {
+                    fold.taken(name.apply(choice));
+                }
+                row.setOnClickListener(tapped -> take(dialog, picked, choice));
+            }
+        }
+        dialog.show();
+    }
+
+    /**
+     * Asks which collections of {@code offered} to take, under their accounts,
+     * {@code checked} ticked first, handed to {@code picked} on OK.
      *
      * @param none whether taking none is an answer; OK is greyed if not
      */
-    public static <T> void several(
+    public static <T> void collections(
             Host host,
             int title,
             List<T> offered,
             boolean[] checked,
             boolean none,
-            Function<T, CharSequence> label,
+            Function<T, String> name,
+            Function<T, String> account,
             Consumer<boolean[]> picked) {
+        boolean[] on = checked.clone();
         View view = View.inflate(host, R.layout.picker, null);
-        ViewGroup rows = view.findViewById(R.id.picker_rows);
-        List<CheckedTextView> ticks = new ArrayList<>();
         AlertDialog dialog =
-                new AlertDialog.Builder(host)
-                        .setTitle(title)
-                        .setView(view)
+                dialog(host, title, view)
                         .setPositiveButton(
-                                android.R.string.ok,
-                                (shown, which) -> picked.accept(ticked(ticks)))
-                        .setNegativeButton(android.R.string.cancel, null)
+                                android.R.string.ok, (shown, which) -> picked.accept(on))
                         .create();
-        for (int index = 0; index < offered.size(); index++) {
-            CheckedTextView row =
-                    (CheckedTextView)
-                            row(
-                                    host,
-                                    rows,
-                                    R.layout.picker_check,
-                                    label.apply(offered.get(index)));
-            row.setChecked(checked[index]);
-            row.setOnClickListener(
-                    tapped -> {
-                        row.toggle();
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                                .setEnabled(none || any(ticks));
+        Map<String, List<Integer>> accounts = byAccount(offered, account);
+        for (Map.Entry<String, List<Integer>> each : accounts.entrySet()) {
+            List<Integer> own = each.getValue();
+            AccountFold fold = fold(host, view, each.getKey(), true, accounts.size() == 1);
+            Map<Integer, ImageView> boxes = new LinkedHashMap<>();
+            Runnable draw =
+                    () -> {
+                        boxes.forEach((index, box) -> box(on[index]).draw(host, box));
+                        fold.ticked(count(own, on), own.size());
+                        confirmable(dialog, none || any(on));
+                    };
+            for (int index : own) {
+                View row = under(host, fold, name.apply(offered.get(index)));
+                boxes.put(index, mark(host, row, 24));
+                row.setAccessibilityDelegate(
+                        new View.AccessibilityDelegate() {
+                            @Override
+                            public void onInitializeAccessibilityNodeInfo(
+                                    View read, AccessibilityNodeInfo info) {
+                                super.onInitializeAccessibilityNodeInfo(read, info);
+                                info.setCheckable(true);
+                                info.setChecked(on[index]);
+                            }
+                        });
+                row.setOnClickListener(
+                        tapped -> {
+                            on[index] = !on[index];
+                            draw.run();
+                        });
+            }
+            fold.onTick(
+                    () -> {
+                        boolean all = count(own, on) == own.size();
+                        own.forEach(index -> on[index] = !all);
+                        draw.run();
                     });
-            ticks.add(row);
+            draw.run();
         }
         dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(none || any(ticks));
+        confirmable(dialog, none || any(on));
     }
 
-    private static TextView row(Host host, ViewGroup rows, int layout, CharSequence label) {
-        TextView row = (TextView) host.getLayoutInflater().inflate(layout, rows, false);
-        row.setText(label);
+    private static AlertDialog.Builder dialog(Host host, int title, View view) {
+        return new AlertDialog.Builder(host)
+                .setTitle(title)
+                .setView(view)
+                .setNegativeButton(android.R.string.cancel, null);
+    }
+
+    private static <T> void take(AlertDialog dialog, Consumer<T> picked, T choice) {
+        dialog.dismiss();
+        picked.accept(choice);
+    }
+
+    /** Where each account's collections are in {@code offered}. */
+    private static <T> Map<String, List<Integer>> byAccount(
+            List<T> offered, Function<T, String> account) {
+        Map<String, List<Integer>> accounts = new LinkedHashMap<>();
+        for (int index = 0; index < offered.size(); index++) {
+            accounts.computeIfAbsent(account.apply(offered.get(index)), key -> new ArrayList<>())
+                    .add(index);
+        }
+        return accounts;
+    }
+
+    /** An account's row in the dialog, a tap opening and closing it. */
+    private static AccountFold fold(
+            Host host, View view, String account, boolean boxed, boolean opened) {
+        SidewaysText name = new SidewaysText(host);
+        write(host, name.text(), account);
+        name.text().setTypeface(Faces.MEDIUM);
+        int edge = host.dp(24);
+        AccountFold fold = new AccountFold(host, account, name, boxed, edge, edge, opened);
+        fold.row.setOnClickListener(
+                tapped -> {
+                    boolean opening = !fold.opened();
+                    fold.under.setVisibility(opening ? View.VISIBLE : View.GONE);
+                    fold.point(opening);
+                    if (opening) {
+                        fold.under.post(() -> reveal(fold));
+                    }
+                });
+        ViewGroup rows = view.findViewById(R.id.picker_rows);
+        rows.addView(fold.row);
+        rows.addView(fold.under);
+        return fold;
+    }
+
+    /** Scrolls the dialog to an account just opened, its row kept in view. */
+    private static void reveal(AccountFold fold) {
+        fold.under.requestRectangleOnScreen(
+                new Rect(
+                        0,
+                        -fold.row.getHeight(),
+                        fold.under.getWidth(),
+                        fold.under.getHeight()));
+    }
+
+    /** A collection's row, set in from its account's. */
+    private static View under(Host host, AccountFold fold, CharSequence name) {
+        View row = row(host, fold.under, name);
+        row.setPaddingRelative(
+                row.getPaddingStart() + host.dp(24),
+                row.getPaddingTop(),
+                row.getPaddingEnd(),
+                row.getPaddingBottom());
+        return row;
+    }
+
+    private static View row(Host host, ViewGroup rows, CharSequence label) {
+        View row = host.getLayoutInflater().inflate(R.layout.picker_row, rows, false);
+        write(host, ((SidewaysText) row.findViewById(R.id.picker_text)).text(), label);
         rows.addView(row);
         return row;
     }
 
-    private static boolean[] ticked(List<CheckedTextView> ticks) {
-        boolean[] ticked = new boolean[ticks.size()];
-        for (int index = 0; index < ticked.length; index++) {
-            ticked[index] = ticks.get(index).isChecked();
-        }
-        return ticked;
+    private static void write(Host host, TextView text, CharSequence label) {
+        text.setText(label);
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        text.setTextColor(host.resolveColor(android.R.attr.textColorPrimary));
     }
 
-    private static boolean any(List<CheckedTextView> ticks) {
-        return ticks.stream().anyMatch(CheckedTextView::isChecked);
+    /** The glyph before a row's text, {@code size} dp wide. */
+    private static ImageView mark(Host host, View row, int size) {
+        ImageView mark = row.findViewById(R.id.picker_mark);
+        mark.getLayoutParams().width = host.dp(size);
+        mark.getLayoutParams().height = host.dp(size);
+        mark.setVisibility(View.VISIBLE);
+        return mark;
+    }
+
+    /** Marks a row as the one taken now. */
+    private static void check(View row, boolean on) {
+        row.setSelected(on);
+        row.findViewById(R.id.picker_check).setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    private static FilterPanel.Box box(boolean on) {
+        return on ? FilterPanel.Box.ON : FilterPanel.Box.OFF;
+    }
+
+    /** Lets OK be tapped or not, once the dialog shows it. */
+    private static void confirmable(AlertDialog dialog, boolean answers) {
+        Button ok = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (ok != null) {
+            ok.setEnabled(answers);
+        }
+    }
+
+    private static int count(List<Integer> own, boolean[] on) {
+        return (int) own.stream().filter(index -> on[index]).count();
+    }
+
+    private static boolean any(boolean[] on) {
+        for (boolean ticked : on) {
+            if (ticked) {
+                return true;
+            }
+        }
+        return false;
     }
 }

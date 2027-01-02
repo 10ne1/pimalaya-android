@@ -417,17 +417,14 @@ public final class ContactEditor implements ItemPage {
             host.toast(host.getString(R.string.contacts_no_book));
             return;
         }
-        Picker.one(
+        Picker.collection(
                 host,
                 R.string.save_target_title,
                 choice.offered,
-                collection -> host.ui.twoLine(collection.name, collection.accountEmail),
+                collection -> collection.name,
+                collection -> collection.accountEmail,
+                null,
                 picked -> openNewContact(byUrl.get(picked.id).book, picked.accountEmail));
-    }
-
-    /** An addressbook as the dialogs name it, over its account. */
-    CharSequence bookLabel(BookEntry entry) {
-        return host.ui.twoLine(entry.book.name(), entry.accountEmail);
     }
 
     /**
@@ -455,11 +452,13 @@ public final class ContactEditor implements ItemPage {
             return;
         }
 
-        Picker.one(
+        Picker.collection(
                 host,
                 R.string.merge_target_title,
                 candidates,
-                entry -> host.ui.twoLine(entry.book.name(), entry.accountEmail),
+                entry -> entry.book.name(),
+                entry -> entry.accountEmail,
+                null,
                 survivor -> performMerge(replicas, survivor));
     }
 
@@ -591,13 +590,14 @@ public final class ContactEditor implements ItemPage {
             return;
         }
         List<BookEntry> books = targets();
-        Picker.several(
+        Picker.collections(
                 host,
                 R.string.manage_books_title,
                 books,
                 checked(books),
                 !created,
-                this::bookLabel,
+                entry -> entry.book.name(),
+                entry -> entry.accountEmail,
                 checked -> {
                     edit.pendingBookState = ContactMerge.pending(books, checked);
                     // NOTE: a new contact's books alone are nothing to save.

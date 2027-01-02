@@ -49,7 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added a Files tab, the phone's folders beside every attachment.
 - Added links between messages, contacts, entries and files, some made automatically.
 - Added a filter page per list.
-- Added accounts that open and close among the collections of a list's filters, one tap ticking a whole account.
+- Added accounts that open and close over their collections, in a list's filters and where an item to add is given its calendar or address books.
 - Added a Settings page: the week's first day, the lock screen's notifications, hiding the app in recent apps.
 - Added private lock-screen notifications, showing only how many messages arrived.
 - Added the app's own palette, light and dark, with titles in Bricolage Grotesque.

@@ -41,7 +41,18 @@ public final class FilterPanel {
     public enum Box {
         ON,
         PARTIAL,
-        OFF,
+        OFF;
+
+        /** The box over {@code all} choices, {@code ticked} of them on. */
+        static Box of(int ticked, int all) {
+            return ticked == 0 ? OFF : ticked == all ? ON : PARTIAL;
+        }
+
+        /** Draws this box in {@code view}. */
+        void draw(Host host, ImageView view) {
+            view.setImageResource(glyphOf(this));
+            view.setImageTintList(tint(host, this != OFF));
+        }
     }
 
     private final Host host;
@@ -325,36 +336,28 @@ public final class FilterPanel {
                         for (String id : ids) {
                             ticked += on.contains(id) ? 1 : 0;
                         }
-                        Box box =
-                                ticked == 0
-                                        ? Box.OFF
-                                        : ticked == ids.size() ? Box.ON : Box.PARTIAL;
-                        LinearLayout under =
+                        boolean all = ticked == ids.size();
+                        AccountFold fold =
                                 account(
                                         list,
                                         key,
                                         account.getKey(),
-                                        box,
-                                        ticked == 0
-                                                ? null
-                                                : host.getString(
-                                                        R.string.filter_count_of,
-                                                        ticked,
-                                                        ids.size()),
-                                        opensFirst(byAccount.size()),
-                                        () -> {
-                                            if (box == Box.ON) {
-                                                on.removeAll(ids);
-                                            } else {
-                                                on.addAll(ids);
-                                            }
-                                            changed.run();
-                                        });
+                                        opensFirst(byAccount.size()));
+                        fold.ticked(ticked, ids.size());
+                        fold.onTick(
+                                () -> {
+                                    if (all) {
+                                        on.removeAll(ids);
+                                    } else {
+                                        on.addAll(ids);
+                                    }
+                                    changed.run();
+                                });
                         for (Map.Entry<String, String> collection :
                                 account.getValue().entrySet()) {
                             String id = collection.getKey();
                             check(
-                                    under,
+                                    fold.under,
                                     collection.getValue(),
                                     on.contains(id) ? Box.ON : Box.OFF,
                                     false,
@@ -386,68 +389,32 @@ public final class FilterPanel {
         return accounts == 1;
     }
 
-    /**
-     * An account's row: its box ticks its collections, the rest of it opens
-     * and closes them; {@code count} stands under the name, or null.
-     *
-     * @return where its collections go
-     */
-    private LinearLayout account(
-            LinearLayout into,
-            String section,
-            String name,
-            Box box,
-            String count,
-            boolean first,
-            Runnable toggle) {
+    /** An account's row, a tap opening and closing it, its height running. */
+    private AccountFold account(
+            LinearLayout into, String section, String name, boolean first) {
         String key = section + ":" + name;
-        boolean opened = accounts.getOrDefault(key, first);
-        int icon = dimen(R.dimen.item_icon);
-        int padding = dimen(R.dimen.item_padding);
-
-        ImageView check = glyph(glyphOf(box), box != Box.OFF);
-        check.setScaleType(ImageView.ScaleType.CENTER);
-        check.setContentDescription(host.getString(R.string.filter_tick_all, name));
-        check.setBackgroundResource(
-                host.ui.resolveAttr(android.R.attr.selectableItemBackgroundBorderless));
-        check.setOnClickListener(view -> toggle.run());
-
-        LinearLayout text = new LinearLayout(host);
-        text.setOrientation(LinearLayout.VERTICAL);
         TextView label = text(name, 16, android.R.attr.textColorPrimary);
         label.setTypeface(Faces.MEDIUM);
-        text.addView(label);
-        if (count != null) {
-            text.addView(text(count, 13, android.R.attr.textColorSecondary));
-        }
-
-        ImageView chevron = new ImageView(host);
-        chevron.setImageTintList(
-                ColorStateList.valueOf(host.resolveColor(android.R.attr.textColorSecondary)));
-        point(chevron, opened);
-
-        LinearLayout row = row(0);
-        // NOTE: the box takes the row's padding, so a finger has room on it.
-        row.setPaddingRelative(0, 0, chevronEnd(), 0);
-        row.addView(
-                check,
-                new LinearLayout.LayoutParams(padding * 2 + icon, dimen(R.dimen.item_height)));
-        row.addView(text, new LinearLayout.LayoutParams(0, wrap(), 1f));
-        row.addView(chevron, new LinearLayout.LayoutParams(icon, icon));
-        into.addView(row);
-
-        LinearLayout under = new LinearLayout(host);
-        under.setOrientation(LinearLayout.VERTICAL);
-        under.setVisibility(opened ? View.VISIBLE : View.GONE);
-        into.addView(under);
-        row.setOnClickListener(
+        AccountFold fold =
+                new AccountFold(
+                        host,
+                        name,
+                        label,
+                        true,
+                        dimen(R.dimen.item_padding),
+                        chevronEnd(),
+                        accounts.getOrDefault(key, first));
+        into.addView(fold.row);
+        into.addView(fold.under);
+        fold.row.setOnClickListener(
                 view -> {
                     if (folding != null) {
                         return;
                     }
-                    boolean opening = under.getVisibility() != View.VISIBLE;
+                    View under = fold.under;
+                    boolean opening = !fold.opened();
                     accounts.put(key, opening);
-                    point(chevron, opening);
+                    fold.point(opening);
                     if (opening) {
                         under.setVisibility(View.VISIBLE);
                         slide(under, 0, heightOf(under), null);
@@ -459,14 +426,7 @@ public final class FilterPanel {
                                 () -> under.setVisibility(View.GONE));
                     }
                 });
-        return under;
-    }
-
-    /** Points an account's chevron, which says what a tap on it does. */
-    private void point(ImageView chevron, boolean opened) {
-        chevron.setImageResource(opened ? R.drawable.ic_expand_less : R.drawable.ic_expand_more);
-        chevron.setContentDescription(
-                host.getString(opened ? R.string.filter_fold : R.string.filter_unfold));
+        return fold;
     }
 
     /** A radio row of an open section, {@code count} trailing it or null. */
@@ -643,10 +603,12 @@ public final class FilterPanel {
     private ImageView glyph(int glyph, boolean on) {
         ImageView view = new ImageView(host);
         view.setImageResource(glyph);
-        view.setImageTintList(
-                ColorStateList.valueOf(
-                        host.getColor(on ? R.color.accent_mark : R.color.divider)));
+        view.setImageTintList(tint(host, on));
         return view;
+    }
+
+    private static ColorStateList tint(Host host, boolean on) {
+        return ColorStateList.valueOf(host.getColor(on ? R.color.accent_mark : R.color.divider));
     }
 
     private static int glyphOf(Box box) {

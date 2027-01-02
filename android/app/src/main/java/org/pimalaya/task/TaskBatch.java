@@ -396,13 +396,13 @@ final class TaskBatch {
                                     host.toast(host.getString(R.string.capture_no_calendar));
                                     return;
                                 }
-                                Picker.one(
+                                Picker.collection(
                                         host,
                                         title,
                                         targets,
-                                        calendar ->
-                                                host.ui.twoLine(
-                                                        calendar.name, calendar.accountEmail),
+                                        calendar -> calendar.name,
+                                        calendar -> calendar.accountEmail,
+                                        null,
                                         picked);
                             });
                 });

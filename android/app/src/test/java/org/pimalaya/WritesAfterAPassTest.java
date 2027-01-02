@@ -533,7 +533,7 @@ public class WritesAfterAPassTest {
         rowOf(page, host.getString(R.string.task_section_calendar)).performClick();
         clickable(
                         ShadowAlertDialog.getLatestAlertDialog().findViewById(R.id.picker_rows),
-                        "Errands\n" + EMAIL)
+                        "Errands")
                 .performClick();
         shadowOf(Looper.getMainLooper()).idle();
         clickable(page, host.getString(R.string.clarify_save_next)).performClick();

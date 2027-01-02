@@ -247,11 +247,13 @@ public final class TaskPage implements ItemPage {
                         openNew(from, Task.NEXT, found, found.get(0));
                         return;
                     }
-                    Picker.one(
+                    Picker.collection(
                             host,
                             R.string.calendar_target_title,
                             found,
-                            this::label,
+                            calendar -> calendar.name,
+                            calendar -> calendar.accountEmail,
+                            null,
                             picked -> openNew(from, Task.NEXT, found, picked));
                 });
     }
@@ -281,11 +283,6 @@ public final class TaskPage implements ItemPage {
                                 then.accept(found);
                             });
                 });
-    }
-
-    /** A calendar as the dialogs name it, over its account. */
-    private CharSequence label(EventStore.StoredCalendar calendar) {
-        return host.ui.twoLine(calendar.name, calendar.accountEmail);
     }
 
     private void openNew(
@@ -857,11 +854,13 @@ public final class TaskPage implements ItemPage {
 
     /** Picks the calendar a new task goes to, among those taking tasks. */
     private void pickTarget() {
-        Picker.one(
+        Picker.collection(
                 host,
                 R.string.calendar_target_title,
                 targets,
-                this::label,
+                calendar -> calendar.name,
+                calendar -> calendar.accountEmail,
+                target,
                 picked -> {
                     target = picked;
                     render();

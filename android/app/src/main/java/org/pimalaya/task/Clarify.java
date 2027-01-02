@@ -386,11 +386,20 @@ public final class Clarify {
     }
 
     private void pickTarget() {
-        Picker.one(
+        // NOTE: the item's calendar was read apart from the ones offered.
+        EventStore.StoredCalendar current = null;
+        for (EventStore.StoredCalendar target : targets) {
+            if (target.id.equals(answer.target.id)) {
+                current = target;
+            }
+        }
+        Picker.collection(
                 host,
                 R.string.calendar_target_title,
                 targets,
-                target -> host.ui.twoLine(target.name, target.accountEmail),
+                target -> target.name,
+                target -> target.accountEmail,
+                current,
                 picked -> {
                     answer.target = picked;
                     render();
