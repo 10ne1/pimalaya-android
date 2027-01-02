@@ -1501,6 +1501,11 @@ public final class MailEngine extends PimdirEngine {
             String collection, String mailbox, String handle, JSONObject change)
             throws JSONException {
         String to = change.isNull("to") ? null : change.optString("to", null);
+        // NOTE: another account's own move of the same message: none goes from
+        // one account to another.
+        if (to != null && !ownCollection(to)) {
+            to = null;
+        }
         String linkId = change.optString("linkId", null);
         if (linkId == null) {
             synchronized (locks.store) {
@@ -1534,10 +1539,6 @@ public final class MailEngine extends PimdirEngine {
             mail().policy().forgetErased(collection, linkId);
             return result(handle, true, null, null);
         }
-        if (!ownCollection(to)) {
-            return result(handle, false, null, null);
-        }
-
         synchronized (locks.store) {
             // NOTE: account-wide, the target's create is delivered before
             // the relocation leaves (pimdir SYNC §4), so a delete or a

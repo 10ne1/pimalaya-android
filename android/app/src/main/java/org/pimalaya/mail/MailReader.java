@@ -230,6 +230,7 @@ public final class MailReader {
                 mail.saveSource(message.collection, message.id, described.hash(), file);
                 mail.restateFromBody(message.collection, message.id, described.summary());
             }
+            stager.indexSoon();
             File stored = mail.sourceFile(message);
             if (stored == null) {
                 throw new IllegalStateException(

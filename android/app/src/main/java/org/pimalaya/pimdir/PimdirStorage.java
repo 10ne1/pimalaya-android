@@ -2978,7 +2978,8 @@ public final class PimdirStorage {
      * Where a tombstone moves to (SYNC §3), as its origin, or null.
      *
      * <p>Another collection holding a pending create of that identity (own or
-     * minted key), with that create's handle.
+     * minted key), with that create's handle, one of the account before any
+     * other's.
      */
     private JSONObject destinationOf(String engineCollection, String linkId)
             throws JSONException {
@@ -2986,7 +2987,8 @@ public final class PimdirStorage {
         values.put("collection", collectionOf(engineCollection));
         values.put("source", sourceIn(engineCollection));
         values.put("link_id", linkId);
-        PimdirSql.Bound bound = PimdirSql.bind("DESTINATION_FOR_LINK", values);
+        values.put("account", accountWide(engineCollection, null).get("account"));
+        PimdirSql.Bound bound = PimdirSql.bind("DESTINATION_NEAR", values);
 
         SQLiteDatabase db = store.getReadableDatabase();
         try (Cursor cursor = db.rawQuery(bound.sql, stringsOf(bound.args))) {
@@ -3094,7 +3096,7 @@ public final class PimdirStorage {
      * The staged move a pending create targets, or null.
      *
      * <p>As {@code [collection, handle]}: a still-bound tombstone of that
-     * identity in another collection, of the same account before any other.
+     * identity in another collection of the account.
      */
     public String[] moveSourceOf(String engineCollection, String linkId) {
         SQLiteDatabase db = store.getReadableDatabase();
