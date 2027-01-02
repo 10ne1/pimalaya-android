@@ -105,6 +105,11 @@ public final class ItemBar {
      * something. A write under way loses nothing: it goes on.
      */
     public void leave(Runnable go) {
+        leave(go, () -> {});
+    }
+
+    /** {@link #leave(Runnable)}, {@code stay} run when the page is kept. */
+    public void leave(Runnable go, Runnable stay) {
         if (busy || !page.unsaved()) {
             go.run();
             return;
@@ -112,7 +117,9 @@ public final class ItemBar {
         new AlertDialog.Builder(host)
                 .setMessage(page.loss())
                 .setPositiveButton(R.string.compose_discard, (dialog, which) -> go.run())
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(
+                        android.R.string.cancel, (dialog, which) -> dialog.cancel())
+                .setOnCancelListener(dialog -> stay.run())
                 .show();
     }
 }

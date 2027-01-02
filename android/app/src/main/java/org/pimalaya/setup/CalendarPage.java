@@ -173,7 +173,8 @@ public final class CalendarPage implements ItemPage {
         bar.leave(this::close);
     }
 
-    private void close() {
+    /** Closes the page, its changes lost. */
+    public void close() {
         opening++;
         host.closeOverlay(Panels.CALENDAR_PAGE);
         host.screen = cameFrom;

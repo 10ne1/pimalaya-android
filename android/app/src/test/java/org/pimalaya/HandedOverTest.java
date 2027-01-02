@@ -29,6 +29,8 @@ import org.junit.runner.RunWith;
 import org.pimalaya.account.AccountCredential;
 import org.pimalaya.account.PimDomain;
 import org.pimalaya.account.SecureStore;
+import org.pimalaya.calendar.EventStore;
+import org.pimalaya.client.Calendar;
 import org.pimalaya.client.MailClient;
 import org.pimalaya.client.Mailbox;
 import org.pimalaya.client.MessageBody;
@@ -37,6 +39,8 @@ import org.pimalaya.mail.KeptMessage;
 import org.pimalaya.mail.MailFixtures;
 import org.pimalaya.mail.MailStore;
 import org.pimalaya.mail.MessageCompose;
+import org.pimalaya.setup.CalendarPage;
+import org.pimalaya.trash.DeletedItemsPage;
 import org.pimalaya.ui.ChipField;
 import org.pimalaya.ui.Panels;
 import org.robolectric.Robolectric;
@@ -576,7 +580,7 @@ public class HandedOverTest {
         ActivityController<MainActivity> controller = start();
         MainActivity host = controller.get();
         host.compose.open();
-        ((AlertDialog) ShadowDialog.getLatestDialog()).getListView().performItemClick(null, 0, 0);
+        pickFirst();
         settled(host);
         assertEquals(Panels.COMPOSE, host.screen);
         arrive(controller, share(NOTES));
@@ -597,7 +601,7 @@ public class HandedOverTest {
         arrive(controller, link("mailto:second@example.org"));
         AlertDialog second = (AlertDialog) ShadowDialog.getLatestDialog();
         assertTrue(!first.isShowing() && second.isShowing());
-        second.getListView().performItemClick(null, 0, 0);
+        pickFirst();
         settled(controller.get());
         assertEquals("second@example.org", to(controller.get()));
         assertNull(App.of(context).state.incoming);
@@ -670,6 +674,153 @@ public class HandedOverTest {
         for (int page : new int[] {R.id.overlay_filter, R.id.overlay_account}) {
             assertEquals(View.INVISIBLE, host.findViewById(page).getVisibility());
         }
+    }
+
+    /** Takes the first choice of the picker on screen. */
+    private static void pickFirst() {
+        AlertDialog picker = (AlertDialog) ShadowDialog.getLatestDialog();
+        tap(((ViewGroup) picker.findViewById(R.id.picker_rows)).getChildAt(0));
+    }
+
+    /** Opens a new task and names it, which is a change to lose. */
+    private void writeTask(MainActivity host) {
+        new EventStore(context, App.of(context).pimdir())
+                .replaceCalendars(
+                        JANE,
+                        List.of(
+                                new Calendar(
+                                        "cal", "Home", "https://dav.example.org/cal/", "", null,
+                                        "", true, true)));
+        host.taskPage.openNew(Panels.TASKS);
+        settled(host);
+        type(host.findViewById(R.id.task_page), R.string.event_field_summary, "Milk");
+        assertEquals(Panels.TASK, host.screen);
+    }
+
+    private void type(View page, int label, String value) {
+        tap(text(page, context.getString(label)));
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        input(dialog.getWindow().getDecorView()).setText(value);
+        press(DialogInterface.BUTTON_POSITIVE);
+    }
+
+    private static void tap(View view) {
+        View row = view;
+        while (!row.hasOnClickListeners()) {
+            row = (View) row.getParent();
+        }
+        row.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private static EditText input(View view) {
+        if (view instanceof EditText input) {
+            return input;
+        }
+        for (int at = 0; view instanceof ViewGroup group && at < group.getChildCount(); at++) {
+            EditText found = input(group.getChildAt(at));
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** A page with changes on it is left for the composer only when told to. */
+    @Test
+    public void aPageWithChangesIsAskedAboutBeforeTheComposerOpens() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        writeTask(host);
+
+        ShadowDialog.reset();
+        arrive(controller, link("mailto:ann@example.org"));
+        arrive(controller, link("mailto:bob@example.org"));
+        assertEquals("asked first", Panels.TASK, host.screen);
+        assertEquals("asked once", 1, ShadowDialog.getShownDialogs().size());
+        press(DialogInterface.BUTTON_NEGATIVE);
+        assertEquals(Panels.TASK, host.screen);
+        assertNull("turned down", App.of(context).state.incoming);
+
+        arrive(controller, link("mailto:ann@example.org"));
+        arrive(controller, link("mailto:bob@example.org"));
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.COMPOSE, host.screen);
+        assertEquals("the latest", "bob@example.org", to(host));
+        assertNull(App.of(context).state.incoming);
+    }
+
+    /** Settings raised over the page hide its changes, and lose them no less. */
+    @Test
+    public void aPageUnderAnotherIsAskedAboutToo() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        writeTask(host);
+        calendarPage(host).open(JANE, null);
+        settled(host);
+        ShadowDialog.reset();
+
+        arrive(controller, link("mailto:ann@example.org"));
+        assertEquals("asked for the task", 1, ShadowDialog.getShownDialogs().size());
+        assertEquals(Panels.CALENDAR_PAGE, host.screen);
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.COMPOSE, host.screen);
+        assertEquals(
+                "nothing over the composer",
+                View.INVISIBLE,
+                host.findViewById(R.id.overlay_calendar_page).getVisibility());
+    }
+
+    /** The drawer's mailboxes leave a page as the navigation does. */
+    @Test
+    public void aMailboxOfTheDrawerAsksBeforeDroppingChanges() {
+        MainActivity host = start().get();
+        writeTask(host);
+        host.openAccountsDrawer();
+        tap(text(host.findViewById(R.id.home_container), "Inbox"));
+        settled(host);
+
+        assertEquals(Panels.TASK, host.screen);
+        press(DialogInterface.BUTTON_POSITIVE);
+        assertEquals(Panels.MAIL, host.screen);
+    }
+
+    /** So does a message read from Deleted items, raised over the page. */
+    @Test
+    public void aDeletedMessageReadOverAPageAsksBeforeDroppingItsChanges() throws Exception {
+        MailStore.StoredMessage message = received(FILES);
+        MainActivity host = start().get();
+        writeTask(host);
+        DeletedItemsPage deleted = (DeletedItemsPage) held(host, "deletedPage");
+        deleted.open();
+        settled(host);
+        java.lang.reflect.Method read =
+                MainActivity.class.getDeclaredMethod("readDeleted", MailStore.StoredMessage.class);
+        read.setAccessible(true);
+
+        read.invoke(host, message);
+        press(DialogInterface.BUTTON_NEGATIVE);
+        assertEquals(Panels.DELETED, host.screen);
+        deleted.leave();
+        assertEquals("kept", Panels.TASK, host.screen);
+
+        deleted.open();
+        read.invoke(host, message);
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.MESSAGE, host.screen);
+    }
+
+    private static CalendarPage calendarPage(MainActivity host) throws Exception {
+        return (CalendarPage) held(host, "calendarPage");
+    }
+
+    private static Object held(MainActivity host, String name) throws Exception {
+        java.lang.reflect.Field field = MainActivity.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(host);
     }
 
     /** The reason is read first, then the question comes again. */

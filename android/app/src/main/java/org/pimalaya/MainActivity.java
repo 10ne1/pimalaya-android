@@ -159,6 +159,9 @@ public class MainActivity extends Host
 
     /** The deleted items page, raised from the drawer (built in onCreate). */
     private DeletedItemsPage deletedPage;
+
+    /** Whether a page is asked about, for what another app handed over. */
+    private boolean leaving;
     private org.pimalaya.setup.AppSettings appSettings;
 
     /** The calendar side of the store, and the agenda over it. */
@@ -618,6 +621,26 @@ public class MainActivity extends Host
             capture.open(incoming.task(), null, null);
             return;
         }
+        if (!leaving) {
+            leaving = true;
+            leavePages(
+                    () -> {
+                        leaving = false;
+                        compose(state.incoming);
+                    },
+                    () -> {
+                        leaving = false;
+                        state.incoming = null;
+                    });
+        }
+    }
+
+    /** Opens the composer on what another app handed over, null for nothing. */
+    private void compose(Incoming incoming) {
+        if (incoming == null) {
+            return;
+        }
+        AppState state = App.of(this).state;
         compose.take(
                 incoming,
                 () -> {
@@ -638,6 +661,7 @@ public class MainActivity extends Host
             left = screen;
             switch (screen) {
                 case Panels.ACCOUNT -> accountSettings.leave();
+                case Panels.CALENDAR_PAGE -> calendarPage.close();
                 case Panels.FILTER -> filterPage.leave();
                 case Panels.DELETED -> deletedPage.leave();
                 case Panels.SETTINGS -> appSettings.leave();
@@ -1363,8 +1387,11 @@ public class MainActivity extends Host
     /** Opens the mail list on one mailbox, from the drawer. */
     private void openMailFolder(String collection) {
         drawer.closeDrawer(Gravity.START);
-        mailList.openFolder(collection);
-        switchDomain(Panels.MAIL);
+        leavePage(
+                () -> {
+                    mailList.openFolder(collection);
+                    switchDomain(Panels.MAIL);
+                });
     }
 
     /** One drawer account card: disc, address, domains and sync pill. */
@@ -1702,8 +1729,13 @@ public class MainActivity extends Host
 
     /** Reads a message from Deleted items, which its reader comes back to. */
     private void readDeleted(MailStore.StoredMessage message) {
-        drawer.closeDrawer(Gravity.START, false);
-        messageView.open(message, deletedPage::open);
+        leavePages(
+                () -> {
+                    deletedPage.leave();
+                    drawer.closeDrawer(Gravity.START, false);
+                    messageView.open(message, deletedPage::open);
+                },
+                () -> {});
     }
 
     /** Opens the merged row holding this card key; false when none does. */
@@ -1762,7 +1794,12 @@ public class MainActivity extends Host
 
     /** The bar of the item page on screen; null on any other screen. */
     private ItemBar itemBar() {
-        switch (screen) {
+        return itemBar(screen);
+    }
+
+    /** The bar of an item page; null for any other screen. */
+    private ItemBar itemBar(int panel) {
+        switch (panel) {
             case Panels.CONTACT:
                 return editor.bar();
             case Panels.EVENT_VIEW:
@@ -1784,6 +1821,23 @@ public class MainActivity extends Host
             go.run();
         } else {
             bar.leave(go);
+        }
+    }
+
+    /**
+     * {@link #leavePage} for what replaces every page: one under an overlay
+     * asks too. {@code stay} runs when one is kept.
+     */
+    private void leavePages(Runnable go, Runnable stay) {
+        int slot = flipper.getDisplayedChild();
+        int below = slot == 0 ? Panels.MAIL : PAGES[slot - 1];
+        ItemBar page = itemBar(below);
+        Runnable last = page == null ? go : () -> page.leave(go, stay);
+        ItemBar over = screen == below ? null : itemBar();
+        if (over == null) {
+            last.run();
+        } else {
+            over.leave(last, stay);
         }
     }
 

@@ -188,8 +188,6 @@ public final class DeletedItemsPage {
                         actions,
                         (dialog, which) -> {
                             if (which == 0) {
-                                host.closeOverlay(Panels.DELETED);
-                                open = false;
                                 read.accept(message);
                             } else if (which == 1) {
                                 messages.restore(message, this::load);

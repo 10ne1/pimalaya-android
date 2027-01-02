@@ -540,7 +540,7 @@ The contact, entry and task pages SHALL start with the book or the calendar the 
 - THEN its first row is the calendar, Home, and its second the title, Lunch
 
 ### Requirement: Leaving an item's page asks before losing a change
-Leaving a contact, entry or task page SHALL ask before discarding what was changed on it, whether by the bar's arrow, the system's back, a linked item, a source mail, or a shortcut or widget of the app. It SHALL NOT ask when nothing changed, a value changed and put back included, nor while a save runs.
+Leaving a contact, entry or task page SHALL ask before discarding what was changed on it, whether by the bar's arrow, the system's back, a linked item, a source mail, a mailbox of the drawer, a message read from Deleted items, a shortcut or widget of the app, or what another app hands over. It SHALL NOT ask when nothing changed, a value changed and put back included, nor while a save runs.
 
 #### Scenario: A changed phone number
 - GIVEN a contact whose phone number was edited on its page
