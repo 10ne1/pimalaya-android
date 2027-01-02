@@ -78,6 +78,9 @@ public final class MessageCompose {
                         return thread;
                     });
 
+    /** The page under the composer: the mail list, or a draft's thread. */
+    private int under = Panels.MAIL;
+
     /** Guards {@link #saving} across the save thread and rotating screens. */
     private static final Object SAVE_LOCK = new Object();
 
@@ -463,13 +466,18 @@ public final class MessageCompose {
 
     /**
      * Opens a draft to go on writing it, or in the reader, saying so, when the
-     * composer cannot hold all of it.
+     * composer cannot hold all of it. Read after any save or send under way, as
+     * one being sent is a draft no more.
      */
     public void openDraft(MailStore.StoredMessage draft) {
         int from = host.screen;
+        boolean thread = from == Panels.THREAD;
         host.background(
                 host.interactive,
-                () -> drafts.read(draft, messageView.sourceOf(draft)),
+                () -> {
+                    SAVES.submit(() -> {}).get();
+                    return drafts.read(draft, messageView.sourceOf(draft));
+                },
                 message -> {
                     if (host.screen != from) {
                         if (message != null) {
@@ -478,16 +486,17 @@ public final class MessageCompose {
                         return;
                     }
                     if (message == null) {
-                        messageView.open(draft);
+                        openRead(draft, thread);
                         host.toast(host.getString(R.string.compose_draft_read_only));
                         return;
                     }
                     open(message);
+                    under = thread ? Panels.THREAD : Panels.MAIL;
                 },
                 error -> {
                     Log.w("pimalaya", "draft not opened: " + draft.id, error);
-                    if (host.screen == Panels.MAIL) {
-                        messageView.open(draft);
+                    if (host.screen == from) {
+                        openRead(draft, thread);
                     }
                 });
     }
@@ -659,6 +668,7 @@ public final class MessageCompose {
      * Runs {@code opened} as it opens, {@code gone} when it does not.
      */
     private void choose(Prefill prefill, Runnable opened, Runnable gone) {
+        under = Panels.MAIL;
         Runnable none =
                 () -> {
                     gone.run();
@@ -1235,10 +1245,42 @@ public final class MessageCompose {
         }
     }
 
+    /** Marks the message answered, its reply sent with the screen gone. */
+    private void answered(MailStore.StoredMessage parent) {
+        if (parent == null || parent.pending()) {
+            return;
+        }
+        SAVES.execute(
+                () -> {
+                    try {
+                        new MailStager(parts.pimdir(), parts.clients())
+                                .stageFlag(parent, Flags.Marker.ANSWERED, true);
+                    } catch (Exception error) {
+                        Log.w("pimalaya", "answered not marked: " + parent.id, error);
+                    }
+                });
+    }
+
+    /** Shows what the composer was opened over. */
+    private void back() {
+        int to = under;
+        under = Panels.MAIL;
+        host.show(to);
+    }
+
+    /** Opens a draft the composer does not take, left back to where it was. */
+    private void openRead(MailStore.StoredMessage draft, boolean thread) {
+        if (thread) {
+            messageView.openFromThread(draft);
+        } else {
+            messageView.open(draft);
+        }
+    }
+
     /** Leaves the composer, nothing of the message being kept. */
     private void leave() {
         letGo();
-        host.show(Panels.MAIL);
+        back();
     }
 
     /** Whether every field still reads what the composer opened with. */
@@ -1324,7 +1366,8 @@ public final class MessageCompose {
         Account server = account.server(PimDomain.MAIL);
         MailStore.StoredMessage parent =
                 opened == null || !server.info().keepsAnswered() ? null : opened.parent;
-        keep();
+        sent.untouched = false;
+        kept.keep(KeptMessage.content(sent), failure -> {});
         pause();
         busy(true);
         SendNews news = SendNews.of(host);
@@ -1374,7 +1417,7 @@ public final class MessageCompose {
                                 owing = false;
                                 say.run();
                                 upload.run();
-                                host.show(Panels.MAIL);
+                                back();
                                 // NOTE: the parent is answered once the
                                 // reply is queued: both go out on the
                                 // next sync.
@@ -1390,6 +1433,7 @@ public final class MessageCompose {
                             },
                             () -> {
                                 if (outcome == null) {
+                                    answered(parent);
                                     upload.run();
                                 }
                             });

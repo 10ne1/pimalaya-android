@@ -503,7 +503,7 @@ public class UnsentMessageTest {
         assertNull(upload());
     }
 
-    /** Draft and message together are asked about as messages. */
+    /** Draft and message together are asked about as messages, the draft named. */
     @Test
     public void aDraftAmongMessagesIsAskedAboutAsAMessage() throws Exception {
         received();
@@ -513,7 +513,10 @@ public class UnsentMessageTest {
         List<MailStore.StoredMessage> both = new ArrayList<>(listed("INBOX"));
         both.addAll(listed("Drafts"));
         delete(host, both);
-        assertAsks(host, "Delete these 2 messages?", R.string.message_delete);
+        assertAsks(
+                host,
+                "Delete these 2 messages?\n\n1 of them is a draft.",
+                R.string.message_delete);
         press(DialogInterface.BUTTON_POSITIVE);
         settled(host);
         assertNotNull("the draft", upload());
@@ -1759,6 +1762,90 @@ public class UnsentMessageTest {
         assertEquals(Panels.MAIL, host.screen);
         assertEquals(1, store().outbox().outgoing(JANE).size());
         assertEquals(List.of(), listed("Drafts"));
+    }
+
+    /** A draft opened from its thread's page is left back to it. */
+    @Test
+    public void aDraftOpenedFromItsThreadIsLeftBackToIt() {
+        MainActivity host = start().get();
+        type(host);
+        host.compose.saveDraft();
+        settled(host);
+        host.compose.close();
+
+        host.show(Panels.THREAD);
+        openDraft(host, listed("Drafts").get(0));
+        assertEquals(Panels.COMPOSE, host.screen);
+        host.compose.close();
+        assertEquals(Panels.THREAD, host.screen);
+
+        openDraft(host, listed("Drafts").get(0));
+        host.compose.open();
+        host.compose.close();
+        assertEquals("another message", Panels.MAIL, host.screen);
+    }
+
+    /** A send refused leaves the message being written: kept over a rotation. */
+    @Test
+    public void aSendRefusedGoesOnBeingWritten() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        type(host);
+        ((org.pimalaya.ui.ChipField) host.findViewById(R.id.compose_to)).set("bob");
+        host.compose.send();
+        settled(host);
+        assertEquals(0, store().outbox().outgoing(JANE).size());
+        assertTrue(host.compose.isWriting());
+
+        subject(host, "Dinner");
+        controller.recreate();
+        assertEquals(Panels.COMPOSE, controller.get().screen);
+        assertEquals(
+                "Dinner",
+                ((EditText) controller.get().findViewById(R.id.compose_subject))
+                        .getText()
+                        .toString());
+    }
+
+    /**
+     * A message sent as it was opened, refused once its screen is gone, is found
+     * again in the drafts.
+     */
+    @Test
+    public void anUntouchedMessageRefusedOffScreenIsADraft() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        Intent link =
+                new Intent(
+                        Intent.ACTION_VIEW, android.net.Uri.parse("mailto:bob?subject=Lunch"));
+        ShareActivity way = Robolectric.buildActivity(ShareActivity.class, link).create().get();
+        controller.pause().stop();
+        controller.newIntent(shadowOf(way).getNextStartedActivity());
+        controller.restart().start().resume();
+        settled(host);
+        assertEquals(Panels.COMPOSE, host.screen);
+        CountDownLatch gate = new CountDownLatch(1);
+        saves().execute(
+                () -> {
+                    try {
+                        gate.await(20, TimeUnit.SECONDS);
+                    } catch (InterruptedException stopped) {
+                        throw new AssertionError(stopped);
+                    }
+                });
+        try {
+            host.compose.send();
+            controller.pause().stop().destroy();
+        } finally {
+            gate.countDown();
+        }
+        saved();
+        shadowOf(Looper.getMainLooper()).idle();
+
+        settled(startAgain().get());
+        assertEquals(0, store().outbox().outgoing(JANE).size());
+        assertEquals(1, listed("Drafts").size());
+        assertEquals("Lunch", listed("Drafts").get(0).subject);
     }
 
     /** Save pressed during an autosave has nothing left to store. */
