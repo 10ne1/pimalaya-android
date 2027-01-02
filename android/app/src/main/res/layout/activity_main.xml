@@ -861,6 +861,26 @@
 
         </LinearLayout>
 
+        <LinearLayout
+            android:id="@+id/page_thread"
+            style="@style/Page">
+
+            <LinearLayout
+                android:id="@+id/thread_bar"
+                style="@style/PageBar">
+
+                <include layout="@layout/page_bar_lead" />
+
+            </LinearLayout>
+
+            <include
+                layout="@layout/panel_thread"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
+
+        </LinearLayout>
+
     </ViewFlipper>
 
     <!-- The auth sheet: a whole-frame overlay with its own bar, fading

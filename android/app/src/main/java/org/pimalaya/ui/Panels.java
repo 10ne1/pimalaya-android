@@ -27,6 +27,8 @@ public final class Panels {
     public static final int CLARIFY = 10;
     /** The weekly review checklist. */
     public static final int REVIEW = 11;
+    /** A mail thread's page. */
+    public static final int THREAD = 12;
     /** The account settings overlay. */
     public static final int ACCOUNT = 21;
     /** The filter page overlay. */

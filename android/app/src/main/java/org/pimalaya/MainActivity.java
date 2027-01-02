@@ -253,6 +253,8 @@ public class MainActivity extends Host
                                     calendarList.reload();
                                 } else if (screen == Panels.CONTACTS) {
                                     contactsList.reload();
+                                } else {
+                                    mailList.folded();
                                 }
                             });
 
@@ -351,7 +353,8 @@ public class MainActivity extends Host
         deletedPage = 
                 new DeletedItemsPage(
                         this, syncParts, passes, sync, messageView, this::reload, this::readDeleted);
-        appSettings = new org.pimalaya.setup.AppSettings(this, sync::networkRuleChanged);
+        appSettings = new org.pimalaya.setup.AppSettings(
+                        this, sync::networkRuleChanged, mailList::reload);
         // NOTE: the two flows reference each other (grants land back in
         // the wizard), so one side binds late.
         oauth = new OauthFlow(this, clients.account(), this);
@@ -2220,6 +2223,7 @@ public class MainActivity extends Host
         Panels.TASK,
         Panels.CLARIFY,
         Panels.REVIEW,
+        Panels.THREAD,
     };
 
     /** A list's place in the lists' flipper, -1 for a page. */
@@ -2483,6 +2487,16 @@ public class MainActivity extends Host
         message.systemBack = () -> messageView.leave();
         screens.put(Panels.MESSAGE, message);
 
+        Screen thread = new Screen();
+        thread.chrome =
+                () -> {
+                    findViewById(R.id.fab).setVisibility(View.GONE);
+                    mailList.threadPage().refresh();
+                };
+        thread.barBack = () -> mailList.threadPage().leave();
+        thread.systemBack = () -> mailList.threadPage().leave();
+        screens.put(Panels.THREAD, thread);
+
         Screen entry = new Screen();
         entry.chrome =
                 () -> {
@@ -2740,6 +2754,7 @@ public class MainActivity extends Host
                     R.id.task_bar,
                     R.id.clarify_bar,
                     R.id.review_bar,
+                    R.id.thread_bar,
                     R.id.settings_bar,
                     R.id.drawer_header,
                     R.id.auth_bar,

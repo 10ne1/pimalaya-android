@@ -34,7 +34,7 @@ use serde_json::{from_str, json, to_string};
 use crate::{
     contact::sync,
     ffi::{ErrorReply, error_json, host::JniHost, parse_facts, parse_strings, read_string},
-    mail::derivable,
+    mail::references,
     offline::{
         Driver, OfflineSync,
         blobs::{self, Filed},
@@ -282,13 +282,11 @@ pub extern "system" fn Java_org_pimalaya_client_Native_pimdirDerive<'local>(
         let kind = read_string(env, &kind);
         let body = env.convert_byte_array(&body)?;
 
-        // NOTE: a mail too deep for the library's walk is derived from
-        // its header alone (`mail::derivable`).
-        let body = match kind.eq_ignore_ascii_case("message/rfc822") {
-            true => derivable(&body),
-            false => &body,
+        let derived = match kind.eq_ignore_ascii_case("message/rfc822") {
+            true => references::whole(&body),
+            false => derive(&kind, &body),
         };
-        let json = match derive(&kind, body) {
+        let json = match derived {
             None => error_json(format!("No pimdir derivation for {kind}")),
             Some(derived) => to_string(&DerivedReply {
                 link_id: &derived.link_id.0,

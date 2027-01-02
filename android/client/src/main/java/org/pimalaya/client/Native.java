@@ -927,6 +927,9 @@ final class Native {
     /** What the index recorded of every card: {@code {cards}}. */
     static native String pimdirIndexCardFacts(PimdirIndex.Steps index);
 
+    /** The held messages of a mail's conversation: {@code {members}}. */
+    static native String pimdirIndexMembers(PimdirIndex.Steps index, String linkId);
+
     /** Every hit of a query: {@code {hits}} or {@code {refused}}. */
     static native String pimdirIndexHits(
             PimdirIndex.Steps index, String query, String order, long now);

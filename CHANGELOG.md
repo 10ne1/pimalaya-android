@@ -47,6 +47,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added two-way sync with the phone's own contacts and calendars.
 - Added a guard holding back a mass deletion made on the phone.
 - Added one message list across accounts and mailboxes.
+- Added mail by thread: one row per conversation in the list, its messages as a tree on a page of their own, marked or deleted together. *Group by thread* in the settings turns it off.
+
+  Threads are known by the `References` and `In-Reply-To` ids, over messages the phone does not hold too.
 - Added a mail search over every field, the body included, with its own query language.
 - Added a message reader, attachments opened in another app or saved to a folder.
 - Added a rich-text composer and an outbox sending each message once.

@@ -12,7 +12,6 @@ use std::{borrow::Cow, io::Write};
 use io_pimdir::{
     hash::hash,
     summary::{
-        derive,
         file::PimdirFileSummary,
         mail::{attachments, first_occurrences},
     },
@@ -27,8 +26,8 @@ use serde::Serialize;
 use crate::{
     error::BridgeError,
     mail::{
-        MAX_DEPTH, MessageAttachment, MessageBody, MessagePicture, derivable, files, part,
-        recipient::Recipient,
+        MAX_DEPTH, MessageAttachment, MessageBody, MessagePicture, files, part,
+        recipient::Recipient, references,
     },
     offline::{summary::SummaryJson, wire::sorted},
 };
@@ -267,7 +266,7 @@ pub fn sections<'t, 'a>(root: &'t MimeEntity<'a>) -> Vec<Section<'t, 'a>> {
 /// What the store files of one message, read once.
 pub fn describe(raw: &[u8]) -> Description {
     let hashed = hash(raw);
-    let summary = derive("message/rfc822", derivable(raw)).and_then(|derived| derived.summary);
+    let summary = references::whole(raw).and_then(|derived| derived.summary);
     let attachments = parse(raw).ok().map(|message| message.attachments);
     Description {
         attachments,

@@ -46,10 +46,7 @@ use io_jmap::{
         mailbox::{JmapMailbox, JmapMailboxRole, get::*},
     },
 };
-use io_pimdir::summary::{
-    PimdirSummary,
-    mail::{PimdirMailSummary, derive_meta},
-};
+use io_pimdir::summary::mail::PimdirMailSummary;
 use log::warn;
 use secrecy::SecretString;
 use url::Url;
@@ -68,7 +65,7 @@ use crate::{
         listing::{
             Floor, Listing, MailPage, MailRequest, Named, RECEIVED_MARGIN_DAYS, Scope, flags, utc,
         },
-        path_label, path_segment,
+        path_label, path_segment, references,
     },
 };
 
@@ -1142,14 +1139,13 @@ fn email_summary(email: &JmapEmail) -> PimdirMailSummary {
     }
     block.push_str("\r\n");
 
-    match derive_meta(block.as_bytes(), email.size, email.has_attachment).summary {
-        Some(PimdirSummary::Mail(summary)) => summary,
-        _ => PimdirMailSummary {
+    references::meta(block.as_bytes(), email.size, email.has_attachment).unwrap_or_else(|| {
+        PimdirMailSummary {
             size: email.size,
             attachment: email.has_attachment,
             ..PimdirMailSummary::default()
-        },
-    }
+        }
+    })
 }
 
 /// Whether one keyword is set on an email.

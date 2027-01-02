@@ -11,6 +11,8 @@ import org.json.JSONObject;
 import org.pimalaya.client.PimdirIndex;
 
 import java.io.File;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.ExecutorService;
@@ -53,6 +55,15 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
 
     /** Why index.db is not used (another shape, a later version), or null. */
     private volatile String refused;
+
+    /**
+     * The conversation of every held mail in one, by link id, as last read;
+     * null once a refresh folded a row.
+     */
+    private volatile Map<String, String> conversations;
+
+    /** Whether a refresh takes more than one run, as a rebuilt index does. */
+    private volatile boolean catchingUp;
 
     /** Runs the refreshes one after another, off the caller's thread. */
     private final ExecutorService refresher =
@@ -191,6 +202,7 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
         long folded = 0;
         JSONObject report;
         synchronized (store.locks().index) {
+            catchingUp = false;
             String blobs = store.blobs().getAbsolutePath();
             long now = System.currentTimeMillis() / 1000;
             // NOTE: floating times and dates read where the device is, so an
@@ -202,15 +214,22 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
                 boolean missing = first;
                 report =
                         run(
-                                handle ->
-                                        PimdirIndex.refresh(
-                                                this, blobs, now, BATCH, missing, zone));
+                                handle -> {
+                                    JSONObject ran =
+                                            PimdirIndex.refresh(
+                                                    this, blobs, now, BATCH, missing, zone);
+                                    if (ran.optLong("folded") > 0) {
+                                        conversations = null;
+                                    }
+                                    return ran;
+                                });
                 if (report == null) {
                     return null;
                 }
                 folded += report.optLong("folded");
                 first = false;
-            } while (!report.optBoolean("exhausted", true));
+                catchingUp = !report.optBoolean("exhausted", true);
+            } while (catchingUp);
         }
         if (folded > 0) {
             for (Runnable listener : onFolded) {
@@ -234,6 +253,39 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
      */
     public JSONObject agenda(String start, String end) {
         return run(handle -> PimdirIndex.agenda(this, start, end, PimdirStorage.SERVER));
+    }
+
+    /**
+     * The conversation of every held mail in one, by link id, a mail missing
+     * there being alone; null for an index refused, or one still catching up,
+     * which a list does not wait for ({@link #onFolded} tells when it is done).
+     */
+    public Map<String, String> conversations() {
+        Map<String, String> read = conversations;
+        if (read != null || catchingUp) {
+            return read;
+        }
+        return run(
+                handle -> {
+                    Map<String, String> threads = new HashMap<>();
+                    try (Cursor cursor =
+                            handle.rawQuery(PimdirIndex.statement("CONVERSATIONS"), null)) {
+                        while (cursor.moveToNext()) {
+                            threads.put(cursor.getString(0), cursor.getString(1));
+                        }
+                    }
+                    conversations = threads;
+                    return threads;
+                });
+    }
+
+    /**
+     * The held messages of a mail's conversation, itself alone when it is in
+     * none: {@code {members: [{linkId, collections, names}]}}, or null for an
+     * index refused.
+     */
+    public JSONObject members(String linkId) {
+        return run(handle -> PimdirIndex.members(this, linkId));
     }
 
     /**

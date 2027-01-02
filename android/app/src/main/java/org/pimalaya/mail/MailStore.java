@@ -649,9 +649,8 @@ public final class MailStore {
      * A reply's `References`, oldest first, ending with the parent's id.
      *
      * <p>Angle-bracketed, empty with no id. The parent's `In-Reply-To` stands
-     * in for its `References`, unkept (RFC 5322 3.6.4 allows it).
+     * in for its `References` when it has none (RFC 5322 3.6.4).
      */
-
     List<String> threadOf(String collection, String linkId) {
         List<String> thread = new ArrayList<>();
         String messageId;
@@ -662,10 +661,14 @@ public final class MailStore {
             }
             messageId = cursor.getString(0);
         }
-        // NOTE: the reply ids are rows of their own (Annex A.1), in order.
-        try (Cursor cursor = PimdirDb.query(items.readable(), "IN_REPLY_TO_OF", key)) {
+        boolean references = false;
+        try (Cursor cursor = PimdirDb.query(items.readable(), "REPLY_CHAIN_OF", key)) {
             while (cursor.moveToNext()) {
-                thread.add("<" + cursor.getString(0) + ">");
+                boolean reference = "references".equals(cursor.getString(1));
+                references |= reference;
+                if (reference || !references) {
+                    thread.add("<" + cursor.getString(0) + ">");
+                }
             }
         }
         thread.add("<" + messageId + ">");
@@ -969,6 +972,172 @@ public final class MailStore {
         }
     }
 
+    /**
+     * The query's messages by thread, newest first, each thread where its
+     * newest message is, its days {@code minutes} off UTC; null when the
+     * search index, which knows the threads, does not answer. Of a query
+     * searching nothing.
+     */
+    List<MailThreads.Group> threads(Query query, long minutes) {
+        PimdirIndexDb index = store.index();
+        Map<String, String> threads = null;
+        try {
+            threads = index == null ? null : index.conversations();
+        } catch (RuntimeException failed) {
+            Log.w("pimalaya", "threads unanswered", failed);
+        }
+        if (threads == null) {
+            return null;
+        }
+        List<MailThreads.Copy> copies = new ArrayList<>();
+        if (query.size == 0) {
+            return new ArrayList<>();
+        }
+        Map<String, PimdirCollections.Stored> mailboxes =
+                query.roster != null ? query.roster : mailboxes();
+        Set<String> hidden = new HashSet<>();
+        for (String[] pair : query.hidden == null ? List.<String[]>of() : query.hidden) {
+            hidden.add(MailThreads.keyOf(pair[0], pair[1]));
+        }
+        Map<String, Object> values = new HashMap<>();
+        values.put("collections", query.collections);
+        values.put("seen", query.seen);
+        values.put("attachment", query.attachment);
+        values.put("since", query.since);
+        values.put("shift", minutes);
+        PimdirSql.Bound bound = PimdirSql.bind("LIST_MAIL_COPIES", values);
+        try (Cursor cursor = PimdirDb.query(items.readable(), bound)) {
+            while (cursor.moveToNext()) {
+                PimdirCollections.Stored mailbox = mailboxes.get(cursor.getString(0));
+                if (mailbox != null
+                        && !hidden.contains(
+                                MailThreads.keyOf(mailbox.id, cursor.getString(1)))) {
+                    copies.add(
+                            new MailThreads.Copy(
+                                    mailbox.accountEmail,
+                                    mailbox.id,
+                                    cursor.getString(1),
+                                    cursor.isNull(2) ? null : cursor.getString(2),
+                                    cursor.getInt(3) != 0,
+                                    cursor.getInt(4) != 0,
+                                    cursor.getInt(5) != 0));
+                }
+            }
+        }
+        return MailThreads.grouped(copies, threads);
+    }
+
+    /**
+     * Some messages as list rows, in the order asked, each {@code {collection,
+     * link id}}; null in the place of one gone.
+     */
+    List<StoredMessage> messages(List<String[]> keys) {
+        List<StoredMessage> messages = new ArrayList<>(keys.size());
+        Map<String, PimdirCollections.Stored> mailboxes = mailboxes();
+        Map<String, Set<String>> drafts = new HashMap<>();
+        for (String[] key : keys) {
+            messages.add(message(key[0], key[1], mailboxes, drafts));
+        }
+        return messages;
+    }
+
+    /** One message of a thread: itself, its parent and how deep it is. */
+    record Threaded(StoredMessage message, StoredMessage parent, int depth) {}
+
+    /**
+     * The thread a message is in, as a tree in reading order, itself alone
+     * when the index does not answer.
+     *
+     * <p>Every message of its account the phone holds, its own replies in the
+     * sent mail included, each once ({@link #rank}). What is in the trash or the junk is left out, unless
+     * {@code from} is there.
+     */
+    List<Threaded> thread(StoredMessage from) {
+        JSONObject answer = null;
+        try {
+            PimdirIndexDb index = from.pending() ? null : store.index();
+            answer = index == null ? null : index.members(from.id);
+        } catch (RuntimeException failed) {
+            Log.w("pimalaya", "thread unanswered", failed);
+        }
+        Map<String, String> roles = roles();
+        String account = accounts.idOf(from.accountEmail);
+        List<String[]> keys = new ArrayList<>();
+        Map<String, List<String>> names = new HashMap<>();
+        JSONArray members = answer == null ? null : answer.optJSONArray("members");
+        for (int at = 0; members != null && at < members.length(); at++) {
+            JSONObject member = members.optJSONObject(at);
+            String id = member.optString("linkId");
+            String held = null;
+            for (String collection : strings(member.optJSONArray("collections"))) {
+                String role = roles.get(collection);
+                boolean aside = "trash".equals(role) || "junk".equals(role);
+                if (!account.equals(PimdirAccount.accountIdOf(collection))
+                        || (aside && !role.equals(roles.get(from.collection)))) {
+                    continue;
+                }
+                if (held == null
+                        || rank(collection, from, roles) < rank(held, from, roles)) {
+                    held = collection;
+                }
+            }
+            if (held != null) {
+                keys.add(new String[] {held, id});
+                names.put(id, strings(member.optJSONArray("names")));
+            }
+        }
+        Map<String, StoredMessage> held = new HashMap<>();
+        for (StoredMessage message : messages(keys)) {
+            if (message != null) {
+                held.put(message.id, message);
+            }
+        }
+        if (held.isEmpty()) {
+            StoredMessage alone =
+                    from.pending() ? from : message(from.collection, from.id);
+            return alone == null ? List.of() : List.of(new Threaded(alone, null, 0));
+        }
+        List<MailThreads.Node> nodes = new ArrayList<>();
+        for (StoredMessage message : held.values()) {
+            nodes.add(new MailThreads.Node(message.id, names.get(message.id), message.stamp));
+        }
+        List<Threaded> thread = new ArrayList<>();
+        for (MailThreads.Place place : MailThreads.tree(nodes)) {
+            thread.add(
+                    new Threaded(
+                            held.get(place.node().id()),
+                            place.parent() == null ? null : held.get(place.parent()),
+                            place.depth()));
+        }
+        return thread;
+    }
+
+    /**
+     * Which of a message's mailboxes a thread shows it in, the lowest first:
+     * the one it was opened from, one with a role of its own, any other, then
+     * a view over the whole account.
+     */
+    private int rank(String collection, StoredMessage from, Map<String, String> roles) {
+        if (collection.equals(from.collection)) {
+            return 0;
+        }
+        String role = roles.get(collection);
+        if ("all".equals(role)
+                || "flagged".equals(role)
+                || collection.equals(allMailOf(accounts.idOf(from.accountEmail)))) {
+            return 3;
+        }
+        return role == null ? 2 : 1;
+    }
+
+    private static List<String> strings(JSONArray values) {
+        List<String> strings = new ArrayList<>();
+        for (int at = 0; values != null && at < values.length(); at++) {
+            strings.add(values.optString(at));
+        }
+        return strings;
+    }
+
     /** One day of the merged list and how many messages fall on it. */
     static final class Day {
         /** The day, {@code YYYY-MM-DD} on the wall clock; null if undated. */
@@ -1189,12 +1358,20 @@ public final class MailStore {
      * <p>What a file's origin and a link open.
      */
     public StoredMessage message(String collection, String linkId) {
+        return message(collection, linkId, mailboxes(), new HashMap<>());
+    }
+
+    private StoredMessage message(
+            String collection,
+            String linkId,
+            Map<String, PimdirCollections.Stored> mailboxes,
+            Map<String, Set<String>> drafts) {
         Map<String, Object> key = new HashMap<>();
         key.put("collection", collection);
         key.put("link_id", linkId);
         PimdirSql.Bound bound = PimdirSql.bind("GET_MAIL_ROW", key);
         try (Cursor cursor = PimdirDb.query(items.readable(), bound)) {
-            return cursor.moveToFirst() ? row(cursor, mailboxes(), new HashMap<>()) : null;
+            return cursor.moveToFirst() ? row(cursor, mailboxes, drafts) : null;
         }
     }
 

@@ -249,7 +249,7 @@ fn an_imap_session_signs_in_once_for_every_call() {
             "TAG EXAMINE INBOX",
             "TAG UID SEARCH ALL",
             "TAG UID FETCH 5 (UID FLAGS RFC822.SIZE INTERNALDATE BODY.PEEK[HEADER.FIELDS \
-             (DATE FROM TO CC BCC SUBJECT MESSAGE-ID IN-REPLY-TO CONTENT-TYPE)])",
+             (DATE FROM TO CC BCC SUBJECT MESSAGE-ID IN-REPLY-TO REFERENCES CONTENT-TYPE)])",
         ]
     );
 

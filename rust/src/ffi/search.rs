@@ -22,6 +22,7 @@ use crate::{
     ffi::{ErrorReply, error_json, host::JniHost, read_string},
     search::{
         compile::Sort,
+        conversation::{self, Member},
         coverage::{self, MailScope},
         find::{self, Answer, Hit, Refusal},
         held,
@@ -43,7 +44,8 @@ fn reply<T: Serialize>(result: Result<T, BridgeError>) -> String {
 
 /// `Native.pimdirIndexStatement`: one statement of the index's own that
 /// Java runs itself, its parameters numbered: `ATTACH_STORE` (the store's
-/// path its one parameter), `BEGIN_RUN`, `COMMIT_RUN`; empty for another.
+/// path its one parameter), `BEGIN_RUN`, `COMMIT_RUN` and `CONVERSATIONS`
+/// (each held mail's link id and conversation); empty for another.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_pimalaya_client_Native_pimdirIndexStatement<'local>(
     mut env: EnvUnowned<'local>,
@@ -53,7 +55,9 @@ pub extern "system" fn Java_org_pimalaya_client_Native_pimdirIndexStatement<'loc
     env.with_env(|env| -> Result<JObject<'local>, Error> {
         let name = read_string(env, &name);
         let text = match name.as_str() {
-            "ATTACH_STORE" | "BEGIN_RUN" | "COMMIT_RUN" => shape::text(&name).unwrap_or_default(),
+            "ATTACH_STORE" | "BEGIN_RUN" | "COMMIT_RUN" | "CONVERSATIONS" => {
+                shape::text(&name).unwrap_or_default()
+            }
             _ => "",
         };
         let sql = shape::steps(text)
@@ -263,6 +267,31 @@ pub extern "system" fn Java_org_pimalaya_client_Native_pimdirIndexCardFacts<'loc
         let mut sql = HostSql(JniHost::offline(env, &index));
         let cards = lists::card_facts(&mut sql).map(|cards| CardsJson { cards });
         Ok(env.new_string(reply(cards))?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
+/// `Native.pimdirIndexMembers`: the held messages of the conversation the
+/// mail of `link_id` is in, itself alone when it is in none, inside the
+/// caller's transaction: `{"members": [{"linkId", "collections",
+/// "names"}]}`, `names` the ids it names before it, its parent last.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_pimdirIndexMembers<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    index: JObject<'local>,
+    link_id: JString<'local>,
+) -> JObject<'local> {
+    #[derive(Serialize)]
+    struct Members {
+        members: Vec<Member>,
+    }
+
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let link_id = read_string(env, &link_id);
+        let mut sql = HostSql(JniHost::offline(env, &index));
+        let members = conversation::members(&mut sql, &link_id).map(|members| Members { members });
+        Ok(env.new_string(reply(members))?.into())
     })
     .resolve::<ErrorReply>()
 }

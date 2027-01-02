@@ -58,8 +58,8 @@ use io_msgraph::v1::{
 };
 
 use io_pimdir::summary::{
-    PimdirAddress, PimdirSummary,
-    mail::{PimdirMailSummary, derive_meta, message_id},
+    PimdirAddress,
+    mail::{PimdirMailSummary, message_id},
 };
 use log::{debug, warn};
 use secrecy::SecretString;
@@ -77,7 +77,7 @@ use crate::{
     mail::{
         Mailbox, SendFailure,
         listing::{Floor, GRAPH_PAGE, Listing, MailPage, MailRequest, Named, Scope, flags, utc},
-        path_label, path_segment, source_path,
+        path_label, path_segment, references, source_path,
     },
 };
 
@@ -948,9 +948,10 @@ fn named(message: MsgraphMessage, scope: &Scope, items: &mut Vec<Named>) {
 }
 
 /// The header fields a summary reads, among those a row lists.
-const SUMMARY_FIELDS: [&str; 9] = [
+const SUMMARY_FIELDS: [&str; 10] = [
     "Message-ID",
     "In-Reply-To",
+    "References",
     "Subject",
     "From",
     "To",
@@ -989,10 +990,8 @@ fn graph_summary(message: &MsgraphMessage) -> PimdirMailSummary {
         }
         header.push_str("\r\n");
 
-        return match derive_meta(header.as_bytes(), size, message.has_attachments).summary {
-            Some(PimdirSummary::Mail(summary)) => summary,
-            _ => PimdirMailSummary::default(),
-        };
+        return references::meta(header.as_bytes(), size, message.has_attachments)
+            .unwrap_or_default();
     }
 
     let from: Vec<PimdirAddress> = message.from.iter().filter_map(address).collect();

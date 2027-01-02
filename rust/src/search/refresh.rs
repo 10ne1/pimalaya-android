@@ -43,7 +43,10 @@ use serde::Serialize;
 
 use crate::{
     error::BridgeError,
-    search::sql::{Batch, Handle, IndexSql, Row, Value, int, opt_int, opt_text, query, text},
+    search::{
+        conversation::Chains,
+        sql::{Batch, Handle, IndexSql, Row, Value, int, opt_int, opt_text, query, text},
+    },
 };
 
 /// What one run did, as Java reads it.
@@ -92,11 +95,27 @@ pub fn run(
     let io = Io::<PimdirIndexSeam>::new();
     let refresh = pin!(pimdir_index_refresh(io, params));
     let mut pump = Pump::<PimdirIndexSeam, _, _>::new(refresh, ReadBufferNone::default());
+    let mut chains = Chains::default();
 
     loop {
         match pump.resume() {
-            PumpState::Yielded { request, answer } => answer.reply(serve(sql, blobs, request)?),
-            PumpState::Complete(output) => return Ok(output),
+            PumpState::Yielded { request, answer } => {
+                let served = serve(sql, blobs, request)?;
+                match &served {
+                    PimdirIndexOutput::Bodies(bodies) => {
+                        for (hash, body) in bodies {
+                            chains.body(hash, body);
+                        }
+                    }
+                    PimdirIndexOutput::Messages(read) => chains.messages(read),
+                    _ => (),
+                }
+                answer.reply(served);
+            }
+            PumpState::Complete(output) => {
+                chains.write(sql)?;
+                return Ok(output);
+            }
         }
     }
 }

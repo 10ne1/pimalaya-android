@@ -62,6 +62,8 @@
     <!-- Les réglages de l'app (AppSettings). -->
     <string name="settings_title">Réglages</string>
     <string name="settings_mail_label">E-mails</string>
+    <string name="mail_by_thread">Regrouper par fil</string>
+    <string name="mail_by_thread_note">Une ligne par conversation, avec son nombre de messages. Les résultats d\'une recherche restent affichés message par message.</string>
     <string name="mail_mobile_data">Synchroniser les e-mails en données mobiles</string>
     <string name="mail_mobile_data_note">Désactivé, les e-mails attendent le Wi-Fi. Activé, les nouveaux messages, leurs pièces jointes et « Charger plus » utilisent aussi les données mobiles. Le téléchargement de tous les anciens e-mails attend toujours le Wi-Fi.</string>
     <string name="settings_calendar_label">Agenda</string>
@@ -363,6 +365,10 @@
     <string name="files_already_saved">Déjà dans %1$s</string>
     <string name="files_no_message">Le message d\'où vient ce fichier n\'existe plus</string>
     <string name="linked_title">Liés</string>
+    <plurals name="thread_messages">
+        <item quantity="one">Fil · %1$d message</item>
+        <item quantity="other">Fil · %1$d messages</item>
+    </plurals>
     <plurals name="linked_count">
         <item quantity="one">%1$d élément lié</item>
         <item quantity="other">%1$d éléments liés</item>

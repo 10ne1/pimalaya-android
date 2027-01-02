@@ -26,6 +26,7 @@ pub mod msgraph;
 pub mod part;
 pub mod read;
 pub mod recipient;
+pub mod references;
 pub mod session;
 pub mod smtp;
 #[cfg(test)]

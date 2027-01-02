@@ -38,6 +38,7 @@ use crate::{
     offline::shape as store_shape,
     search::{
         compile::{Compiled, Sort},
+        conversation::members,
         coverage,
         find::{self, Answer, Hit},
         floor::{FLOOR, Floor},
@@ -268,6 +269,7 @@ fn served_index_sql_holds_to_the_sqlite_floor() {
 fn every_name_the_bridge_binds_is_served() {
     let sources = [
         include_str!("compile.rs"),
+        include_str!("conversation.rs"),
         include_str!("coverage.rs"),
         include_str!("find.rs"),
         include_str!("held.rs"),
@@ -928,6 +930,157 @@ fn floor_count(floor: &mut Floor, sql: &str) -> i64 {
         }])
         .unwrap();
     int(&rows[0][0], 0).unwrap()
+}
+
+/// A message as a list sends one, `headers` naming what it answers.
+fn answer(id: &str, subject: &str, headers: &str) -> Vec<u8> {
+    format!(
+        "Message-ID: <{id}>\r\n{headers}Subject: {subject}\r\nFrom: Ann <ann@example.org>\r\n\
+         Date: Sat, 01 Aug 2026 12:00:00 +0000\r\n\r\nbody of {id}\r\n"
+    )
+    .into_bytes()
+}
+
+/// Files a message known by its header alone, as a listing names one: its
+/// summary, and its `References` ids as Java writes them.
+fn file_header(dir: &Path, floor: &mut Floor, id: &str, references: &[&str]) {
+    let raw = answer(id, "Listed", "");
+    let derived = summary::derive("message/rfc822", &raw).unwrap();
+    let mut owner = PimdirStore::open(dir).unwrap().for_source("local").unwrap();
+    owner
+        .write(vec![PimdirWriteOp::UpsertPlacement(placement(
+            "INBOX",
+            id,
+            id,
+            None,
+            derived.summary.unwrap(),
+            derived.sort_key.as_str(),
+            PimdirFlags::Known(BTreeSet::new()),
+        ))])
+        .unwrap();
+    for (position, named) in references.iter().enumerate() {
+        floor.exec(&format!(
+            "INSERT INTO store.summary_value(item, role, position, value) \
+             SELECT id, 'references', {position}, '{named}' FROM store.items \
+             WHERE link_id = '{id}'"
+        ));
+    }
+}
+
+fn drop_message(dir: &Path, id: &str) {
+    PimdirStore::open(dir)
+        .unwrap()
+        .for_source("local")
+        .unwrap()
+        .write(vec![PimdirWriteOp::DropPlacement {
+            collection: PimdirCollectionId("INBOX".into()),
+            handle: PimdirHandle(id.into()),
+            reason: PimdirDropReason::Deleted,
+        }])
+        .unwrap();
+}
+
+/// The link ids of the conversation `id` is in.
+fn with(floor: &mut Floor, id: &str) -> Vec<String> {
+    let members = members(floor, id).unwrap();
+    members.into_iter().map(|member| member.link_id).collect()
+}
+
+/// Messages are joined over the ones the store lacks, by every id their
+/// References names, whether their body is held or their header alone; one
+/// of the same subject naming none of them is not.
+#[test]
+fn a_conversation_holds_over_the_messages_not_on_the_phone() {
+    let dir = tempdir().unwrap();
+    let _held = PimdirStore::open(dir.path()).unwrap();
+    let mut floor = index(dir.path());
+    file_message(dir.path(), answer("a@x", "[PATCH] one", ""));
+    file_message(
+        dir.path(),
+        answer(
+            "d@x",
+            "Re: [PATCH] one",
+            "In-Reply-To: <c@x>\r\nReferences: <a@x> <b@x>\r\n <c@x>\r\n",
+        ),
+    );
+    file_header(dir.path(), &mut floor, "e@x", &["b@x", "f@x"]);
+    file_message(dir.path(), answer("z@x", "Re: [PATCH] one", ""));
+    refreshed(&mut floor, dir.path(), 0, 1);
+
+    assert_eq!(with(&mut floor, "a@x"), ["a@x", "d@x", "e@x"]);
+    assert_eq!(with(&mut floor, "e@x"), ["a@x", "d@x", "e@x"]);
+    assert_eq!(with(&mut floor, "z@x"), ["z@x"]);
+    let found = members(&mut floor, "a@x").unwrap();
+    assert!(found[0].names.is_empty());
+    assert_eq!(found[1].names, ["a@x", "b@x", "c@x"]);
+    assert_eq!(found[2].names, ["b@x", "f@x"]);
+    assert_eq!(found[1].collections, ["INBOX"]);
+
+    let threads = query(&mut floor, "CONVERSATIONS", &[]).unwrap();
+    assert_eq!(threads.len(), 3);
+    assert!(threads.iter().all(|row| row[1] == threads[0][1]));
+}
+
+/// A message naming two conversations makes them one, in the run that
+/// reads it or a later one, and one read again keeps what it names.
+#[test]
+fn a_late_message_joins_two_conversations() {
+    for batch in [1, 100] {
+        let dir = tempdir().unwrap();
+        let _held = PimdirStore::open(dir.path()).unwrap();
+        let mut floor = index(dir.path());
+        file_message(dir.path(), answer("b@x", "B", "In-Reply-To: <a@x>\r\n"));
+        file_message(dir.path(), answer("d@x", "D", "In-Reply-To: <c@x>\r\n"));
+        file_message(dir.path(), answer("f@x", "F", "In-Reply-To: <e@x>\r\n"));
+        refreshed(&mut floor, dir.path(), 0, batch);
+        assert_eq!(with(&mut floor, "b@x"), ["b@x"]);
+        assert_eq!(with(&mut floor, "d@x"), ["d@x"]);
+
+        file_message(
+            dir.path(),
+            answer("g@x", "G", "References: <a@x> <c@x> <b@x>\r\n"),
+        );
+        file_message(
+            dir.path(),
+            answer("h@x", "H", "References: <e@x> <g@x>\r\n"),
+        );
+        refreshed(&mut floor, dir.path(), 0, batch);
+        let all = ["b@x", "d@x", "f@x", "g@x", "h@x"];
+        for id in all {
+            assert_eq!(with(&mut floor, id), all, "from {id}, batch {batch}");
+        }
+        let found = members(&mut floor, "b@x").unwrap();
+        assert_eq!(found[0].names, ["a@x"]);
+        assert_eq!(found[3].names, ["a@x", "c@x", "b@x"]);
+    }
+}
+
+/// A conversation stays whole without the message that joined it, and
+/// leaves nothing in the index with its last one.
+#[test]
+fn a_conversation_goes_with_its_last_message() {
+    let dir = tempdir().unwrap();
+    let _held = PimdirStore::open(dir.path()).unwrap();
+    let mut floor = index(dir.path());
+    file_message(dir.path(), answer("a@x", "A", ""));
+    file_message(dir.path(), answer("b@x", "B", "References: <a@x>\r\n"));
+    file_message(
+        dir.path(),
+        answer("c@x", "C", "References: <a@x> <b@x>\r\n"),
+    );
+    refreshed(&mut floor, dir.path(), 0, 100);
+
+    drop_message(dir.path(), "b@x");
+    refreshed(&mut floor, dir.path(), 0, 100);
+    assert_eq!(with(&mut floor, "a@x"), ["a@x", "c@x"]);
+
+    drop_message(dir.path(), "a@x");
+    drop_message(dir.path(), "c@x");
+    refreshed(&mut floor, dir.path(), 0, 100);
+    for table in ["conversation", "mention"] {
+        let left = floor_count(&mut floor, &format!("SELECT count(*) FROM {table}"));
+        assert_eq!(left, 0, "{table}");
+    }
 }
 
 /// An index of another shape is refused and left as it is; an older one

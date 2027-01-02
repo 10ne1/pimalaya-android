@@ -70,6 +70,8 @@
     <!-- The app's settings (AppSettings). -->
     <string name="settings_title">Settings</string>
     <string name="settings_mail_label">Mail</string>
+    <string name="mail_by_thread">Group by thread</string>
+    <string name="mail_by_thread_note">One row per conversation, with its number of messages. What a search finds is always shown message by message.</string>
     <string name="mail_mobile_data">Sync mail on mobile data</string>
     <string name="mail_mobile_data_note">Off, mail waits for Wi-Fi. On, new messages, their attachments and Load more also use mobile data. The download of all older mail still waits for Wi-Fi.</string>
     <string name="settings_calendar_label">Calendar</string>
@@ -694,6 +696,10 @@
 
     <!-- An item's links, on every item page. -->
     <string name="linked_title">Linked</string>
+    <plurals name="thread_messages">
+        <item quantity="one">Thread · %1$d message</item>
+        <item quantity="other">Thread · %1$d messages</item>
+    </plurals>
     <plurals name="linked_count">
         <item quantity="one">%1$d linked item</item>
         <item quantity="other">%1$d linked items</item>

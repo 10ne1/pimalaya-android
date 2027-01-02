@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.pimalaya.R;
 import org.pimalaya.calendar.WeekStart;
+import org.pimalaya.mail.MailList;
 import org.pimalaya.mail.MailNetwork;
 import org.pimalaya.sync.BackgroundCheck;
 import org.pimalaya.ui.Faces;
@@ -29,13 +30,20 @@ public final class AppSettings {
     /** Runs once mail was turned on or off on mobile data. */
     private final Runnable networkRuleChanged;
 
+    /** Runs once the mail list was grouped by thread, or no longer. */
+    private final Runnable threadsChanged;
+
     /** The screen under the page, given back when it closes. */
     private int cameFrom;
 
-    /** The page over {@code host}, telling the sync of a new network rule. */
-    public AppSettings(Host host, Runnable networkRuleChanged) {
+    /**
+     * The page over {@code host}, telling the sync of a new network rule and
+     * the mail list of its grouping.
+     */
+    public AppSettings(Host host, Runnable networkRuleChanged, Runnable threadsChanged) {
         this.host = host;
         this.networkRuleChanged = networkRuleChanged;
+        this.threadsChanged = threadsChanged;
     }
 
     /** Wires the page's back arrow. */
@@ -70,6 +78,13 @@ public final class AppSettings {
                     MailNetwork.setOnMobileData(host, checked);
                     networkRuleChanged.run();
                 });
+        Switch threads = Switches.of(host);
+        threads.setChecked(MailList.byThread(host));
+        threads.setOnCheckedChangeListener(
+                (view, checked) -> {
+                    MailList.setByThread(host, checked);
+                    threadsChanged.run();
+                });
         sections.section(
                 0,
                 0,
@@ -79,7 +94,13 @@ public final class AppSettings {
                                 sections,
                                 host.getString(R.string.mail_mobile_data),
                                 host.getString(R.string.mail_mobile_data_note),
-                                mobile)),
+                                mobile),
+                        AccountSettings.switchRow(
+                                host,
+                                sections,
+                                host.getString(R.string.mail_by_thread),
+                                host.getString(R.string.mail_by_thread_note),
+                                threads)),
                 null,
                 false);
 
