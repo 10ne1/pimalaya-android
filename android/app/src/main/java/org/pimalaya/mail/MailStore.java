@@ -1051,7 +1051,8 @@ public final class MailStore {
      *
      * <p>Every message of its account the phone holds, its own replies in the
      * sent mail included, each once ({@link #rank}). What is in the trash or the
-     * junk is left out, unless {@code from} is there.
+     * junk is left out, though a view of the account lists it too, unless
+     * {@code from} is there as well.
      */
     List<Threaded> thread(StoredMessage from) {
         JSONObject answer = null;
@@ -1066,15 +1067,22 @@ public final class MailStore {
         List<String[]> keys = new ArrayList<>();
         Map<String, List<String>> names = new HashMap<>();
         JSONArray members = answer == null ? null : answer.optJSONArray("members");
+        Set<String> asides = new HashSet<>();
+        for (int at = 0; members != null && at < members.length(); at++) {
+            JSONObject member = members.optJSONObject(at);
+            if (from.id.equals(member.optString("linkId"))) {
+                asides.addAll(asides(member, account, roles));
+            }
+        }
         for (int at = 0; members != null && at < members.length(); at++) {
             JSONObject member = members.optJSONObject(at);
             String id = member.optString("linkId");
             String held = null;
+            boolean aside = !asides.containsAll(asides(member, account, roles));
             for (String collection : strings(member.optJSONArray("collections"))) {
                 String role = roles.get(collection);
-                boolean aside = "trash".equals(role) || "junk".equals(role);
                 if (!account.equals(PimdirAccount.accountIdOf(collection))
-                        || (aside && !role.equals(roles.get(from.collection)))) {
+                        || (aside && (ASIDE.contains(role) || isView(collection, account, role)))) {
                     continue;
                 }
                 if (held == null
@@ -1113,6 +1121,31 @@ public final class MailStore {
         return thread;
     }
 
+    /** The roles of the mailboxes whose messages a thread leaves out. */
+    private static final Set<String> ASIDE = Set.of("trash", "junk");
+
+    /** Which of those an account holds a message of a thread in, by role. */
+    private static Set<String> asides(
+            JSONObject member, String account, Map<String, String> roles) {
+        Set<String> asides = new HashSet<>();
+        for (String collection : strings(member.optJSONArray("collections"))) {
+            String role = roles.get(collection);
+            if (role != null
+                    && ASIDE.contains(role)
+                    && account.equals(PimdirAccount.accountIdOf(collection))) {
+                asides.add(role);
+            }
+        }
+        return asides;
+    }
+
+    /** Whether a mailbox is a view over the whole account, the trash too. */
+    private static boolean isView(String collection, String account, String role) {
+        return "all".equals(role)
+                || "flagged".equals(role)
+                || collection.equals(allMailOf(account));
+    }
+
     /**
      * Which of a message's mailboxes a thread shows it in, the lowest first:
      * the one it was opened from, one with a role of its own, any other, then
@@ -1123,9 +1156,7 @@ public final class MailStore {
             return 0;
         }
         String role = roles.get(collection);
-        if ("all".equals(role)
-                || "flagged".equals(role)
-                || collection.equals(allMailOf(accounts.idOf(from.accountEmail)))) {
+        if (isView(collection, accounts.idOf(from.accountEmail), role)) {
             return 3;
         }
         return role == null ? 2 : 1;

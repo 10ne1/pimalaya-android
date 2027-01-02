@@ -258,4 +258,36 @@ public class MailThreadsTest {
         assertEquals("Regarding", MailThreads.bare("Regarding"));
         assertEquals("", MailThreads.bare("Re:"));
     }
+
+    /**
+     * What the trash holds is left out though a view of the account lists it,
+     * and is there for a thread opened on a message of the trash.
+     */
+    @Test
+    public void aTrashedMessageInAllMailIsLeftOutOfAnInboxThread() throws Exception {
+        store.replaceMailboxes(
+                JANE,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("all", "all")));
+        file(JANE, "INBOX", "a@x", 5, "[\"\\\\Seen\"]", "");
+        file(JANE, "all", "a@x", 5, "[\"\\\\Seen\"]", "");
+        file(JANE, "Trash", "gone@x", 9, "[]", "<a@x>");
+        file(JANE, "all", "gone@x", 9, "[]", "<a@x>");
+        pimdir.startIndex().refresh();
+
+        String inbox = store.collectionOf(JANE, "INBOX");
+        List<MailStore.Threaded> opened = store.thread(store.message(inbox, "a@x"));
+        assertEquals(
+                "trashed message must stay out of an inbox thread even when all mail lists it: "
+                        + drawn(opened),
+                1,
+                opened.size());
+
+        String all = store.collectionOf(JANE, "all");
+        opened = store.thread(store.message(all, "gone@x"));
+        assertEquals(drawn(opened).toString(), 2, opened.size());
+    }
 }

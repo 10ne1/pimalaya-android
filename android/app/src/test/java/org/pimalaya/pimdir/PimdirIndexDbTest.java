@@ -149,4 +149,94 @@ public class PimdirIndexDbTest {
         assertEquals(1, first.get());
         assertEquals(0, second.get());
     }
+
+    /** A refresh failing between two of its runs leaves the threads answering. */
+    @Test
+    public void conversationsRecoversWhenMultiBatchRefreshFails() throws Exception {
+        ItemFixtures fixtures = new ItemFixtures(store);
+        MailStore mail = new MailStore(RuntimeEnvironment.getApplication(), store);
+        mail.replaceMailboxes("a@example.org", List.of(new Mailbox("INBOX", "inbox")));
+        String collection = mail.collectionOf("a@example.org", "INBOX");
+        SQLiteDatabase db = store.getWritableDatabase();
+        db.beginTransaction();
+        try {
+            for (int i = 0; i < 210; i++) {
+                String id = "m" + i + "@x";
+                fixtures.put(
+                        db,
+                        collection,
+                        new ItemFixtures.Row(
+                                id,
+                                null,
+                                PimdirSummary.mail(
+                                        "<" + id + ">",
+                                        "S" + i,
+                                        "Ann",
+                                        "ann@example.org",
+                                        null,
+                                        "Mon, 5 Jan 2026 09:00:00 +0000",
+                                        0,
+                                        false),
+                                PimdirSummary.mailSortKey("Mon, 5 Jan 2026 09:00:00 +0000"),
+                                "[]",
+                                null));
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+
+        PimdirIndexDb started = store.startIndex();
+        started.refresh();
+        assertNotNull(started.conversations());
+
+        db.beginTransaction();
+        try {
+            for (int i = 210; i < 420; i++) {
+                String id = "m" + i + "@x";
+                fixtures.put(
+                        db,
+                        collection,
+                        new ItemFixtures.Row(
+                                id,
+                                null,
+                                PimdirSummary.mail(
+                                        "<" + id + ">",
+                                        "S" + i,
+                                        "Ann",
+                                        "ann@example.org",
+                                        null,
+                                        "Mon, 5 Jan 2026 09:00:00 +0000",
+                                        0,
+                                        false),
+                                PimdirSummary.mailSortKey("Mon, 5 Jan 2026 09:00:00 +0000"),
+                                "[]",
+                                null));
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+
+        long head =
+                started.run(
+                        handle -> Long.parseLong(scalar(handle, "SELECT next_change - 1 FROM store.store_meta")));
+        started.run(
+                handle -> {
+                    handle.execSQL(
+                            "CREATE TRIGGER fail_second_batch AFTER UPDATE OF store_change ON index_meta "
+                                    + "WHEN NEW.store_change >= "
+                                    + head
+                                    + " BEGIN "
+                                    + "SELECT RAISE(ABORT, 'simulated failure'); END");
+                    return null;
+                });
+        try {
+            started.refresh();
+        } catch (RuntimeException expected) {
+        }
+        assertNotNull(
+                "catchingUp stayed true after refresh failed, leaving conversations() null",
+                started.conversations());
+    }
 }
