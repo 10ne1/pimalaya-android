@@ -163,15 +163,28 @@ public abstract class Host extends Activity {
      * Shows an error in a dismissible dialog rather than a toast.
      *
      * <p>The full message (often a long server body) stays and scrolls until
-     * acknowledged.
+     * acknowledged, {@link #onErrorRead} told then.
      */
-    public AlertDialog showError(Exception error, int fallback) {
-        return new AlertDialog.Builder(this, org.pimalaya.R.style.AppNotice)
-                .setTitle(R.string.error_title)
-                .setMessage(message(error, fallback))
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+    public void showError(Exception error, int fallback) {
+        errorShown =
+                new AlertDialog.Builder(this, org.pimalaya.R.style.AppNotice)
+                        .setTitle(R.string.error_title)
+                        .setMessage(message(error, fallback))
+                        .setPositiveButton(android.R.string.ok, null)
+                        .setOnDismissListener(dialog -> main.post(onErrorRead))
+                        .show();
     }
+
+    /** Whether an error is still up, to be read before anything covers it. */
+    public boolean isShowingError() {
+        return errorShown != null && errorShown.isShowing();
+    }
+
+    /** The last error shown; null for none. */
+    private AlertDialog errorShown;
+
+    /** Told once an error was acknowledged. */
+    protected Runnable onErrorRead = () -> {};
 
     /** Converts dp to pixels. */
     public int dp(int value) {

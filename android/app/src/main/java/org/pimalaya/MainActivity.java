@@ -208,6 +208,9 @@ public class MainActivity extends Host
     /** The composer the mail add button opens. */
     MessageCompose compose;
 
+    /** Whether this screen is the one shown, which alone takes a hand-over. */
+    private boolean resumed;
+
     /** The connection wizard and its OAuth grants (see onCreate wiring). */
     private OnboardingFlow onboarding;
 
@@ -389,6 +392,7 @@ public class MainActivity extends Host
         compose.waiting = this::waitForReply;
         compose.upload = () -> MailUpload.ask(this);
         compose.onFree = this::takeIncoming;
+        onErrorRead = this::takeIncoming;
         compose.uncover = this::uncover;
         compose.onWriting =
                 writing -> {
@@ -603,7 +607,7 @@ public class MainActivity extends Host
     private void takeIncoming() {
         AppState state = App.of(this).state;
         Incoming incoming = state.incoming;
-        if (incoming == null || !state.onScreen) {
+        if (incoming == null || !resumed) {
             return;
         }
         if (incoming.task() != null) {
@@ -1172,11 +1176,13 @@ public class MainActivity extends Host
         sync.resumed();
         compose.resumed();
         MailUpload.ask(this);
+        resumed = true;
         takeIncoming();
     }
 
     @Override
     protected void onPause() {
+        resumed = false;
         compose.paused();
         sync.paused();
         App.of(this).state.onScreen = false;

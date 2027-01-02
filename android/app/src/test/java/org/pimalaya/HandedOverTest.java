@@ -650,16 +650,21 @@ public class HandedOverTest {
         assertEquals("Lunch", field(host, R.id.compose_subject));
     }
 
-    /** Another live screen's save may end while this one is behind it. */
+    /** A save may end on one behind another, or gone with a rotation. */
     @Test
-    public void aScreenOffTheScreenTakesNothing() {
-        ActivityController<MainActivity> behind = start();
-        behind.pause().stop();
-        start();
+    public void aScreenNotShownTakesNothing() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity rotated = controller.get();
+        controller.recreate();
         handOver(share(NOTES));
-        behind.get().compose.onFree.run();
-        assertEquals(Panels.MAIL, behind.get().screen);
+        rotated.compose.onFree.run();
+        assertEquals(Panels.MAIL, rotated.screen);
         assertNotNull(App.of(context).state.incoming);
+        controller.pause();
+        handOver(new Intent(Intent.ACTION_SEND).setType("text/plain"));
+        ShadowDialog.reset();
+        controller.get().compose.onFree.run();
+        assertNull("nor a text", ShadowDialog.getLatestDialog());
     }
 
     @Test

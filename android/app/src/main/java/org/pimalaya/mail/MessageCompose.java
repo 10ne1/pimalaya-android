@@ -172,9 +172,6 @@ public final class MessageCompose {
     /** What another app handed over that {@link #senders} is about, or null. */
     private Incoming offered;
 
-    /** Why a message was not saved or sent, until it is read; null for nothing. */
-    private AlertDialog refusal;
-
     /** Whether the message a crash left is still on its way to the drafts. */
     private boolean recovering;
 
@@ -418,14 +415,13 @@ public final class MessageCompose {
 
     /**
      * Opens what another app handed over, {@code taken} run once it is open or
-     * turned down; nothing while the composer is not free or this screen is not
-     * the one shown, to be asked again ({@link #onFree}). It takes the place of
-     * an earlier message still asking who sends it.
+     * turned down; nothing while the composer is not free, to be asked again
+     * ({@link #onFree}). It takes the place of an earlier message still asking
+     * who sends it.
      */
     public void take(Incoming incoming, Runnable taken) {
-        boolean told =
-                question != null && question.isShowing() || refusal != null && refusal.isShowing();
-        if (away || recovering || told || busy && (quiet == null || quiet.sends)) {
+        boolean told = question != null && question.isShowing() || host.isShowingError();
+        if (recovering || told || busy && (quiet == null || quiet.sends)) {
             return;
         }
         if (senders != null && senders.isShowing()) {
@@ -591,7 +587,7 @@ public final class MessageCompose {
         if (save.failure != null) {
             Log.w("pimalaya", "draft not saved", save.failure);
             if (!save.quiet) {
-                refuse(save.failure, R.string.compose_draft_failed);
+                host.showError(save.failure, R.string.compose_draft_failed);
             } else if (!autosaveFailed && !away) {
                 autosaveFailed = true;
                 host.toast(host.getString(R.string.compose_draft_failed));
@@ -1230,12 +1226,6 @@ public final class MessageCompose {
         }
     }
 
-    /** Says why a message stays; what waits to be opened waits for it too. */
-    private void refuse(Exception failure, int fallback) {
-        refusal = host.showError(failure, fallback);
-        refusal.setOnDismissListener(dialog -> host.main.post(onFree));
-    }
-
     /** Leaves the composer, nothing of the message being kept. */
     private void leave() {
         letGo();
@@ -1369,7 +1359,7 @@ public final class MessageCompose {
                                     if (away) {
                                         uploadDrafts();
                                     }
-                                    refuse(outcome, R.string.compose_failed);
+                                    host.showError(outcome, R.string.compose_failed);
                                     return;
                                 }
                                 owing = false;
