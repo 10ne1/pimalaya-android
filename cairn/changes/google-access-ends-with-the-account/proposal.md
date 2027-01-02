@@ -1,7 +1,7 @@
 ---
 cairn: change
 id: google-access-ends-with-the-account
-status: active
+status: landed
 created: 2027-01-02
 ---
 

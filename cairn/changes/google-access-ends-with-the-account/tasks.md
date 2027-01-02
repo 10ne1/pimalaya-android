@@ -10,5 +10,5 @@ change: google-access-ends-with-the-account
 - [x] The confirmation's box and the order, revoked first then removed (setup/GoogleAccess.java, setup/AccountSettings.java)
 - [x] Tests: ticked, unticked, a failure keeping the account, another account not offered it (setup/GoogleAccessTest.java, the bridge's oauth tests)
 - [x] PRIVACY.md, CHANGELOG
-- [ ] Device check by the owner, on a real Google account
-- [ ] Fold into spec/onboarding.md, log
+- [x] Device check by the owner, on a real Google account (2027-01-02)
+- [x] Fold into spec/onboarding.md, log
