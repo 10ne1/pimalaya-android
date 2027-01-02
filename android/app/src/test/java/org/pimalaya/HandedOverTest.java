@@ -1,6 +1,7 @@
 package org.pimalaya;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -598,6 +599,47 @@ public class HandedOverTest {
         second.getListView().performItemClick(null, 0, 0);
         settled(controller.get());
         assertEquals("second@example.org", to(controller.get()));
+        assertNull(App.of(context).state.incoming);
+    }
+
+    /** In a split screen the app is not stopped, and its question stays. */
+    @Test
+    public void aNewerLinkTakesThePlaceOfOneAskingWhetherTheOpenMessageMayGo() {
+        store().replaceMailboxes(JANE, List.of(new Mailbox("INBOX", "inbox")));
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        host.compose.open();
+        ((EditText) host.findViewById(R.id.compose_subject)).setText("Lunch");
+        handOver(link("mailto:first@example.org"));
+        controller.pause().resume();
+        AlertDialog first = (AlertDialog) ShadowDialog.getLatestDialog();
+        controller.pause().resume();
+        assertEquals("asked once", first, ShadowDialog.getLatestDialog());
+        handOver(link("mailto:second@example.org"));
+        controller.pause().resume();
+        AlertDialog second = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(!first.isShowing() && second.isShowing());
+        second.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        settled(host);
+        assertEquals("second@example.org", to(host));
+        assertNull(App.of(context).state.incoming);
+    }
+
+    @Test
+    public void aTextWaitsForAnErrorToBeRead() {
+        ActivityController<MainActivity> controller = start();
+        controller.get().showError(new Exception("boom"), R.string.compose_draft_failed);
+        AlertDialog error = (AlertDialog) ShadowDialog.getLatestDialog();
+        arrive(
+                controller,
+                new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "Milk"));
+        assertEquals(error, ShadowDialog.getLatestDialog());
+        assertNotNull(App.of(context).state.incoming);
+        error.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        settled(controller.get());
+        assertNotEquals(error, ShadowDialog.getLatestDialog());
         assertNull(App.of(context).state.incoming);
     }
 

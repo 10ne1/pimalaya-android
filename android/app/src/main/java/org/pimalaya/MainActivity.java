@@ -595,7 +595,7 @@ public class MainActivity extends Host
     private void takeIncoming() {
         AppState state = App.of(this).state;
         Incoming incoming = state.incoming;
-        if (incoming == null || !resumed) {
+        if (incoming == null || !resumed || isShowingError()) {
             return;
         }
         if (incoming.task() != null) {
