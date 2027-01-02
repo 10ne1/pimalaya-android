@@ -1050,8 +1050,8 @@ public final class MailStore {
      * when the index does not answer.
      *
      * <p>Every message of its account the phone holds, its own replies in the
-     * sent mail included, each once ({@link #rank}). What is in the trash or the junk is left out, unless
-     * {@code from} is there.
+     * sent mail included, each once ({@link #rank}). What is in the trash or the
+     * junk is left out, unless {@code from} is there.
      */
     List<Threaded> thread(StoredMessage from) {
         JSONObject answer = null;

@@ -1594,6 +1594,25 @@ public final class MailEngine extends PimdirEngine {
     }
 
     /**
+     * Whether the phone shows a message removed from {@code collection} live in
+     * another mailbox of the account, a view of it or one it is being moved to
+     * included. A delete for good, staged on the trash or on every copy, leaves
+     * none; anything else taking it out of one mailbox must not destroy it.
+     */
+    private boolean shownElsewhere(String collection, String handle) {
+        String role = mail().roles().get(collection);
+        if (!accountWide() || "drafts".equals(role) || "trash".equals(role)) {
+            return false;
+        }
+        synchronized (locks.store) {
+            String[] held = offline.bound(collection, List.of(handle)).get(handle);
+            return held != null
+                    && offline.liveInAccount(
+                            collection, held[0], List.of(MailStore.allMailOf(accountId)));
+        }
+    }
+
+    /**
      * Whether a removal naming no destination deletes the message for good,
      * else it only leaves its mailbox.
      *
@@ -1622,7 +1641,8 @@ public final class MailEngine extends PimdirEngine {
         if (!"drafts".equals(roles.get(collection))) {
             return MailPolicy.keepsAllMail(pimdir.context(), accountId)
                     ? mail().policy().erased(collection, linkId)
-                    : holders(collection, handle).isEmpty();
+                    : holders(collection, handle).isEmpty()
+                            && !shownElsewhere(collection, handle);
         }
         synchronized (locks.store) {
             for (Map.Entry<String, String> role : roles.entrySet()) {

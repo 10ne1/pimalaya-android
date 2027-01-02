@@ -98,14 +98,32 @@ public final class MailStager extends Stager {
      * Stages one message's move into the {@code target} collection.
      *
      * <p>One moved here before and not sent yet moves from where its server
-     * has it, or goes back there, its markers kept.
+     * has it, or goes back there, its markers kept. On an account listed
+     * account-wide it goes back to every mailbox it was deleted from: it is one
+     * message, and a removal left behind would be sent, and take it along.
      */
     public void stageMove(MailStore.StoredMessage message, String target) throws JSONException {
         mail().policy().forgetErased(message.collection, message.id);
         Flags marked = mail().knownFlagsOf(message.collection, message.id);
         String[] from;
+        List<String[]> copies = List.of();
+        boolean back = false;
         synchronized (locks.store) {
             from = offline.takeBack(message.collection, message.id);
+            if (from != null && accountWide(from[0])) {
+                copies = offline.removedElsewhere(from[0], from[1]);
+            }
+            if (from != null) {
+                back = from[0].equals(target);
+                for (String[] copy : copies) {
+                    back |= copy[0].equals(target);
+                }
+            }
+            if (back) {
+                for (String[] copy : copies) {
+                    offline.putBack(copy, from[1]);
+                }
+            }
             // NOTE: one opened by an earlier version held its body beside a
             // base naming none.
             mail().baseBody(message.collection, message.id);
@@ -118,9 +136,20 @@ public final class MailStager extends Stager {
         if (marked != null) {
             mutateFlags(from[0], from[1], marked);
         }
-        if (!from[0].equals(target)) {
+        if (!back) {
             mutateMove(from[0], from[1], target);
+            return;
         }
+        for (String[] copy : copies) {
+            if (marked != null) {
+                mutateFlags(copy[0], from[1], marked);
+            }
+        }
+    }
+
+    /** Whether a collection's account is listed account-wide. */
+    private boolean accountWide(String collection) {
+        return MailPolicy.accountWide(context(), PimdirAccount.accountIdOf(collection));
     }
 
     /** Stages one message's copy into the {@code target} collection. */
@@ -189,12 +218,13 @@ public final class MailStager extends Stager {
      */
     private boolean movedFromAnother(
             MailStore.StoredMessage message, String handle, String target) {
-        if (!MailPolicy.accountWide(
-                context(), PimdirAccount.accountIdOf(message.collection))) {
+        if (!accountWide(message.collection) || !offline.isPendingCreate(target, message.id)) {
             return false;
         }
         String[] from = offline.moveSourceOf(target, message.id);
         return from != null
+                && PimdirAccount.accountIdOf(from[0])
+                        .equals(PimdirAccount.accountIdOf(message.collection))
                 && handle.equals(from[1])
                 && !from[0].equals(message.collection)
                 && !offline.isDelivered(target, message.id);
