@@ -130,6 +130,7 @@ public class SendNewsTest {
         for (int round = 0; round < 2; round++) {
             try {
                 screen.get().interactive.submit(() -> {}).get(20, TimeUnit.SECONDS);
+                UnsentMessageTest.saves().submit(() -> {}).get(20, TimeUnit.SECONDS);
                 screen.get().io.submit(() -> {}).get(20, TimeUnit.SECONDS);
             } catch (Exception error) {
                 throw new AssertionError(error);
@@ -313,7 +314,7 @@ public class SendNewsTest {
         host.compose.open();
         ((org.pimalaya.ui.ChipField) host.findViewById(R.id.compose_to)).set("ann@example.com");
         host.compose.send();
-        host.io.submit(() -> {}).get(20, TimeUnit.SECONDS);
+        UnsentMessageTest.saves().submit(() -> {}).get(20, TimeUnit.SECONDS);
         upload(job, new Server());
         assertEquals(List.of(SENT), said());
     }
@@ -445,7 +446,7 @@ public class SendNewsTest {
         host.compose.open();
         ((org.pimalaya.ui.ChipField) host.findViewById(R.id.compose_to)).set("ann@example.com");
         java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1);
-        host.io.execute(
+        UnsentMessageTest.saves().execute(
                 () -> {
                     try {
                         hold.await(5, TimeUnit.SECONDS);

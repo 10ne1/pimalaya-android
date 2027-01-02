@@ -120,15 +120,18 @@ public class UnsentMessageTest {
     /** Lets the drafts being saved be so. */
     private static void saved() {
         try {
-            java.lang.reflect.Field saves =
-                    org.pimalaya.mail.MessageCompose.class.getDeclaredField("SAVES");
-            saves.setAccessible(true);
-            ((java.util.concurrent.ExecutorService) saves.get(null))
-                    .submit(() -> {})
-                    .get(20, TimeUnit.SECONDS);
+            saves().submit(() -> {}).get(20, TimeUnit.SECONDS);
         } catch (Exception error) {
             throw new AssertionError(error);
         }
+    }
+
+    /** The thread drafts are saved and messages sent on. */
+    static java.util.concurrent.ExecutorService saves() throws Exception {
+        java.lang.reflect.Field saves =
+                org.pimalaya.mail.MessageCompose.class.getDeclaredField("SAVES");
+        saves.setAccessible(true);
+        return (java.util.concurrent.ExecutorService) saves.get(null);
     }
 
     private static void openDraft(MainActivity host, MailStore.StoredMessage draft) {
@@ -1692,6 +1695,70 @@ public class UnsentMessageTest {
             shadowOf(Looper.getMainLooper()).idle();
             assertNotNull(sent ? "sent" : "autosaved", upload());
         }
+    }
+
+    /**
+     * Sent while the screen's own thread is busy, the screen gone before its
+     * turn: the message goes out all the same, and is no draft.
+     */
+    @Test
+    public void aSendOutlivesItsScreen() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        type(host);
+        upload();
+        CountDownLatch gate = new CountDownLatch(1);
+        host.io.execute(
+                () -> {
+                    while (gate.getCount() > 0) {
+                        try {
+                            gate.await();
+                        } catch (InterruptedException stopped) {
+                            continue;
+                        }
+                    }
+                });
+        host.compose.send();
+        controller.pause().stop();
+        upload();
+        controller.destroy();
+        gate.countDown();
+        saved();
+        shadowOf(Looper.getMainLooper()).idle();
+
+        assertNotNull("goes out", upload());
+        assertEquals(1, store().outbox().outgoing(JANE).size());
+        settled(startAgain().get());
+        assertEquals(List.of(), listed("Drafts"));
+    }
+
+    /** A rotation during a send: it goes out once, and is no draft either. */
+    @Test
+    public void aRotationMidSendSendsOnce() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        CountDownLatch gate = new CountDownLatch(1);
+        saves().execute(
+                () -> {
+                    try {
+                        gate.await(20, TimeUnit.SECONDS);
+                    } catch (InterruptedException stopped) {
+                        throw new AssertionError(stopped);
+                    }
+                });
+        MainActivity host;
+        try {
+            controller.get().compose.send();
+            controller.recreate();
+            host = controller.get();
+        } finally {
+            gate.countDown();
+        }
+        settled(host);
+
+        assertEquals(Panels.MAIL, host.screen);
+        assertEquals(1, store().outbox().outgoing(JANE).size());
+        assertEquals(List.of(), listed("Drafts"));
     }
 
     /** Save pressed during an autosave has nothing left to store. */

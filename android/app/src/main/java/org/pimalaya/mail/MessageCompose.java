@@ -65,7 +65,11 @@ public final class MessageCompose {
     /** The pause in the typing after which the message is autosaved. */
     private static final long AUTOSAVE_MILLIS = 30_000;
 
-    /** Saves drafts one at a time across screens so rotation never cuts one. */
+    /**
+     * Saves drafts and queues what is sent, one at a time across screens: a
+     * screen's own thread drops what has not had its turn when it goes. A new
+     * screen looks for an unsent message after both ({@link #recoverUnsent}).
+     */
     private static final ExecutorService SAVES =
             Executors.newSingleThreadExecutor(
                     task -> {
@@ -1325,7 +1329,7 @@ public final class MessageCompose {
         busy(true);
         SendNews news = SendNews.of(host);
         String id = MailSubmit.messageId(sender.email);
-        host.io.execute(
+        SAVES.execute(
                 () -> {
                     Exception failure = null;
                     Runnable said = null;
