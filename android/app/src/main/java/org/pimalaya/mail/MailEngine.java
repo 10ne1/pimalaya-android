@@ -1434,7 +1434,7 @@ public final class MailEngine extends PimdirEngine {
         if (to == null) {
             MessageRef message = new MessageRef(mailbox, handle);
             try {
-                if (heldElsewhere(collection, handle)) {
+                if (heldElsewhere(collection, handle) || shownElsewhere(collection, handle)) {
                     clients.mail().detach(session, message);
                 } else {
                     // NOTE: deleted, then deleted for good from the trash
@@ -1518,6 +1518,25 @@ public final class MailEngine extends PimdirEngine {
             }
         }
         return result(handle, true, null, null).put("relocated", moved);
+    }
+
+    /**
+     * Whether the phone shows a message removed from {@code collection} live in
+     * another mailbox of the account, a view of it or one it is being moved to
+     * included. A delete for good, staged on the trash or on every copy, leaves
+     * none; anything else taking it out of one mailbox must not destroy it.
+     */
+    private boolean shownElsewhere(String collection, String handle) {
+        String role = mail().roles().get(collection);
+        if (!accountWide() || "drafts".equals(role) || "trash".equals(role)) {
+            return false;
+        }
+        synchronized (locks.store) {
+            String[] held = offline.bound(collection, List.of(handle)).get(handle);
+            return held != null
+                    && offline.liveInAccount(
+                            collection, held[0], List.of(MailStore.allMailOf(accountId)));
+        }
     }
 
     /**

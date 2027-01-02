@@ -3050,7 +3050,7 @@ public final class PimdirStorage {
      * The staged move a pending create targets, or null.
      *
      * <p>As {@code [collection, handle]}: a still-bound tombstone of that
-     * identity in another collection.
+     * identity in another collection, of the same account before any other.
      */
     public String[] moveSourceOf(String engineCollection, String linkId) {
         SQLiteDatabase db = store.getReadableDatabase();
@@ -3058,6 +3058,7 @@ public final class PimdirStorage {
         Map<String, Object> values =
                 binding(collectionOf(engineCollection), linkId, sourceOf(engineCollection));
         values.put("key", identities.size() > 1 ? identities.get(1) : null);
+        values.put("account", accountWide(engineCollection, null).get("account"));
         try (Cursor cursor = PimdirDb.query(db, "MOVE_SOURCE_OF", values)) {
             return cursor.moveToFirst()
                     ? new String[] {cursor.getString(0), cursor.getString(1)}
@@ -3148,7 +3149,9 @@ public final class PimdirStorage {
      */
     public String[] takeBack(String engineCollection, String linkId) {
         String[] from = moveSourceOf(engineCollection, linkId);
-        if (from == null || delivered(engineCollection, null).contains(linkId)) {
+        if (from == null
+                || !isPendingCreate(engineCollection, linkId)
+                || delivered(engineCollection, null).contains(linkId)) {
             return null;
         }
         String collection = collectionOf(from[0]);
@@ -3165,6 +3168,51 @@ public final class PimdirStorage {
             PimdirItems.unlinkCollected(store, db, blobs);
         }
         return from;
+    }
+
+    /**
+     * The other mailboxes of an account a removal of the server {@code handle}
+     * is staged in, each {@code [collection, link id]}: on a source listed
+     * account-wide, where one message deleted from {@code engineCollection} was
+     * deleted from too.
+     */
+    public List<String[]> removedElsewhere(String engineCollection, String handle) {
+        Map<String, Object> values = accountWide(engineCollection, null);
+        values.remove("link_id");
+        values.put("handle", handle);
+        List<String[]> removed = new ArrayList<>();
+        try (Cursor cursor =
+                PimdirDb.query(store.getReadableDatabase(), "REMOVED_ELSEWHERE", values)) {
+            while (cursor.moveToNext()) {
+                removed.add(new String[] {cursor.getString(0), cursor.getString(1)});
+            }
+        }
+        return removed;
+    }
+
+    /** Takes back one staged removal of {@link #removedElsewhere}. */
+    public void putBack(String[] removed, String handle) {
+        untombstone(store.getWritableDatabase(), removed[0], removed[1], SERVER, handle);
+    }
+
+    /**
+     * Whether the phone shows {@code linkId} live in another mailbox of the
+     * account than {@code engineCollection} and {@code engineHidden}, one it is
+     * only being moved to included.
+     */
+    public boolean liveInAccount(
+            String engineCollection, String linkId, java.util.Collection<String> engineHidden) {
+        Map<String, Object> values = accountWide(engineCollection, linkId);
+        values.remove("source");
+        JSONArray hidden = new JSONArray();
+        for (String collection : engineHidden) {
+            hidden.put(collectionOf(collection));
+        }
+        values.put("hidden", hidden);
+        try (Cursor cursor =
+                PimdirDb.query(store.getReadableDatabase(), "LIVE_IN_ACCOUNT", values)) {
+            return cursor.moveToFirst();
+        }
     }
 
     /** Makes an item staged for removal live again, no refusal standing. */

@@ -1023,6 +1023,126 @@ public class MailMoveTest {
                 new PimdirStorage(pimdir).moveSourceOf(trash, "42")[0]);
     }
 
+    /**
+     * Both copies of one message deleted, the mailbox it only left synced
+     * before the one its move waits in: nothing destroys it on the way.
+     */
+    @Test
+    public void aMessageDeletedFromTwoMailboxesIsNeverDestroyed() throws Exception {
+        String archive = store.collectionOf(EMAIL, "Archive");
+        for (boolean first : new boolean[] {true, false}) {
+            String id = first ? "50" : "51";
+            file(inbox, named(id, "Twice"));
+            file(archive, named(id, "Twice"));
+            synced(archive);
+            MailPolicy.markAccountWide(context, accountId, true);
+            stager().stageDelete(store.message(inbox, id));
+            stager().stageDelete(store.message(archive, id));
+
+            Server server = new Server();
+            server.listed = new JSONArray().put(named(id, "Twice"));
+            sync(server, first ? archive : inbox);
+            sync(server, first ? inbox : archive);
+
+            assertFalse("destroyed: " + server.calls,
+                    server.calls.toString().contains("destroy"));
+            assertTrue("moved: " + server.calls,
+                    server.calls.contains("relocate INBOX " + id + " Trash"));
+        }
+    }
+
+    /**
+     * A message deleted from two mailboxes and restored before any sync is back
+     * in both, one a view of the whole account: nothing of it is pushed.
+     */
+    @Test
+    public void aMessageDeletedFromTwoMailboxesIsRestoredInBoth() throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Archive", "all")));
+        String all = store.collectionOf(EMAIL, "Archive");
+        MailPolicy.markAccountWide(context, accountId, true);
+        for (boolean first : new boolean[] {true, false}) {
+            String id = first ? "50" : "51";
+            file(first ? all : inbox, named(id, "Twice"));
+            file(first ? inbox : all, named(id, "Twice"));
+            synced(all);
+            stager().stageDelete(store.message(first ? all : inbox, id));
+            stager().stageDelete(store.message(first ? inbox : all, id));
+
+            MailStore.StoredMessage trashed = store.message(trash, id);
+            stager().stageMove(trashed, store.restoresTo(trashed));
+            assertNotNull(store.message(inbox, id));
+            assertNotNull(store.message(all, id));
+            assertNull(store.message(trash, id));
+
+            Server server = new Server();
+            server.listed = new JSONArray().put(named(id, "Twice"));
+            sync(server, inbox);
+            sync(server, all);
+            assertEquals(List.of(), server.calls);
+        }
+    }
+
+    /**
+     * One message in two accounts, deleted in both before a sync: each moves to
+     * its own trash, and is restored in its own.
+     */
+    @Test
+    public void aMessageDeletedInTwoAccountsIsMovedInEach() throws Exception {
+        String email = "joe@example.com";
+        store.replaceMailboxes(
+                email, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Trash", "trash")));
+        String joeInbox = store.collectionOf(email, "INBOX");
+        String joeTrash = store.collectionOf(email, "Trash");
+        file(joeInbox, named("42", "Hello"));
+        MailPolicy.markAccountWide(context, accountId, true);
+        MailPolicy.markAccountWide(context, new PimdirAccount(context).idOf(email), true);
+
+        for (boolean first : new boolean[] {true, false}) {
+            stager().stageDelete(store.message(first ? inbox : joeInbox, "42"));
+            stager().stageDelete(store.message(first ? joeInbox : inbox, "42"));
+            assertNotNull(store.message(trash, "42"));
+            assertNotNull(store.message(joeTrash, "42"));
+
+            for (String own : List.of(trash, joeTrash)) {
+                MailStore.StoredMessage trashed = store.message(own, "42");
+                stager().stageMove(trashed, store.restoresTo(trashed));
+                assertNull(store.message(own, "42"));
+                assertNotNull(store.message(own.equals(trash) ? inbox : joeInbox, "42"));
+                assertEquals("the other account's stays deleted", own.equals(trash),
+                        store.message(joeTrash, "42") != null);
+            }
+        }
+    }
+
+    /**
+     * A removal from one mailbox of a message the phone shows in another, if
+     * only in a view of the account or on its way there, never destroys it.
+     */
+    @Test
+    public void aRemovalOfAMessageShownElsewhereNeverDestroysIt() throws Exception {
+        store.replaceMailboxes(
+                EMAIL,
+                List.of(
+                        new Mailbox("INBOX", "inbox"),
+                        new Mailbox("Trash", "trash"),
+                        new Mailbox("Sent", "sent"),
+                        new Mailbox("Archive", "all")));
+        MailPolicy.markAccountWide(context, accountId, true);
+        file(store.collectionOf(EMAIL, "Archive"), named("42", "Hello"));
+        stager().mutateRemove(inbox, "42");
+
+        Server server = new Server();
+        server.listed = new JSONArray().put(named("42", "Hello"));
+        sync(server, inbox);
+        assertEquals(List.of("detach INBOX 42"), server.calls);
+    }
+
     /** The read marker staged before a Gmail delete reaches the server. */
     @Test
     public void aGmailDeleteOfAnOpenedMessageLandsRead() throws Exception {
