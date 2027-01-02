@@ -1025,6 +1025,33 @@ public final class MessageCompose {
     }
 
     /**
+     * Leaves the composer for {@code go} rather than what it was opened from,
+     * asking as {@link #close} does. A screen made anew while the message was
+     * saved only leaves it.
+     */
+    public void leave(Runnable go) {
+        if (!writing) {
+            go.run();
+            return;
+        }
+        if (question != null && question.isShowing()) {
+            question.dismiss();
+        }
+        settle(
+                screen -> {
+                    if (screen != this) {
+                        screen.leave();
+                        return;
+                    }
+                    letGo();
+                    under = Panels.MAIL;
+                    go.run();
+                },
+                () -> {},
+                () -> {});
+    }
+
+    /**
      * Goes on with {@code then} once the open message may go: at once when it
      * is as it was opened or saved, by an autosave too, else as its writer
      * answers, saved to the drafts, let go, or, cancelled, not at all, which

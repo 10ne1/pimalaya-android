@@ -567,7 +567,7 @@ public class MainActivity extends Host
             intent.setAction(Intent.ACTION_MAIN);
             // NOTE: a capture is a new task in the Inbox, on the page every
             // task is written on, the Tasks list under it.
-            leavePage(
+            replacePages(
                     () -> {
                         show(Panels.TASKS);
                         taskPage.openCapture(Panels.TASKS);
@@ -576,7 +576,7 @@ public class MainActivity extends Host
         }
         if (ACTION_INBOX.equals(intent.getAction())) {
             intent.setAction(Intent.ACTION_MAIN);
-            leavePage(
+            replacePages(
                     () -> {
                         tasksList.show(org.pimalaya.client.Task.INBOX);
                         show(Panels.TASKS);
@@ -585,7 +585,7 @@ public class MainActivity extends Host
         }
         if (ACTION_NEXT.equals(intent.getAction())) {
             intent.setAction(Intent.ACTION_MAIN);
-            leavePage(
+            replacePages(
                     () -> {
                         tasksList.show(org.pimalaya.client.Task.NEXT);
                         show(Panels.TASKS);
@@ -595,7 +595,7 @@ public class MainActivity extends Host
         if (ACTION_TASK.equals(intent.getAction())) {
             String uid = intent.getStringExtra(EXTRA_TASK);
             intent.setAction(Intent.ACTION_MAIN);
-            leavePage(
+            replacePages(
                     () -> {
                         show(Panels.TASKS);
                         if (uid != null) {
@@ -1733,13 +1733,12 @@ public class MainActivity extends Host
 
     /** Reads a message from Deleted items, which its reader comes back to. */
     private void readDeleted(MailStore.StoredMessage message) {
-        leavePages(
+        leaveAll(
                 () -> {
                     deletedPage.leave();
                     drawer.closeDrawer(Gravity.START, false);
                     messageView.open(message, deletedPage::open);
-                },
-                () -> {});
+                });
     }
 
     /** Opens the merged row holding this card key; false when none does. */
@@ -1817,24 +1816,29 @@ public class MainActivity extends Host
         }
     }
 
-    /** Goes elsewhere, an item page with changes on it asking first. */
+    /**
+     * Goes elsewhere, an item page with changes on it and a message being
+     * written asking first.
+     */
     @Override
     public void leavePage(Runnable go) {
         ItemBar bar = itemBar();
-        if (bar == null) {
-            go.run();
-        } else {
+        if (bar != null) {
             bar.leave(go);
+        } else if (screen == Panels.COMPOSE) {
+            compose.leave(go);
+        } else {
+            go.run();
         }
     }
 
     /**
      * {@link #leavePage} for what replaces every page: one under an overlay
-     * asks too. {@code stay} runs when one is kept.
+     * asks too. {@code stay} runs when one is kept. The composer is not asked:
+     * what opens in it does ({@link #leaveAll} for the rest).
      */
     private void leavePages(Runnable go, Runnable stay) {
-        int slot = flipper.getDisplayedChild();
-        int below = slot == 0 ? Panels.MAIL : PAGES[slot - 1];
+        int below = below();
         ItemBar page = itemBar(below);
         Runnable last = page == null ? go : () -> page.leave(go, stay);
         ItemBar over = screen == below ? null : itemBar();
@@ -1843,6 +1847,26 @@ public class MainActivity extends Host
         } else {
             over.leave(last, stay);
         }
+    }
+
+    /** {@link #leavePages}, the message being written asking too. */
+    private void leaveAll(Runnable go) {
+        leavePages(below() == Panels.COMPOSE ? () -> compose.leave(go) : go, () -> {});
+    }
+
+    /** Goes to one of the lists, every page left and off the screen. */
+    private void replacePages(Runnable go) {
+        leaveAll(
+                () -> {
+                    uncover();
+                    go.run();
+                });
+    }
+
+    /** The screen in the flipper, under any overlay. */
+    private int below() {
+        int slot = flipper.getDisplayedChild();
+        return slot == 0 ? Panels.MAIL : PAGES[slot - 1];
     }
 
     /** Rebuilds the contacts list from the base (staged edits included). */

@@ -2,6 +2,7 @@ package org.pimalaya;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -785,6 +786,110 @@ public class HandedOverTest {
         assertEquals(Panels.TASK, host.screen);
         press(DialogInterface.BUTTON_POSITIVE);
         assertEquals(Panels.MAIL, host.screen);
+    }
+
+    /** A message being written is left for a mailbox of the drawer once asked about. */
+    @Test
+    public void aMailboxOfTheDrawerAsksBeforeLeavingTheComposer() {
+        MainActivity host = start().get();
+        host.compose.open();
+        ((EditText) host.findViewById(R.id.compose_subject)).setText("Lunch");
+        assertEquals(Panels.COMPOSE, host.screen);
+        assertTrue(host.compose.isWriting());
+        ShadowDialog.reset();
+
+        host.openAccountsDrawer();
+        tap(text(host.findViewById(R.id.home_container), "Inbox"));
+        settled(host);
+
+        assertNotNull("asks before leaving the composer", ShadowDialog.getLatestDialog());
+        assertEquals(Panels.COMPOSE, host.screen);
+        press(DialogInterface.BUTTON_NEGATIVE);
+        assertEquals("cancelled", Panels.COMPOSE, host.screen);
+        assertTrue(host.compose.isWriting());
+
+        host.openAccountsDrawer();
+        tap(text(host.findViewById(R.id.home_container), "Inbox"));
+        press(DialogInterface.BUTTON_NEUTRAL);
+        settled(host);
+        assertEquals(Panels.MAIL, host.screen);
+        assertFalse("let go", host.compose.isWriting());
+    }
+
+    /** So it is for a message read from Deleted items, which leaves to the list. */
+    @Test
+    public void aDeletedMessageReadOverTheComposerAsksBeforeLeavingIt() throws Exception {
+        MailStore.StoredMessage message = received(FILES);
+        MainActivity host = start().get();
+        host.compose.open();
+        ((EditText) host.findViewById(R.id.compose_subject)).setText("Lunch");
+        assertEquals(Panels.COMPOSE, host.screen);
+        DeletedItemsPage deleted = (DeletedItemsPage) held(host, "deletedPage");
+        deleted.open();
+        settled(host);
+        ShadowDialog.reset();
+
+        java.lang.reflect.Method read =
+                MainActivity.class.getDeclaredMethod("readDeleted", MailStore.StoredMessage.class);
+        read.setAccessible(true);
+        read.invoke(host, message);
+
+        assertNotNull("asks before leaving the composer", ShadowDialog.getLatestDialog());
+        assertEquals(Panels.DELETED, host.screen);
+        press(DialogInterface.BUTTON_NEUTRAL);
+        settled(host);
+        assertEquals(Panels.MESSAGE, host.screen);
+        assertFalse("let go", host.compose.isWriting());
+        host.onBackPressed();
+        settled(host);
+        assertEquals(Panels.DELETED, host.screen);
+        host.onBackPressed();
+        settled(host);
+        assertEquals("not the composer, blank", Panels.MAIL, host.screen);
+    }
+
+    /** And for a widget, the message kept in the drafts when told to. */
+    @Test
+    public void aWidgetOverTheComposerAsksAndSaves() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        host.compose.open();
+        ((EditText) host.findViewById(R.id.compose_subject)).setText("Lunch");
+        host.findViewById(R.id.drawer_settings).performClick();
+        ShadowDialog.reset();
+
+        controller.newIntent(new Intent(MainActivity.ACTION_NEXT));
+        settled(host);
+        assertNotNull("asks before leaving the composer", ShadowDialog.getLatestDialog());
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.TASKS, host.screen);
+        assertFalse(host.compose.isWriting());
+        assertEquals(
+                View.INVISIBLE, host.findViewById(R.id.overlay_settings).getVisibility());
+    }
+
+    /** A widget asks for the page under Settings too, and leaves nothing over the tasks. */
+    @Test
+    public void aWidgetActionOverAnOverlayAsksBeforeDroppingChanges() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        writeTask(host);
+        host.findViewById(R.id.drawer_settings).performClick();
+        assertEquals(Panels.SETTINGS, host.screen);
+        ShadowDialog.reset();
+
+        controller.newIntent(new Intent(MainActivity.ACTION_INBOX));
+        settled(host);
+
+        assertNotNull("asks before dropping the task underneath", ShadowDialog.getLatestDialog());
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.TASKS, host.screen);
+        assertEquals(
+                "overlay uncovered",
+                View.INVISIBLE,
+                host.findViewById(R.id.overlay_settings).getVisibility());
     }
 
     /** So does a message read from Deleted items, raised over the page. */
