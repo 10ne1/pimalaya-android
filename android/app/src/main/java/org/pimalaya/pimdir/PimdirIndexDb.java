@@ -202,7 +202,6 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
         long folded = 0;
         JSONObject report;
         synchronized (store.locks().index) {
-            catchingUp = false;
             String blobs = store.blobs().getAbsolutePath();
             long now = System.currentTimeMillis() / 1000;
             // NOTE: floating times and dates read where the device is, so an
@@ -210,26 +209,30 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
             // zone other than the one the index records re-expands them.
             String zone = java.util.TimeZone.getDefault().getID();
             boolean first = true;
-            do {
-                boolean missing = first;
-                report =
-                        run(
-                                handle -> {
-                                    JSONObject ran =
-                                            PimdirIndex.refresh(
-                                                    this, blobs, now, BATCH, missing, zone);
-                                    if (ran.optLong("folded") > 0) {
-                                        conversations = null;
-                                    }
-                                    return ran;
-                                });
-                if (report == null) {
-                    return null;
-                }
-                folded += report.optLong("folded");
-                first = false;
-                catchingUp = !report.optBoolean("exhausted", true);
-            } while (catchingUp);
+            try {
+                do {
+                    boolean missing = first;
+                    report =
+                            run(
+                                    handle -> {
+                                        JSONObject ran =
+                                                PimdirIndex.refresh(
+                                                        this, blobs, now, BATCH, missing, zone);
+                                        if (ran.optLong("folded") > 0) {
+                                            conversations = null;
+                                        }
+                                        catchingUp = !ran.optBoolean("exhausted", true);
+                                        return ran;
+                                    });
+                    if (report == null) {
+                        return null;
+                    }
+                    folded += report.optLong("folded");
+                    first = false;
+                } while (catchingUp);
+            } finally {
+                catchingUp = false;
+            }
         }
         if (folded > 0) {
             for (Runnable listener : onFolded) {
@@ -267,6 +270,9 @@ public final class PimdirIndexDb implements PimdirIndex.Steps {
         }
         return run(
                 handle -> {
+                    if (catchingUp) {
+                        return null;
+                    }
                     Map<String, String> threads = new HashMap<>();
                     try (Cursor cursor =
                             handle.rawQuery(PimdirIndex.statement("CONVERSATIONS"), null)) {

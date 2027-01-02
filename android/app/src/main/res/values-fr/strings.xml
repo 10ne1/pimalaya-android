@@ -443,6 +443,10 @@
         <item quantity="one">Supprimer ce brouillon ?</item>
         <item quantity="other">Supprimer ces %d brouillons ?</item>
     </plurals>
+    <plurals name="messages_delete_drafts">
+        <item quantity="one">%d d\'entre eux est un brouillon.</item>
+        <item quantity="other">%d d\'entre eux sont des brouillons.</item>
+    </plurals>
     <plurals name="messages_delete_unrestorable">
         <item quantity="one">%d d\'entre eux est dans la corbeille : il disparaît définitivement, du serveur aussi.</item>
         <item quantity="other">%d d\'entre eux sont dans la corbeille : ils disparaissent définitivement, du serveur aussi.</item>

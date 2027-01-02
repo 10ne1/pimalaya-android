@@ -203,6 +203,13 @@ public final class MessageView implements FilesList.Origins {
                         });
     }
 
+    /** The search index took in what was written: the thread may be another. */
+    void folded() {
+        if (current != null) {
+            countThread(current);
+        }
+    }
+
     /** Leaves the reader for what it was opened from. */
     public void leave() {
         Runnable from = back;
@@ -1080,7 +1087,8 @@ public final class MessageView implements FilesList.Origins {
      * Asks before deleting {@code messages}, then stages and runs {@code done}.
      *
      * <p>It counts the messages lost for good: those in the trash, which
-     * nothing brings back. It names drafts as such when there is nothing else.
+     * nothing brings back. It names drafts as such when there is nothing else, and
+     * says how many go with other messages, as a thread's do.
      * A message in two mailboxes, both given, is one message.
      */
     public void confirmDelete(List<MailStore.StoredMessage> messages, Runnable done) {
@@ -1088,6 +1096,7 @@ public final class MessageView implements FilesList.Origins {
                 () -> {
                     Set<String> counted = new HashSet<>();
                     Set<String> lost = new HashSet<>();
+                    Set<String> drafted = new HashSet<>();
                     int drafts = 0;
                     for (MailStore.StoredMessage message : messages) {
                         String one = message.accountEmail + "\n" + message.id;
@@ -1097,10 +1106,12 @@ public final class MessageView implements FilesList.Origins {
                         }
                         if (parts.mail().draftOf(message) != null) {
                             drafts++;
+                            drafted.add(one);
                         }
                     }
                     int count = counted.size();
                     int unrestorable = lost.size();
+                    int unfinished = drafts < messages.size() ? drafted.size() : 0;
                     int asked =
                             drafts == messages.size()
                                     ? R.plurals.drafts_delete_confirm
@@ -1123,6 +1134,14 @@ public final class MessageView implements FilesList.Origins {
                                                                     unrestorable,
                                                                     unrestorable);
                                     question += "\n\n" + warning;
+                                }
+                                if (unfinished > 0) {
+                                    question += "\n\n"
+                                            + host.getResources()
+                                                    .getQuantityString(
+                                                            R.plurals.messages_delete_drafts,
+                                                            unfinished,
+                                                            unfinished);
                                 }
                                 new AlertDialog.Builder(host)
                                         .setMessage(question)

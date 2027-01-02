@@ -583,6 +583,10 @@
         <item quantity="one">Delete this draft?</item>
         <item quantity="other">Delete these %d drafts?</item>
     </plurals>
+    <plurals name="messages_delete_drafts">
+        <item quantity="one">%d of them is a draft.</item>
+        <item quantity="other">%d of them are drafts.</item>
+    </plurals>
     <plurals name="messages_delete_unrestorable">
         <item quantity="one">%d of them is in the trash: it goes for good, from the server too.</item>
         <item quantity="other">%d of them are in the trash: they go for good, from the server too.</item>

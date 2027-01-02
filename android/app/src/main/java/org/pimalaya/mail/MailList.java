@@ -323,6 +323,8 @@ public final class MailList implements SelectionBar.Owner {
             reload();
         } else if (host.screen == Panels.THREAD) {
             threadPage.refresh();
+        } else if (host.screen == Panels.MESSAGE) {
+            messageView.folded();
         }
     }
 
@@ -1382,6 +1384,14 @@ public final class MailList implements SelectionBar.Owner {
     private void bindThread(View view, Row row) {
         TextView count = view.findViewById(R.id.message_count);
         count.setVisibility(row.threaded() ? View.VISIBLE : View.GONE);
+        if (row.thread() == null || row.thread().copies.size() == 1) {
+            return;
+        }
+        unread(view, row.thread().unread());
+        view.findViewById(R.id.message_star)
+                .setVisibility(row.thread().flagged() ? View.VISIBLE : View.GONE);
+        view.findViewById(R.id.message_attachment)
+                .setVisibility(row.thread().attachment() ? View.VISIBLE : View.GONE);
         if (!row.threaded()) {
             return;
         }
@@ -1394,11 +1404,6 @@ public final class MailList implements SelectionBar.Owner {
                 row.subject().isEmpty()
                         ? host.getString(R.string.message_no_subject)
                         : row.subject());
-        unread(view, row.thread().unread());
-        view.findViewById(R.id.message_star)
-                .setVisibility(row.thread().flagged() ? View.VISIBLE : View.GONE);
-        view.findViewById(R.id.message_attachment)
-                .setVisibility(row.thread().attachment() ? View.VISIBLE : View.GONE);
     }
 
     /** Marks a row unread, by its dot and its bold lines, or not. */
@@ -1543,9 +1548,7 @@ public final class MailList implements SelectionBar.Owner {
                 count += excluded.contains(keyOf(message)) ? 0 : 1;
             }
             for (MailThreads.Group thread : layout.threads) {
-                boolean left =
-                        thread.copies.stream().anyMatch(copy -> excluded.contains(copy.key()));
-                count += left ? 0 : thread.messages();
+                count += leftOut(thread, excluded) ? 0 : thread.messages();
             }
             return count;
         }
@@ -1560,6 +1563,14 @@ public final class MailList implements SelectionBar.Owner {
                             : PimdirAccount.accountIdOf(picked.at()[0]) + "/" + picked.at()[1]);
         }
         return messages.size();
+    }
+
+    /**
+     * Whether a thread's row was taken out of all selected, one message in it
+     * doing so, so that one arriving there meanwhile is out as well.
+     */
+    private static boolean leftOut(MailThreads.Group thread, Set<String> excluded) {
+        return thread.copies.stream().anyMatch(copy -> excluded.contains(copy.key()));
     }
 
     /** Adds a row's messages to the selection, or takes them out. */
@@ -1578,7 +1589,7 @@ public final class MailList implements SelectionBar.Owner {
                 selected.put(picked.key(), picked);
             }
         }
-        if (allSelected && excluded.size() >= layout.messages) {
+        if (allSelected && selectedCount() == 0) {
             allSelected = false;
             excluded.clear();
         }
@@ -1649,6 +1660,9 @@ public final class MailList implements SelectionBar.Owner {
                     if (threads != null) {
                         Set<String> shown = new HashSet<>();
                         for (MailThreads.Group thread : threads) {
+                            if (leftOut(thread, left)) {
+                                continue;
+                            }
                             for (MailThreads.Copy copy : thread.copies) {
                                 shown.add(copy.key());
                             }
