@@ -160,8 +160,11 @@ public class MainActivity extends Host
     /** The deleted items page, raised from the drawer (built in onCreate). */
     private DeletedItemsPage deletedPage;
 
-    /** Whether a page is asked about, for what another app handed over. */
-    private boolean leaving;
+    /**
+     * What a page is being asked about for, from outside the app, and what to
+     * do once it is kept; null while none is ({@link #askOnce}).
+     */
+    private Runnable[] leaveFor;
     private org.pimalaya.setup.AppSettings appSettings;
 
     /** The calendar side of the store, and the agenda over it. */
@@ -621,18 +624,7 @@ public class MainActivity extends Host
             capture.open(incoming.task(), null, null);
             return;
         }
-        if (!leaving) {
-            leaving = true;
-            leavePages(
-                    () -> {
-                        leaving = false;
-                        compose(state.incoming);
-                    },
-                    () -> {
-                        leaving = false;
-                        state.incoming = null;
-                    });
-        }
+        askOnce(() -> compose(state.incoming), () -> state.incoming = null);
     }
 
     /** Opens the composer on what another app handed over, null for nothing. */
@@ -1856,11 +1848,38 @@ public class MainActivity extends Host
 
     /** Goes to one of the lists, every page left and off the screen. */
     private void replacePages(Runnable go) {
-        leaveAll(
+        Runnable open =
                 () -> {
                     uncover();
                     go.run();
-                });
+                };
+        askOnce(
+                () -> {
+                    if (below() == Panels.COMPOSE) {
+                        compose.leave(open);
+                    } else {
+                        open.run();
+                    }
+                },
+                () -> {});
+    }
+
+    /**
+     * {@link #leavePages} for what comes from outside, as often as it does: a
+     * question still open is not asked again, and answers for the last one.
+     */
+    private void askOnce(Runnable go, Runnable stay) {
+        boolean asking = leaveFor != null;
+        leaveFor = new Runnable[] {go, stay};
+        if (!asking) {
+            leavePages(() -> answered(0), () -> answered(1));
+        }
+    }
+
+    private void answered(int answer) {
+        Runnable then = leaveFor[answer];
+        leaveFor = null;
+        then.run();
     }
 
     /** The screen in the flipper, under any overlay. */

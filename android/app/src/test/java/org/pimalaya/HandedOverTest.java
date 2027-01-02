@@ -848,6 +848,45 @@ public class HandedOverTest {
         assertEquals("not the composer, blank", Panels.MAIL, host.screen);
     }
 
+    /** A message being queued is left by its send alone, which would come back over the tasks. */
+    @Test
+    public void aWidgetDuringASendWaitsForNothingAndMovesNothing() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        arrive(controller, link("mailto:ann@example.org?subject=Lunch"));
+        settled(host);
+        assertEquals(Panels.COMPOSE, host.screen);
+        synchronized (App.of(context).pimdir().locks().store) {
+            host.compose.send();
+            assertFalse("queued", host.compose.isWriting());
+            controller.newIntent(new Intent(MainActivity.ACTION_NEXT));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(Panels.COMPOSE, host.screen);
+        }
+        settled(host);
+        assertEquals(Panels.MAIL, host.screen);
+    }
+
+    /** Two widgets pressed in a row ask once, and the last one is opened. */
+    @Test
+    public void twoWidgetsAskOnceAboutAPage() {
+        ActivityController<MainActivity> controller = start();
+        MainActivity host = controller.get();
+        writeTask(host);
+        ShadowDialog.reset();
+        controller.newIntent(new Intent(MainActivity.ACTION_INBOX));
+        controller.newIntent(new Intent(MainActivity.ACTION_NEXT));
+        assertEquals("asked once", 1, ShadowDialog.getShownDialogs().size());
+        press(DialogInterface.BUTTON_NEGATIVE);
+        assertEquals(Panels.TASK, host.screen);
+
+        controller.newIntent(new Intent(MainActivity.ACTION_INBOX));
+        assertEquals("asked again once kept", 2, ShadowDialog.getShownDialogs().size());
+        press(DialogInterface.BUTTON_POSITIVE);
+        settled(host);
+        assertEquals(Panels.TASKS, host.screen);
+    }
+
     /** And for a widget, the message kept in the drafts when told to. */
     @Test
     public void aWidgetOverTheComposerAsksAndSaves() {

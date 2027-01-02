@@ -1027,10 +1027,13 @@ public final class MessageCompose {
     /**
      * Leaves the composer for {@code go} rather than what it was opened from,
      * asking as {@link #close} does. A screen made anew while the message was
-     * saved only leaves it.
+     * saved only leaves it, and one sending its message leaves by itself.
      */
     public void leave(Runnable go) {
-        if (!writing) {
+        if (!writing && !busy) {
+            if (senders != null && senders.isShowing()) {
+                senders.cancel();
+            }
             go.run();
             return;
         }
