@@ -29,21 +29,24 @@ import org.pimalaya.R;
 public final class Picker {
     private Picker() {}
 
-    /** Asks for one of {@code offered}, handed to {@code picked} at a tap. */
-    public static <T> void one(
+    /**
+     * Asks for one of {@code offered}, handed to {@code picked} at a tap; the
+     * dialog answered is cancelled when none is.
+     */
+    public static <T> AlertDialog one(
             Host host,
             int title,
             List<T> offered,
             Function<T, CharSequence> label,
             Consumer<T> picked) {
-        one(host, title, offered, label, null, null, picked);
+        return one(host, title, offered, label, null, null, picked);
     }
 
     /**
      * {@link #one(Host, int, List, Function, Consumer)} with a mark before
      * each, such as a color, and the {@code current} one checked.
      */
-    public static <T> void one(
+    public static <T> AlertDialog one(
             Host host,
             int title,
             List<T> offered,
@@ -62,6 +65,7 @@ public final class Picker {
             row.setOnClickListener(tapped -> take(dialog, picked, choice));
         }
         dialog.show();
+        return dialog;
     }
 
     /**
@@ -163,7 +167,7 @@ public final class Picker {
         return new AlertDialog.Builder(host)
                 .setTitle(title)
                 .setView(view)
-                .setNegativeButton(android.R.string.cancel, null);
+                .setNegativeButton(android.R.string.cancel, (shown, which) -> shown.cancel());
     }
 
     private static <T> void take(AlertDialog dialog, Consumer<T> picked, T choice) {

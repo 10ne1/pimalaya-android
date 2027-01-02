@@ -136,7 +136,7 @@ fn written(root: &MimeEntity<'_>, whole: bool) -> Option<(String, &'static str)>
 
 /// One further part as a file of the draft, [`None`] for more of the message
 /// itself, a multipart, or a part that would not go out as it came.
-fn attachment(entity: &MimeEntity<'_>) -> Option<Attached> {
+pub fn attachment(entity: &MimeEntity<'_>) -> Option<Attached> {
     if entity.content_type().is_top("multipart") || !part::attached(entity) {
         return None;
     }

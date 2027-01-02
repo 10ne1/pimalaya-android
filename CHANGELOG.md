@@ -33,6 +33,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
   Filed on the server on IMAP and JMAP accounts; on the phone only with Graph and Gmail. The composer's menu, away from the save button, discards a message never saved and deletes a saved draft, which goes to the trash on the server at once, from the list too.
 - Added files in the composer, picked from the phone, 25 MB together, saved with the draft and sent with the message. A draft with attachments opens in the composer, from another client too.
+- Added forwarding a message with its files, the pictures of its text and the files sent inline included.
+- Added the pictures a message carries for its text, and files sent inline, to the reader. Remote pictures still never load.
+- Added files shared from other apps, which open a new message with them attached, and `mailto:` links, which open one filled in.
 - Added autosaving the message being written to the drafts, after a pause in the typing and when the app is left. Leaving the composer asks only when more was typed since, and a no lets that alone go.
 - Added the composer's state in its bar: *Draft*, *Not saved* or when it was saved or autosaved, the save button inert with nothing new to save.
 - Added the sender's and the recipients' names in the composer, beside their addresses, the recipients' kept by a reply, a draft and the message sent.

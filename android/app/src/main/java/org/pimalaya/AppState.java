@@ -3,6 +3,7 @@ package org.pimalaya;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
+import org.pimalaya.mail.Incoming;
 import org.pimalaya.mail.MessageCompose;
 
 /** What the activity, the background check and the adapters tell each other. */
@@ -37,6 +38,12 @@ final class AppState {
      * <p>Here rather than in the saved state, which a long quote could overflow.
      */
     MessageCompose.Prefill untyped;
+
+    /**
+     * What another app handed over and no screen took yet, null for nothing;
+     * a later one takes its place. On the main thread.
+     */
+    Incoming incoming;
 
     /** Live screens whose composer is open on a message, on the main thread. */
     final Set<MainActivity> writers = new HashSet<>();

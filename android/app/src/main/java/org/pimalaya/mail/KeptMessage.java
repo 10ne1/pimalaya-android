@@ -208,6 +208,11 @@ public final class KeptMessage {
                 });
     }
 
+    /** Runs {@code then} once what was asked so far is done. */
+    void after(Runnable then) {
+        DISK.execute(then);
+    }
+
     private MessageCompose.Prefill load() throws IOException, JSONException {
         if (!file.isFile()) {
             return null;

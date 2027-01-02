@@ -26,7 +26,10 @@ use serde::Serialize;
 
 use crate::{
     error::BridgeError,
-    mail::{MAX_DEPTH, MessageAttachment, MessageBody, derivable, recipient::Recipient},
+    mail::{
+        MAX_DEPTH, MessageAttachment, MessageBody, MessagePicture, derivable, files, part,
+        recipient::Recipient,
+    },
     offline::{summary::SummaryJson, wire::sorted},
 };
 
@@ -44,28 +47,42 @@ pub fn parse(raw: &[u8]) -> Result<MessageBody, BridgeError> {
     let once = first_occurrences(raw);
     let cst = tree(&once, None);
     let root = &cst.root;
-    let lists = root.body_lists();
     let parts = attachments::parts(raw);
 
     let from = root.header::<FROM>();
     let sender = from.as_ref().and_then(MimeAddressList::first);
 
-    // NOTE: the HTML list holds the text part of a text-only message (RFC
-    // 8621 section 4.1.4), which the reader would sandbox in a web view for
-    // nothing.
-    let html = lists
-        .html
-        .first()
-        .filter(|part| part.content_type().is("text", "html"))
-        .and_then(|part| part.text())
-        .map(Cow::into_owned);
-    let (kind, body) = match html {
-        Some(html) => ("html", html),
-        None => match lists.text.first().and_then(|part| part.text()) {
-            Some(text) => ("plain", text.into_owned()),
-            None => ("", String::new()),
-        },
+    let text = shown(root);
+    let kind = match text {
+        Some(part) if part.content_type().is("text", "html") => "html",
+        Some(_) => "plain",
+        None => "",
     };
+    let body = text
+        .and_then(MimeEntity::text)
+        .map(Cow::into_owned)
+        .unwrap_or_default();
+
+    let html = if kind == "html" { body.as_str() } else { "" };
+    let mut inline = Vec::new();
+    let mut pictures = Vec::new();
+    for file in files::held(root, &parts.attachments, html) {
+        let said = part::said(file.part);
+        if let Some(cid) = file.cid {
+            pictures.push(MessagePicture {
+                cid,
+                mime: said.mime,
+                part: file.section,
+            });
+        } else if !file.listed {
+            inline.push(MessageAttachment {
+                name: said.name,
+                mime: said.mime,
+                size: said.size as u64,
+                part: file.section,
+            });
+        }
+    }
 
     Ok(MessageBody {
         subject: root.header::<SUBJECT>().unwrap_or_default(),
@@ -88,7 +105,26 @@ pub fn parse(raw: &[u8]) -> Result<MessageBody, BridgeError> {
         body,
         attachments: listed(parts.attachments),
         attachment_mark: parts.attachment,
+        inline,
+        pictures,
     })
+}
+
+/// The part whose text a reader shows, [`None`] for a message of files alone.
+pub fn shown<'t, 'a>(root: &'t MimeEntity<'a>) -> Option<&'t MimeEntity<'a>> {
+    let lists = root.body_lists();
+    let readable = |part: &&'t MimeEntity<'a>| part.text().is_some();
+    // NOTE: the HTML list holds the text part of a text-only message (RFC
+    // 8621 section 4.1.4), which the reader would sandbox in a web view for
+    // nothing; and either list a picture standing before the text.
+    let first = |list: Vec<&'t MimeEntity<'a>>| {
+        list.into_iter()
+            .find(|part| part.content_type().is_top("text"))
+            .filter(readable)
+    };
+    first(lists.html)
+        .filter(|part| part.content_type().is("text", "html"))
+        .or_else(|| first(lists.text))
 }
 
 /// The tree of a message as STORAGE Annex A.1 reads its entities, from
@@ -99,7 +135,7 @@ pub fn parse(raw: &[u8]) -> Result<MessageBody, BridgeError> {
 /// message's own is, the line break the message ends with is the missing
 /// delimiter's, and the tree is read without it. `entities` bounds the
 /// parse, [`None`] for mime-rs's own bound.
-fn tree(once: &[u8], entities: Option<usize>) -> MimeCst<'_> {
+pub fn tree(once: &[u8], entities: Option<usize>) -> MimeCst<'_> {
     let opts = || MimeParseOptions {
         max_entities: entities,
         ..Default::default()
@@ -155,7 +191,7 @@ pub fn write_part(raw: &[u8], section: &str, out: &mut impl Write) -> Result<usi
     let cst = tree(&once, Some(usize::MAX));
     let part = sections(&cst.root)
         .into_iter()
-        .find_map(|(part, held)| (held == section).then_some(part))
+        .find_map(|held| (held.number == section).then_some(held.part))
         .ok_or_else(|| BridgeError::from(format!("No part {section} in the message")))?;
     let bytes = decoded(part);
     out.write_all(&bytes)
@@ -168,7 +204,8 @@ pub fn write_part(raw: &[u8], section: &str, out: &mut impl Write) -> Result<usi
 /// change a text file's bytes.
 ///
 /// A nested message the parse split is its bytes again, as RFC 2046
-/// section 5.2.1 leaves such a part unencoded.
+/// section 5.2.1 leaves such a part unencoded, and a multipart disposed as one
+/// file its own, header block included, which reads as a message.
 pub fn decoded<'e>(part: &'e MimeEntity<'_>) -> Cow<'e, [u8]> {
     part.decoded()
         .or_else(|| {
@@ -176,35 +213,52 @@ pub fn decoded<'e>(part: &'e MimeEntity<'_>) -> Cow<'e, [u8]> {
                 .message()
                 .map(|message| Cow::Owned(message.to_bytes()))
         })
-        .unwrap_or_default()
+        .unwrap_or_else(|| Cow::Owned(part.to_bytes()))
 }
 
-/// The IMAP section (RFC 3501 section 6.4.5) of every part, in document
-/// order.
+/// One part of a message and where it stands.
+pub struct Section<'t, 'a> {
+    /// The part itself.
+    pub part: &'t MimeEntity<'a>,
+    /// Its IMAP section (RFC 3501 section 6.4.5).
+    pub number: String,
+    /// The multipart holding it and its place there, from 1.
+    pub parent: Option<(&'t MimeEntity<'a>, usize)>,
+}
+
+/// Every part with its IMAP section, in document order.
 ///
 /// A single-part body is `1`, a multipart's children count from 1 under it;
 /// a nested message is one part. Walked on a stack, at most [`MAX_DEPTH`].
-fn sections<'t, 'a>(root: &'t MimeEntity<'a>) -> Vec<(&'t MimeEntity<'a>, String)> {
+pub fn sections<'t, 'a>(root: &'t MimeEntity<'a>) -> Vec<Section<'t, 'a>> {
     let Some(multipart) = root.body.multipart() else {
-        return vec![(root, String::from("1"))];
+        return vec![Section {
+            part: root,
+            number: String::from("1"),
+            parent: None,
+        }];
     };
 
-    // NOTE: each level holds the children it numbers, how many of them
-    // are numbered, and the prefix they are numbered under.
+    // NOTE: each level holds its multipart, the children it numbers, how many
+    // of them are numbered, and the prefix they are numbered under.
     let mut sections = Vec::new();
-    let mut levels = vec![(multipart.parts.iter(), 0, String::new())];
-    while let Some((children, numbered, prefix)) = levels.last_mut() {
+    let mut levels = vec![(root, multipart.parts.iter(), 0, String::new())];
+    while let Some((parent, children, numbered, prefix)) = levels.last_mut() {
         let Some(part) = children.next() else {
             levels.pop();
             continue;
         };
         *numbered += 1;
-        let section = format!("{prefix}{numbered}");
-        sections.push((&part.entity, section.clone()));
+        let number = format!("{prefix}{numbered}");
+        sections.push(Section {
+            part: &part.entity,
+            number: number.clone(),
+            parent: Some((*parent, *numbered)),
+        });
         if levels.len() < MAX_DEPTH
             && let Some(nested) = part.entity.body.multipart()
         {
-            levels.push((nested.parts.iter(), 0, format!("{section}.")));
+            levels.push((&part.entity, nested.parts.iter(), 0, format!("{number}.")));
         }
     }
     sections

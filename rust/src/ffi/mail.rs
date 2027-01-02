@@ -13,6 +13,7 @@
 use std::{
     fs::{self, File},
     io::{self, Write},
+    mem,
     path::Path,
 };
 
@@ -31,7 +32,8 @@ use crate::{
     ffi::{ErrorReply, error_json, host::JniHost, parse_account, parse_url, read_string},
     mail::{
         compose::{self, Draft},
-        draft,
+        draft::{self, Attached},
+        files,
         listing::{Floor, MailRequest, Named},
         markdown, part, read,
         session::{
@@ -698,6 +700,31 @@ pub extern "system" fn Java_org_pimalaya_client_Native_reopenDraft<'local>(
     .resolve::<ErrorReply>()
 }
 
+/// `Native.forwardFiles`: the files of the stored message in file `source`,
+/// its bytes hashing to `hash`, as the message forwarding it takes them
+/// ([`files::forwarded`]), written as parts into the directory `dir`.
+///
+/// Returns `{attachments}`, each `{name, mime, size, path}`, or `{error,
+/// failing: true}` for bytes failing the name.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_forwardFiles<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    source: JString<'local>,
+    hash: JString<'local>,
+    dir: JString<'local>,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let source = read_string(env, &source);
+        let hash = read_string(env, &hash);
+        let dir = read_string(env, &dir);
+        let json = forward_stored(&source, &hash, Path::new(&dir));
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
 /// `Native.composeMessage`: one draft to the RFC 5322 message an outbox holds,
 /// written to the file `target`, its files read from the parts it names.
 ///
@@ -1024,6 +1051,34 @@ fn reopen_stored(source: &str, dir: &Path) -> Result<String, BridgeError> {
         file.path = path.to_string_lossy().into_owned();
     }
     to_string(&fields).map_err(|err| err.to_string().into())
+}
+
+/// The reply of `forwardFiles`.
+#[derive(Serialize)]
+struct FilesReply {
+    attachments: Vec<Attached>,
+}
+
+/// The reply of `forwardFiles`, each file's part under its number in `dir`.
+fn forward_stored(source: &str, hash: &str, dir: &Path) -> String {
+    let raw = match stored(source, hash) {
+        Ok(raw) => raw,
+        Err(reply) => return reply,
+    };
+    let mut attachments = Vec::new();
+    let written = files::forwarded(&raw, |mut file| {
+        let path = dir.join(attachments.len().to_string());
+        write_synced(&path, &mem::take(&mut file.part))?;
+        file.path = path.to_string_lossy().into_owned();
+        attachments.push(file);
+        Ok(())
+    });
+    match written {
+        Ok(()) => {
+            to_string(&FilesReply { attachments }).unwrap_or_else(|err| error_json(err.to_string()))
+        }
+        Err(err) => error_json(err),
+    }
 }
 
 /// Writes a file and flushes it to the disk, so that what names it after

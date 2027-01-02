@@ -2,7 +2,10 @@ package org.pimalaya.mail;
 
 import android.content.Context;
 
+import org.pimalaya.client.ReopenedDraft;
+
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -39,6 +42,15 @@ final class ComposeFiles {
      * @param size its size in octets, not encoded
      */
     record Part(File part, String name, String mime, long size) {}
+
+    /** The files the bridge wrote as parts. */
+    static List<Part> parts(List<ReopenedDraft.Attached> written) {
+        List<Part> parts = new ArrayList<>();
+        for (ReopenedDraft.Attached file : written) {
+            parts.add(new Part(new File(file.path()), file.name(), file.mime(), file.size()));
+        }
+        return List.copyOf(parts);
+    }
 
     /** A directory for one more message, not made yet. */
     File fresh() {

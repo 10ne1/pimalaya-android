@@ -90,6 +90,10 @@ public final class MessageCompose {
 
         MessageCompose screen;
         Runnable then;
+
+        /** Run in place of {@link #then} for one that failed. */
+        Runnable stuck;
+
         boolean done;
         Exception failure;
 
@@ -107,12 +111,14 @@ public final class MessageCompose {
                 boolean quiet,
                 Prefill message,
                 boolean uploads,
-                Runnable then) {
+                Runnable then,
+                Runnable stuck) {
             this.screen = screen;
             this.quiet = quiet;
             this.message = message;
             this.uploads = uploads;
             this.then = then;
+            this.stuck = stuck;
         }
     }
 
@@ -160,6 +166,12 @@ public final class MessageCompose {
     /** Whether a failure to autosave this message was told, once being enough. */
     private boolean autosaveFailed;
 
+    /** Who sends a message, being asked; null for nothing. */
+    private AlertDialog senders;
+
+    /** Whether the message a crash left is still on its way to the drafts. */
+    private boolean recovering;
+
     /** Whether the app is off the screen, where Android shows no toast. */
     private boolean away;
 
@@ -178,6 +190,12 @@ public final class MessageCompose {
 
     /** Told when the composer starts or stops writing a message; set by the host. */
     public Consumer<Boolean> onWriting = writing -> {};
+
+    /** Told when a message may be opened that had to wait; set by the host. */
+    public Runnable onFree = () -> {};
+
+    /** Takes what covers the composer off the screen; set by the host. */
+    public Runnable uncover = () -> {};
 
     /** The reader, which stages the parent's answered marker. */
     private final MessageView messageView;
@@ -250,6 +268,12 @@ public final class MessageCompose {
 
         /** The files it goes with, in order; never changed in place. */
         List<ComposeFiles.Part> attachments = List.of();
+
+        /** Files another app shared, copied in once it is open. */
+        List<Uri> shared = List.of();
+
+        /** Whether {@link #body} is text as it reads, in a rich message too. */
+        boolean literal;
 
         /** Its files as composing takes them. */
         List<String> paths() {
@@ -363,16 +387,60 @@ public final class MessageCompose {
 
     /** Opens the composer filled, a message still open in it settled first. */
     void open(Prefill prefill) {
+        Runnable gone = () -> drop(prefill.dir);
+        open(prefill, () -> {}, gone, gone);
+    }
+
+    /**
+     * Opens the composer filled, {@code opened} run as it does, or {@code
+     * gone} once it is not to, its writer going on with the one before; {@code
+     * stuck} when that one could not be saved, so nothing is decided.
+     */
+    private void open(Prefill prefill, Runnable opened, Runnable gone, Runnable stuck) {
         if (writing) {
             settle(
                     screen -> {
                         screen.letGo();
-                        screen.choose(prefill);
+                        screen.choose(prefill, opened, gone);
                     },
-                    () -> SAVES.execute(() -> ComposeFiles.drop(prefill.dir)));
+                    gone,
+                    stuck);
         } else {
-            choose(prefill);
+            choose(prefill, opened, gone);
         }
+    }
+
+    /**
+     * Opens what another app handed over, {@code taken} run once it is open or
+     * turned down; nothing while the composer is not free, to be asked again
+     * ({@link #onFree}).
+     */
+    public void take(Incoming incoming, Runnable taken) {
+        boolean asking =
+                question != null && question.isShowing() || senders != null && senders.isShowing();
+        if (recovering || asking || busy && (quiet == null || quiet.sends)) {
+            return;
+        }
+        open(
+                incoming.message(),
+                () -> {
+                    taken.run();
+                    if (incoming.refused() > 0) {
+                        host.toast(
+                                host.getResources()
+                                        .getQuantityString(
+                                                R.plurals.compose_shared_refused,
+                                                incoming.refused(),
+                                                incoming.refused()));
+                    }
+                },
+                taken,
+                () -> {});
+    }
+
+    /** Deletes a message's files, after any save under way. */
+    static void drop(File dir) {
+        SAVES.execute(() -> ComposeFiles.drop(dir));
     }
 
     /**
@@ -386,7 +454,7 @@ public final class MessageCompose {
                 message -> {
                     if (host.screen != Panels.MAIL) {
                         if (message != null) {
-                            SAVES.execute(() -> ComposeFiles.drop(message.dir));
+                            drop(message.dir);
                         }
                         return;
                     }
@@ -413,6 +481,7 @@ public final class MessageCompose {
      */
     public void recoverUnsent() {
         List<File> left = new ComposeFiles(host).left();
+        recovering = true;
         SAVES.execute(
                 () -> {
                     kept.recover(
@@ -430,6 +499,15 @@ public final class MessageCompose {
                                                 }
                                             }));
                     kept.sweep(left);
+                    // NOTE: what another app shared waits: it would be kept in
+                    // the very file the message is read from.
+                    kept.after(
+                            () ->
+                                    host.postAlive(
+                                            () -> {
+                                                recovering = false;
+                                                onFree.run();
+                                            }));
                 });
     }
 
@@ -451,7 +529,7 @@ public final class MessageCompose {
             active = saving;
         }
         if (untyped != null) {
-            choose(untyped);
+            choose(untyped, () -> {}, () -> {});
             attachSave(active);
             return;
         }
@@ -475,6 +553,7 @@ public final class MessageCompose {
                 saving = active;
                 active.screen = this;
                 active.then = this::keep;
+                active.stuck = () -> {};
             }
         }
         if (done) {
@@ -508,6 +587,7 @@ public final class MessageCompose {
             }
             keptContent = null;
             keep();
+            save.stuck.run();
             if (asked != null) {
                 asked.accept(this);
             }
@@ -550,15 +630,16 @@ public final class MessageCompose {
         if (!unsent.parentId.isEmpty()) {
             unsent.parent = parts.mail().message(unsent.parentCollection, unsent.parentId);
         }
-        choose(unsent);
+        choose(unsent, () -> {}, () -> {});
     }
 
     /**
      * Opens the composer on the prefill's account when it can send.
      *
      * <p>Otherwise asks which account sends when several, taking the only one.
+     * Runs {@code opened} as it opens, {@code gone} when it does not.
      */
-    private void choose(Prefill prefill) {
+    private void choose(Prefill prefill, Runnable opened, Runnable gone) {
         List<AccountEntry> accounts = new ArrayList<>();
         for (AccountEntry candidate : parts.store().accountsFor(PimDomain.MAIL)) {
             // NOTE: an account with nowhere to submit is not offered rather
@@ -575,10 +656,12 @@ public final class MessageCompose {
 
         if (accounts.isEmpty()) {
             host.toast(host.getString(R.string.compose_no_account));
+            gone.run();
             return;
         }
         for (AccountEntry candidate : accounts) {
             if (candidate.email.equals(prefill.from)) {
+                opened.run();
                 open(candidate, prefill);
                 return;
             }
@@ -588,16 +671,22 @@ public final class MessageCompose {
         prefill.stored = false;
         prefill.autosaved = false;
         if (accounts.size() == 1) {
+            opened.run();
             open(accounts.get(0), prefill);
             return;
         }
 
-        Picker.one(
-                host,
-                R.string.compose_from_title,
-                accounts,
-                candidate -> candidate.email,
-                picked -> open(picked, prefill));
+        senders =
+                Picker.one(
+                        host,
+                        R.string.compose_from_title,
+                        accounts,
+                        candidate -> candidate.email,
+                        picked -> {
+                            opened.run();
+                            open(picked, prefill);
+                        });
+        senders.setOnCancelListener(dialog -> gone.run());
     }
 
     /** Opens the composer on one account, filled with the prefill. */
@@ -615,7 +704,11 @@ public final class MessageCompose {
         attachments.open(prefill);
         MarkdownField body = body();
         boolean rich = prefill.rich != null ? prefill.rich : ComposeFormat.rich(host, account.email);
-        body.open(prefill.body, rich);
+        if (prefill.literal) {
+            body.openText(prefill.body, rich);
+        } else {
+            body.open(prefill.body, rich);
+        }
         formatBar();
         loaded = body.markdown();
         // NOTE: the caret above a quote, where a reply is written.
@@ -623,6 +716,7 @@ public final class MessageCompose {
 
         copies(!prefill.cc.isEmpty() || !prefill.bcc.isEmpty());
         host.findViewById(R.id.compose_copies).setOnClickListener(view -> copies(true));
+        uncover.run();
         host.show(Panels.COMPOSE);
 
         keptContent = null;
@@ -636,6 +730,7 @@ public final class MessageCompose {
         busy(false);
         write();
         autosaveLater();
+        attachments.add(prefill.shared);
     }
 
     /** Whether a message is open, to be opened again on a screen made anew. */
@@ -663,7 +758,7 @@ public final class MessageCompose {
         pause();
         uploadDrafts();
         kept.drop();
-        SAVES.execute(() -> ComposeFiles.drop(dir));
+        drop(dir);
     }
 
     /** Stops keeping what is typed; what is kept stays. */
@@ -699,7 +794,7 @@ public final class MessageCompose {
         }
         Prefill message = typed();
         if (!message.isBlank() && drafts.keeps(account.email)) {
-            save(true, message, this::keep);
+            save(true, message, this::keep, () -> {});
         }
     }
 
@@ -855,6 +950,9 @@ public final class MessageCompose {
         if (away && !attachments.isPicking() && !attachments.isAdding()) {
             autosave();
         }
+        if (!attachments.isAdding()) {
+            onFree.run();
+        }
     }
 
     /** Whether a file is still being added, telling its writer to wait. */
@@ -876,17 +974,17 @@ public final class MessageCompose {
 
     /** Leaves the composer, asking whether to save when there is anything to. */
     public void close() {
-        settle(MessageCompose::leave, () -> {});
+        settle(MessageCompose::leave, () -> {}, () -> {});
     }
 
     /**
      * Goes on with {@code then} once the open message may go: at once when it
      * is as it was opened or saved, by an autosave too, else as its writer
      * answers, saved to the drafts, let go, or, cancelled, not at all, which
-     * is {@code stay}.
+     * is {@code stay}; {@code stuck} when it was to be saved and could not.
      */
-    private void settle(Consumer<MessageCompose> then, Runnable stay) {
-        if (waits(screen -> screen.settle(then, stay))) {
+    private void settle(Consumer<MessageCompose> then, Runnable stay, Runnable stuck) {
+        if (waits(screen -> screen.settle(then, stay, stuck))) {
             return;
         }
         if (untouched()) {
@@ -907,7 +1005,7 @@ public final class MessageCompose {
             ask.setMessage(R.string.compose_draft_kept);
         }
         ask.setTitle(R.string.compose_draft_ask)
-                .setPositiveButton(R.string.compose_draft_yes, (dialog, which) -> save(() -> then.accept(this)))
+                .setPositiveButton(R.string.compose_draft_yes, (dialog, which) -> save(() -> then.accept(this), stuck))
                 .setNeutralButton(R.string.compose_draft_no, (dialog, which) -> then.accept(this));
         question = ask.show();
     }
@@ -917,7 +1015,7 @@ public final class MessageCompose {
         if (account == null || waits(MessageCompose::saveDraft) || !savable(untouched())) {
             return;
         }
-        save(this::keep);
+        save(this::keep, () -> {});
     }
 
     /** Whether a save has anything new to store. */
@@ -972,19 +1070,23 @@ public final class MessageCompose {
         save.setAlpha(save.isEnabled() ? 1f : 0.4f);
     }
 
-    /** Saves the message to the drafts, then goes on with {@code then}. */
-    private void save(Runnable then) {
+    /**
+     * Saves the message to the drafts, then goes on with {@code then}, or with
+     * {@code stuck} when it cannot be.
+     */
+    private void save(Runnable then, Runnable stuck) {
         if (awaitsFiles()) {
+            stuck.run();
             return;
         }
-        save(false, typed(), then);
+        save(false, typed(), then, stuck);
     }
 
     /** Saves {@code message}, {@code quiet} when nobody asked for it. */
-    private void save(boolean quiet, Prefill message, Runnable then) {
+    private void save(boolean quiet, Prefill message, Runnable then, Runnable stuck) {
         boolean uploads = account.server(PimDomain.MAIL).info().filesDrafts();
         keep();
-        InFlight current = new InFlight(this, quiet, message, uploads, then);
+        InFlight current = new InFlight(this, quiet, message, uploads, then, stuck);
         synchronized (SAVE_LOCK) {
             saving = current;
         }
@@ -1100,6 +1202,9 @@ public final class MessageCompose {
         this.busy = busy;
         host.setSending(busy);
         showState();
+        if (!busy) {
+            host.main.post(onFree);
+        }
     }
 
     /** Leaves the composer, nothing of the message being kept. */
@@ -1209,7 +1314,7 @@ public final class MessageCompose {
                                 .queue(draft, id);
                         kept.drop();
                         drafts.remove(sent);
-                        SAVES.execute(() -> ComposeFiles.drop(sent.dir));
+                        drop(sent.dir);
                         if (wait && waiting != null) {
                             List<Recipient> to = Recipient.parse(draft.to());
                             waiting.sent(

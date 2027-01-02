@@ -435,6 +435,10 @@
         <item quantity="one">Supprimer ce message ?</item>
         <item quantity="other">Supprimer ces %d messages ?</item>
     </plurals>
+    <plurals name="compose_shared_refused">
+        <item quantity="one">Un fichier n\'a pas été ajouté : l\'application qui le partage ne peut pas le partager avec celle-ci</item>
+        <item quantity="other">%d fichiers n\'ont pas été ajoutés : l\'application qui les partage ne peut pas les partager avec celle-ci</item>
+    </plurals>
     <plurals name="drafts_delete_confirm">
         <item quantity="one">Supprimer ce brouillon ?</item>
         <item quantity="other">Supprimer ces %d brouillons ?</item>

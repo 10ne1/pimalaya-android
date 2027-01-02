@@ -42,6 +42,16 @@ const BYTES: (&str, &str) = ("application", "octet-stream");
 /// section 5.2.1, RFC 2045 section 6.4), so a file of such a type goes as
 /// plain bytes, its name telling what it is.
 pub fn file(name: &str, media_type: &str, content: Vec<u8>) -> Result<Vec<u8>, BridgeError> {
+    text_file(name, media_type, None, content)
+}
+
+/// [`file`], of a text whose `charset` is known.
+pub fn text_file(
+    name: &str,
+    media_type: &str,
+    charset: Option<String>,
+    content: Vec<u8>,
+) -> Result<Vec<u8>, BridgeError> {
     let (top, sub) = media_type
         .split_once('/')
         .filter(|(top, sub)| token(top) && token(sub))
@@ -70,7 +80,13 @@ pub fn file(name: &str, media_type: &str, content: Vec<u8>) -> Result<Vec<u8>, B
                 MimeHeaderValue::ContentType(MimeContentType {
                     top: top.into(),
                     sub: sub.into(),
-                    params: Vec::new(),
+                    params: charset
+                        .into_iter()
+                        .map(|value| MimeParam {
+                            name: "charset".into(),
+                            value,
+                        })
+                        .collect(),
                 }),
             ),
             known(

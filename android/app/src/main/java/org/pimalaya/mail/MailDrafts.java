@@ -15,7 +15,6 @@ import org.pimalaya.pimdir.PimdirSummary;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -166,13 +165,7 @@ final class MailDrafts {
         message.draftCollection = draft.collection;
         message.draftId = draft.id;
         message.savedAt = draft.stamp;
-        List<ComposeFiles.Part> attachments = new ArrayList<>();
-        for (ReopenedDraft.Attached file : read.attachments()) {
-            attachments.add(
-                    new ComposeFiles.Part(
-                            new File(file.path()), file.name(), file.mime(), file.size()));
-        }
-        message.attachments = List.copyOf(attachments);
+        message.attachments = ComposeFiles.parts(read.attachments());
         return message;
     }
 
