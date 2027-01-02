@@ -2,8 +2,11 @@ package org.pimalaya.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
+import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -25,7 +28,7 @@ public class ChipFieldTest {
 
     @Before
     public void show() {
-        Activity activity = Robolectric.buildActivity(Activity.class).get();
+        Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
         activity.setTheme(R.style.AppTheme);
         LinearLayout page = new LinearLayout(activity);
         elsewhere = new EditText(activity);
@@ -61,6 +64,33 @@ public class ChipFieldTest {
 
         elsewhere.requestFocus();
         assertEquals(idle, lay());
+    }
+
+    /** A chip too long for the line, or the last of several, leaves room to press. */
+    @Test
+    public void besideAFullLineAPressStillOpensOne() {
+        for (String full : new String[] {LONG.repeat(5), "ann@example.org, " + LONG + LONG}) {
+            field.set(full);
+            lay();
+            int chips = field.entries().size();
+            assertEquals("hidden while it is a stub", 0f, input().getAlpha(), 0f);
+
+            press(width - 10, field.getHeight() - 20);
+            assertEquals("chips kept", chips, field.entries().size());
+            assertTrue(input().hasFocus());
+            lay();
+            assertEquals(1f, input().getAlpha(), 0f);
+            elsewhere.requestFocus();
+        }
+    }
+
+    private void press(float x, float y) {
+        for (int action : new int[] {MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(0, 10, action, x, y, 0);
+            field.dispatchTouchEvent(event);
+            event.recycle();
+        }
+        shadowOf(Looper.getMainLooper()).idle();
     }
 
     @Test

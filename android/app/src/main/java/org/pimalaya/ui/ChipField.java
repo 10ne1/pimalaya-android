@@ -36,6 +36,9 @@ public final class ChipField extends ViewGroup {
 
     private static final int GAP_DP = 4;
 
+    /** What chips leave free of a line, to press for the input: they go when pressed. */
+    private static final int PRESS_DP = 40;
+
     private final EditText input;
 
     /** The chips' entries; a recipient as its field spells it. */
@@ -281,10 +284,10 @@ public final class ChipField extends ViewGroup {
             if (last) {
                 // NOTE: the input takes what the line has left, or a line
                 // of its own when that is too narrow to type in. Idle, it
-                // takes none, but a pixel, without which it gets no focus.
+                // takes none, unseen in what the chips leave it.
                 int left = width - x;
-                if (left < dp(INPUT_MIN_DP) && x > 0 && idle()) {
-                    left = Math.max(1, left);
+                if (folds(x, width)) {
+                    left = Math.max(0, left);
                 } else if (left < dp(INPUT_MIN_DP)) {
                     x = 0;
                     y += line + gap;
@@ -296,9 +299,9 @@ public final class ChipField extends ViewGroup {
                         MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
             } else {
                 child.measure(
-                        MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST),
+                        MeasureSpec.makeMeasureSpec(chipLine(width), MeasureSpec.AT_MOST),
                         MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
-                if (x > 0 && x + child.getMeasuredWidth() > width) {
+                if (wraps(index, x, width)) {
                     x = 0;
                     y += line + gap;
                     line = 0;
@@ -330,7 +333,9 @@ public final class ChipField extends ViewGroup {
                 y += lineHeights[row] + gap;
                 row++;
             }
-            x = Math.min(x, width - childWidth);
+            if (child == input) {
+                input.setAlpha(folds(x, width) ? 0 : 1);
+            }
             int offset = (lineHeights[row] - child.getMeasuredHeight()) / 2;
             int childLeft = getPaddingLeft() + x;
             int childTop = getPaddingTop() + y + offset;
@@ -348,10 +353,22 @@ public final class ChipField extends ViewGroup {
         return input.length() == 0 && !input.hasFocus();
     }
 
+    /** Whether the input is left the end of the chips' line, too narrow to type in. */
+    private boolean folds(int x, int width) {
+        return idle() && x > 0 && width - x < dp(INPUT_MIN_DP);
+    }
+
+    /** What a line holds of chips. */
+    private int chipLine(int width) {
+        return Math.max(0, width - dp(PRESS_DP));
+    }
+
     /** Whether a child starts a line, {@code x} being where the last ended. */
     private boolean wraps(int index, int x, int width) {
-        boolean folded = index == getChildCount() - 1 && idle();
-        return !folded && x > 0 && x + getChildAt(index).getMeasuredWidth() > width;
+        boolean last = index == getChildCount() - 1;
+        return x > 0
+                && !(last && folds(x, width))
+                && x + getChildAt(index).getMeasuredWidth() > (last ? width : chipLine(width));
     }
 
     /** The height of each line, in the order they are laid out. */
