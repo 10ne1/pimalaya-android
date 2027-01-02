@@ -11,6 +11,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.TextView;
 
@@ -128,8 +129,15 @@ public final class ChipField extends ViewGroup {
                     if (!focused) {
                         commit(input.getText().toString());
                     }
+                    requestLayout();
                 });
-        setOnClickListener(view -> focus());
+        setOnClickListener(
+                view -> {
+                    focus();
+                    getContext()
+                            .getSystemService(InputMethodManager.class)
+                            .showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+                });
     }
 
     /**
@@ -272,9 +280,12 @@ public final class ChipField extends ViewGroup {
             boolean last = index == getChildCount() - 1;
             if (last) {
                 // NOTE: the input takes what the line has left, or a line
-                // of its own when that is too narrow to type in.
+                // of its own when that is too narrow to type in. Idle, it
+                // takes none, but a pixel, without which it gets no focus.
                 int left = width - x;
-                if (left < dp(INPUT_MIN_DP)) {
+                if (left < dp(INPUT_MIN_DP) && x > 0 && idle()) {
+                    left = Math.max(1, left);
+                } else if (left < dp(INPUT_MIN_DP)) {
                     x = 0;
                     y += line + gap;
                     line = 0;
@@ -314,11 +325,12 @@ public final class ChipField extends ViewGroup {
         for (int index = 0; index < getChildCount(); index++) {
             View child = getChildAt(index);
             int childWidth = child.getMeasuredWidth();
-            if (x > 0 && x + childWidth > width) {
+            if (wraps(index, x, width)) {
                 x = 0;
                 y += lineHeights[row] + gap;
                 row++;
             }
+            x = Math.min(x, width - childWidth);
             int offset = (lineHeights[row] - child.getMeasuredHeight()) / 2;
             int childLeft = getPaddingLeft() + x;
             int childTop = getPaddingTop() + y + offset;
@@ -331,6 +343,17 @@ public final class ChipField extends ViewGroup {
         }
     }
 
+    /** Whether nobody types in the input, and nothing is in it. */
+    private boolean idle() {
+        return input.length() == 0 && !input.hasFocus();
+    }
+
+    /** Whether a child starts a line, {@code x} being where the last ended. */
+    private boolean wraps(int index, int x, int width) {
+        boolean folded = index == getChildCount() - 1 && idle();
+        return !folded && x > 0 && x + getChildAt(index).getMeasuredWidth() > width;
+    }
+
     /** The height of each line, in the order they are laid out. */
     private int[] lineHeights(int width, int gap) {
         List<Integer> heights = new ArrayList<>();
@@ -338,7 +361,7 @@ public final class ChipField extends ViewGroup {
         int line = 0;
         for (int index = 0; index < getChildCount(); index++) {
             View child = getChildAt(index);
-            if (x > 0 && x + child.getMeasuredWidth() > width) {
+            if (wraps(index, x, width)) {
                 heights.add(line);
                 x = 0;
                 line = 0;
