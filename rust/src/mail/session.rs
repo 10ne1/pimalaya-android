@@ -406,6 +406,23 @@ impl<H: Host> Mail<'_, '_, H> {
         }
     }
 
+    /// The name the server keeps for `sender`, which JMAP alone has one of
+    /// for an app to read; empty elsewhere, nothing being asked.
+    pub fn sender_name(&mut self, sender: &str) -> Result<String, BridgeError> {
+        match self.session.kind {
+            MailKind::Jmap(_) => {
+                let url = self.session.jmap_url()?;
+                Jmap {
+                    client: self.client,
+                    session_url: url,
+                    auth: self.session.auth(),
+                }
+                .sender_name(sender)
+            }
+            MailKind::Imap(_) | MailKind::Graph(_) | MailKind::Gmail(_) => Ok(String::new()),
+        }
+    }
+
     /// One page of a mailbox's listing.
     pub fn enumerate(
         &mut self,

@@ -1809,6 +1809,11 @@ public class UnsentMessageTest {
         assertEquals(JANE, from(host));
         host.compose.close();
 
+        SenderName.learn(context, JANE, "Jane");
+        host.compose.open();
+        assertEquals("the server's", "Jane <jane@example.org>", from(host));
+        host.compose.close();
+
         SenderName.set(context, JANE, "Doe, Jane");
         type(host);
         assertEquals("Doe, Jane <jane@example.org>", from(host));

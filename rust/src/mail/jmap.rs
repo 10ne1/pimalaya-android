@@ -599,6 +599,20 @@ impl<H: Host> Jmap<'_, H> {
 
         calls.send(composed, max_upload)
     }
+
+    /// The name the server keeps for the identity `sender` sends as
+    /// (RFC 8621 section 6), empty for none or with no submission offered.
+    pub fn sender_name(&mut self, sender: &str) -> Result<String, BridgeError> {
+        let mut calls = self.calls()?;
+        if !calls
+            .session
+            .capabilities
+            .contains_key(JMAP_SUBMISSION_CAPABILITY)
+        {
+            return Ok(String::new());
+        }
+        Ok(sender_name(&calls.identities()?, sender))
+    }
 }
 
 /// JMAP source reads: what a read of sources asks of the server.
@@ -765,6 +779,13 @@ fn sender_identity(identities: &[JmapIdentity], sender: &str) -> Result<String, 
         .ok_or_else(|| refused(format!("No identity of this account sends as {sender}")))
 }
 
+/// The name of the identity `sender` sends as, empty when none has one.
+fn sender_name(identities: &[JmapIdentity], sender: &str) -> String {
+    identity_for(identities, sender)
+        .map(|identity| identity.name.clone())
+        .unwrap_or_default()
+}
+
 /// What a send of `size` bytes as `identity` goes by, over the account's
 /// `(id, path, role)` mailboxes.
 ///
@@ -857,9 +878,7 @@ fn submission_args(
         _ => moved,
     };
     let filed = match &plan.sent {
-        Some(sent) => moved
-            .add_to_mailbox(sent)
-            .unset_keyword(JMAP_KEYWORD_DRAFT),
+        Some(sent) => moved.add_to_mailbox(sent).unset_keyword(JMAP_KEYWORD_DRAFT),
         None => JmapEmailPatch::default(),
     };
     JmapEmailSubmissionSetArgs {

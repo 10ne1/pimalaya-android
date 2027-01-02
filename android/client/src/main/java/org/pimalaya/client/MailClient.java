@@ -19,6 +19,17 @@ public class MailClient {
                         on(session, open -> Native.listMailboxes(open.transport(), open.handle()))));
     }
 
+    /** The name the server keeps for an address of the account (JMAP), or empty. */
+    public String senderName(MailSession session, String sender) {
+        return Replies.object(
+                        on(
+                                session,
+                                open ->
+                                        Native.senderName(
+                                                open.transport(), open.handle(), sender)))
+                .optString("name");
+    }
+
     /**
      * One page of a mailbox's listing, answering the engine's enumerate yield.
      *

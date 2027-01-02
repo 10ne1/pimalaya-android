@@ -357,7 +357,13 @@ fn a_submission_names_its_identity_its_blind_copy_and_files_in_sent() {
 
 #[test]
 fn an_account_with_no_sent_mailbox_keeps_no_copy() {
-    let args = submission_args(&plan(None), "email1", false, "jane@example.com", &recipients());
+    let args = submission_args(
+        &plan(None),
+        "email1",
+        false,
+        "jane@example.com",
+        &recipients(),
+    );
     let args = to_value(args).unwrap();
 
     assert_eq!(args["onSuccessDestroyEmail"], json!(["#s0"]));
@@ -376,6 +382,26 @@ fn a_wildcard_identity_sends_as_any_address_of_its_domain() {
         sender_identity(&identities(), "jane@example.com").unwrap(),
         "i1",
         "compared without case"
+    );
+}
+
+#[test]
+fn the_senders_name_is_its_identitys() {
+    let named = |id: &str, name: &str, email: &str| {
+        from_value::<JmapIdentity>(json!({ "id": id, "name": name, "email": email })).unwrap()
+    };
+    let identities = vec![
+        named("i0", "Somebody", "other@example.com"),
+        named("i1", "Jane Doe", "Jane@Example.com"),
+        named("i2", "Example", "*@example.com"),
+    ];
+
+    assert_eq!(sender_name(&identities, "jane@example.com"), "Jane Doe");
+    assert_eq!(sender_name(&identities, "bob@example.com"), "Example");
+    assert_eq!(sender_name(&identities, "jane@example.org"), "");
+    assert_eq!(
+        sender_name(&[named("i1", "", "jane@example.com")], "jane@example.com"),
+        ""
     );
 }
 

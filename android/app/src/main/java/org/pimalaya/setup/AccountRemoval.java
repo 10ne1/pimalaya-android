@@ -97,7 +97,7 @@ final class AccountRemoval {
         // filter no longer offers to hide.
         mail.forget(email);
         FirstSync.forget(context, email);
-        SenderName.set(context, email, "");
+        SenderName.forget(context, email);
         ComposeFormat.set(context, email, true);
         KeptMessage.forget(context, email);
         BackgroundCheck.forget(context, email);

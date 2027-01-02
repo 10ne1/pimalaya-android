@@ -856,7 +856,7 @@
     <string name="account_enable_note">Désactivé : rien ne se synchronise et les listes l\'ignorent. Ses données restent sur ce téléphone.</string>
     <string name="sender_name">Votre nom</string>
     <string name="sender_name_none">Non défini</string>
-    <string name="sender_name_message">Affiché aux destinataires à côté de votre adresse.</string>
+    <string name="sender_name_message">Affiché aux destinataires à côté de votre adresse. Laissé vide, c\'est le nom que votre serveur a pour vous, s\'il en a un.</string>
     <string name="mail_scope_title">Période synchronisée</string>
     <string name="mail_scope_message">Les e-mails plus anciens restent sur le serveur. Réduire la période libère de l\'espace immédiatement.</string>
     <string-array name="mail_scopes">

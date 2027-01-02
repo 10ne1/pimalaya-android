@@ -49,6 +49,7 @@ import org.pimalaya.mail.MailTally;
 import org.pimalaya.mail.MailWindow;
 import org.pimalaya.mail.Outbox;
 import org.pimalaya.mail.SendNews;
+import org.pimalaya.mail.SenderName;
 import org.pimalaya.mail.StepRun;
 import org.pimalaya.phone.PhoneMirror;
 import org.pimalaya.pimdir.DeletedItems;
@@ -1065,8 +1066,22 @@ public final class SyncPasses {
         }
         if (failure == null) {
             SyncStamps.mark(context, account.email);
+            learnName(account, session);
         }
         return failure;
+    }
+
+    /**
+     * Reads the name the account's server has for it ({@link SenderName}),
+     * which fails no pass: the one read before stays.
+     */
+    private void learnName(AccountEntry account, MailSession session) {
+        try {
+            SenderName.learn(
+                    context, account.email, clients.mail().senderName(session, account.email));
+        } catch (Exception error) {
+            Log.w("pimalaya", "sender name not read: " + AccountEntry.redacted(account.email), error);
+        }
     }
 
     /**
@@ -1211,6 +1226,7 @@ public final class SyncPasses {
             if (first) {
                 mailboxes = engine.mailboxes();
                 mail.replaceMailboxes(account.email, mailboxes);
+                learnName(account, session);
             } else {
                 mailboxes = new ArrayList<>();
                 for (PimdirCollections.Stored stored : mail.loadMailboxes(List.of(account.email))) {
