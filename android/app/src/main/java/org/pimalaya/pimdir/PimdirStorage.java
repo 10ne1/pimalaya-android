@@ -2934,15 +2934,21 @@ public final class PimdirStorage {
      * Where a tombstone moves to (SYNC §3), as its origin, or null.
      *
      * <p>Another collection holding a pending create of that identity (own or
-     * minted key), with that create's handle, in the same account.
+     * minted key), with that create's handle, in the same account; a store
+     * naming none in its collections holds one.
      */
     private JSONObject destinationOf(String engineCollection, String linkId)
             throws JSONException {
         Map<String, Object> values = new HashMap<>();
-        values.put("collection", collectionOf(engineCollection));
+        String collection = collectionOf(engineCollection);
+        values.put("collection", collection);
         values.put("source", sourceIn(engineCollection));
         values.put("link_id", linkId);
-        values.put("account", accountWide(engineCollection, null).get("account"));
+        values.put(
+                "account",
+                collection.indexOf(PimdirAccount.SEPARATOR) >= 0
+                        ? accountWide(engineCollection, null).get("account")
+                        : "");
         PimdirSql.Bound bound = PimdirSql.bind("DESTINATION_NEAR", values);
 
         SQLiteDatabase db = store.getReadableDatabase();
@@ -3194,16 +3200,6 @@ public final class PimdirStorage {
     /** Takes back one staged removal of {@link #removedElsewhere}. */
     public void putBack(String[] removed, String handle) {
         untombstone(store.getWritableDatabase(), removed[0], removed[1], SERVER, handle);
-    }
-
-    /**
-     * Whether two collections hold surely one message under {@code linkId}, not
-     * two stating one Message-ID: false where what they state cannot tell.
-     */
-    public boolean sameMessage(String engineCollection, String engineOther, String linkId) {
-        Map<String, Object> values = PimdirItems.key(collectionOf(engineCollection), linkId);
-        values.put("other", collectionOf(engineOther));
-        return one(store.getReadableDatabase(), "SAME_MESSAGE", values) != null;
     }
 
     /**

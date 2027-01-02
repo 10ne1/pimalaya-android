@@ -825,7 +825,9 @@ public final class MailEngine extends PimdirEngine {
      * Readies arrivals to land on the creates staged under their Message-ID.
      *
      * <p>A provider-filed sent copy takes the provider's markers; a move's
-     * target keeps the user's, which the landing pushes.
+     * target keeps the user's, which the landing pushes. Account-wide, a move
+     * keeps the server's id: an arrival of another is another message of that
+     * Message-ID, filed under a key of its own.
      */
     List<Named> nameByMessageId(String collection, List<Named> items) {
         if (items.isEmpty()) {
@@ -856,7 +858,19 @@ public final class MailEngine extends PimdirEngine {
                 named.add(item);
                 continue;
             }
-            PimdirStorage.PendingCreate create = creates.remove(messageId);
+            PimdirStorage.PendingCreate create = creates.get(messageId);
+            if (create != null && accountWide()) {
+                String[] from;
+                synchronized (locks.store) {
+                    from = offline.moveSourceOf(collection, create.linkId);
+                }
+                boolean known = from != null && PimdirStorage.nameOf(from[1]).equals(from[1]);
+                if (known && !from[1].equals(item.handle())) {
+                    named.add(item.linked("dup:" + create.linkId + "#" + item.handle()));
+                    continue;
+                }
+            }
+            creates.remove(messageId);
             boolean restamped = false;
             if (create == null) {
                 // NOTE: a provider that stamped a Message-ID of its own on

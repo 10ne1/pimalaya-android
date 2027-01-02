@@ -140,6 +140,7 @@ public final class MailStager extends Stager {
             mail().baseBody(message.collection, message.id);
         }
         if (from == null) {
+            giveWay(message, target);
             mutateMove(
                     message.collection, offline.handleFor(message.collection, message.id), target);
             return;
@@ -154,6 +155,20 @@ public final class MailStager extends Stager {
         for (String[] copy : copies) {
             if (marked != null) {
                 mutateFlags(copy[0], from[1], marked);
+            }
+        }
+    }
+
+    /**
+     * Drops the row of a move {@code target}'s server took and has not listed,
+     * before another message under its key moves there, or its other copy. The
+     * next listing names what the target holds by the server's ids; of two rows
+     * under one key, it would leave one that nothing lands.
+     */
+    private void giveWay(MailStore.StoredMessage message, String target) {
+        synchronized (locks.store) {
+            if (accountWide(message.collection) && offline.isDelivered(target, message.id)) {
+                offline.withdrawCreate(target, message.id);
             }
         }
     }
@@ -220,8 +235,7 @@ public final class MailStager extends Stager {
      * Whether this message is in {@code target} already or on its way there from
      * another mailbox, on an account listed account-wide, where its copies are
      * one message: it only leaves this one. A second move would take the place
-     * of one not sent, its markers lost, or show it twice in the target. Two
-     * messages may share a Message-ID: one that may be another moves.
+     * of one not sent, its markers lost.
      */
     private boolean goesThere(
             MailStore.StoredMessage message, String handle, String target) {
@@ -230,9 +244,6 @@ public final class MailStager extends Stager {
         }
         if (offline.liveElsewhere(message.collection, handle, List.of()).contains(target)) {
             return true;
-        }
-        if (offline.isDelivered(target, message.id)) {
-            return offline.sameMessage(message.collection, target, message.id);
         }
         if (!offline.isPendingCreate(target, message.id)) {
             return false;

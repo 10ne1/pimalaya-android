@@ -1191,6 +1191,7 @@ public class MailMoveTest {
         file(inbox, sized("42", 1200));
         file(archive, sized("42", 1200));
         synced(archive);
+        synced(trash);
         stager().stageFlag(store.message(inbox, "42"), Flags.Marker.SEEN, true);
 
         stager().stageDelete(store.message(inbox, "42"));
@@ -1206,7 +1207,11 @@ public class MailMoveTest {
         sync(server, archive);
         sync(server, trash);
         assertEquals(
-                "one copy in trash after sync: " + server.calls,
+                "one copy in trash after sync: " + server.calls + scalar(
+                                "SELECT group_concat(i.link_id || ':' || coalesce(b.handle,'null') || ':' || coalesce(b.base_present,'null'), ', ') "
+                                        + "FROM items i LEFT JOIN bindings b ON b.item = i.id "
+                                        + "WHERE i.collection = ? AND i.deleted = 0",
+                                trash),
                 "1",
                 scalar("SELECT count(*) FROM items WHERE collection = ? AND deleted = 0", trash));
         assertEquals(
@@ -2741,8 +2746,8 @@ public class MailMoveTest {
     public void deletingSecondMessageOfSameMessageIdWhileFirstIsDeliveredInTrashStillMovesToTrash()
             throws Exception {
         MailPolicy.markAccountWide(context, accountId, true);
-        file(inbox, named("7", "SameId").put("linkId", "m@example.org"));
-        file(sent, named("8", "SameId").put("linkId", "m@example.org"));
+        file(inbox, twin("7"));
+        file(sent, twin("8"));
 
         stager().stageDelete(store.message(inbox, "m@example.org"));
         Server server = new Server();
@@ -2755,11 +2760,208 @@ public class MailMoveTest {
         stager().stageDelete(store.message(sent, "m@example.org"));
         server.pages.put(
                 "Trash",
-                delta(new JSONArray().put(named("7", "SameId").put("linkId", "m@example.org")), "h2"));
+                delta(new JSONArray().put(twin("7")), "h2"));
         sync(server, trash);
         server.pages.put("Sent", delta(new JSONArray(), "h2"));
         sync(server, sent);
 
         assertEquals(List.of("relocate Sent 8 Trash"), server.calls);
+    }
+
+    /** Of two messages sharing a Message-ID, one deleted after the other went out. */
+    @Test
+    public void twoMessagesOfOneMessageIdDeletedInTurnAreTwoInTheTrash() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        Server server = serverOf("jmap://api.example.org");
+        file(inbox, sized("107", 1200).put("linkId", "m@example.org"));
+        file(sent, sized("108", 1100).put("linkId", "m@example.org"));
+        synced(trash);
+
+        stager().stageDelete(store.message(inbox, "m@example.org"));
+        server.pages.put("INBOX", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        pass(server);
+        assertEquals(List.of("relocate INBOX 107 Trash"), server.calls);
+        server.calls.clear();
+
+        stager().stageDelete(store.message(sent, "m@example.org"));
+        server.pages.put("Sent", delta(new JSONArray(), "h2"));
+        sync(server, sent);
+        assertEquals(List.of("relocate Sent 108 Trash"), server.calls);
+        server.calls.clear();
+
+        server.pages.put(
+                "Trash",
+                round(
+                        new JSONArray()
+                                .put(sized("107", 1200).put("linkId", "m@example.org"))
+                                .put(sized("108", 1100).put("linkId", "m@example.org")),
+                        "h2"));
+        sync(server, trash);
+        assertEquals(List.of(), server.calls);
+        assertEquals(
+                "two messages in trash after both land: "
+                        + scalar(
+                                "SELECT group_concat(i.link_id || ':' || coalesce(b.handle,'null') || ':' || coalesce(b.base_present,'null'), ', ') "
+                                        + "FROM items i LEFT JOIN bindings b ON b.item = i.id "
+                                        + "WHERE i.collection = ? AND i.deleted = 0",
+                                trash)
+                        + " awaited=" + server.engine.awaited(trash),
+                "2",
+                scalar("SELECT count(*) FROM items WHERE collection = ? AND deleted = 0", trash));
+        assertFalse(
+                "no stale pending create left in trash",
+                new PimdirStorage(pimdir).pending(trash));
+    }
+
+    /** A second copy deleted before the trash lists the first leaves one row there. */
+    @Test
+    public void aSecondCopyDeletedBeforeTheTrashIsListedIsOneThere() throws Exception {
+        secondCopyDeletedBeforeTheTrashIsListed("jmap://api.example.org");
+    }
+
+    /** A second copy deleted before the trash lists the first leaves one row there, on Gmail. */
+    @Test
+    public void aSecondGmailCopyDeletedBeforeTheTrashIsListedIsOneThere() throws Exception {
+        secondCopyDeletedBeforeTheTrashIsListed("google://jane@gmail.com");
+    }
+
+    private void secondCopyDeletedBeforeTheTrashIsListed(String url) throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        if (url.startsWith("google://")) {
+            MailPolicy.markAllMail(context, accountId, true);
+        }
+        Server server = serverOf(url);
+        String archive = store.collectionOf(EMAIL, "Archive");
+        synced(archive);
+        server.pages.put("INBOX", round(new JSONArray().put(sized("142", 1234)), "h0"));
+        server.pages.put("Archive", round(new JSONArray().put(sized("142", 1200)), "h0"));
+        server.pages.put("Trash", round(new JSONArray(), "h0"));
+        sync(server, inbox);
+        sync(server, archive);
+        sync(server, trash);
+        server.pages.put("INBOX", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        server.pages.put("Archive", delta(new JSONArray(), "h1"));
+
+        stager().stageDelete(store.message(inbox, "142"));
+        server.engine.sync(inbox);
+        server.calls.clear();
+
+        stager().stageDelete(store.message(archive, "142"));
+        server.pages.put("Archive", delta(new JSONArray(), "h2"));
+        server.engine.sync(archive);
+        server.calls.clear();
+
+        server.pages.put("Trash", delta(new JSONArray().put(sized("142", 1234)), "h2"));
+        server.engine.sync(trash);
+        server.pages.put("Trash", round(new JSONArray().put(sized("142", 1234)), "h3"));
+        server.engine.sync(trash);
+        assertEquals(
+                url
+                        + " one copy in trash after complete round: "
+                        + scalar(
+                                "SELECT group_concat(i.link_id || ':' || coalesce(b.handle,'null') || ':' || coalesce(b.base_present,'null'), ', ') "
+                                        + "FROM items i LEFT JOIN bindings b ON b.item = i.id "
+                                        + "WHERE i.collection = ? AND i.deleted = 0",
+                                trash),
+                "1",
+                scalar(
+                        "SELECT count(*) FROM items WHERE collection = ? AND deleted = 0",
+                        trash));
+        assertFalse(
+                url + " no stale pending create left in trash",
+                new PimdirStorage(pimdir).pending(trash));
+    }
+
+    /** Of two messages sharing a Message-ID, deleted offline, each has its row. */
+    @Test
+    public void twoMessagesOfOneMessageIdDeletedOfflineAreTwoInTheTrash() throws Exception {
+        bothTwinsDeletedOffline("jmap://api.example.org");
+    }
+
+    /** Of two messages sharing a Message-ID, deleted offline, each has its row, on Gmail. */
+    @Test
+    public void twoGmailMessagesOfOneMessageIdDeletedOfflineAreTwoInTheTrash() throws Exception {
+        bothTwinsDeletedOffline("google://jane@gmail.com");
+    }
+
+    private void bothTwinsDeletedOffline(String url) throws Exception {
+        Server server = twins(url);
+        stager().stageDelete(store.message(inbox, "m@example.org"));
+        stager().stageDelete(store.message(sent, "m@example.org"));
+        server.engine.sync(inbox);
+        server.engine.sync(sent);
+        assertEquals(
+                url, List.of("relocate INBOX 107 Trash", "relocate Sent 108 Trash"), server.calls);
+        server.pages.put("Trash", trashed("h2", "107", "108"));
+        server.engine.sync(trash);
+        server.pages.put("Trash", trashed("h3", "107", "108"));
+        server.engine.sync(trash);
+        assertEquals(url, "107,108", handles(trash));
+    }
+
+    /** The twin another client trashed is not taken for the one deleted here. */
+    @Test
+    public void aTwinTrashedElsewhereTakesNoPlaceInTheTrash() throws Exception {
+        twinTrashedElsewhere("jmap://api.example.org");
+    }
+
+    /** The twin another client trashed is not taken for the one deleted here, on Gmail. */
+    @Test
+    public void aGmailTwinTrashedElsewhereTakesNoPlaceInTheTrash() throws Exception {
+        twinTrashedElsewhere("google://jane@gmail.com");
+    }
+
+    private void twinTrashedElsewhere(String url) throws Exception {
+        Server server = twins(url);
+        stager().stageDelete(store.message(sent, "m@example.org"));
+        server.pages.put("Trash", trashed("h2", "107"));
+        server.engine.sync(trash);
+        server.engine.sync(sent);
+        assertEquals(url, List.of("relocate Sent 108 Trash"), server.calls);
+        server.pages.put("Trash", trashed("h3", "107", "108"));
+        server.engine.sync(trash);
+        server.engine.sync(trash);
+        assertEquals(url, "107,108", handles(trash));
+    }
+
+    /** A sent copy and the one a list sent back, each mailbox listed once. */
+    private Server twins(String url) throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        MailPolicy.markAllMail(context, accountId, url.startsWith("google://"));
+        Server server = serverOf(url);
+        server.pages.put("INBOX", round(new JSONArray().put(twin("107")), "h0"));
+        server.pages.put("Sent", round(new JSONArray().put(twin("108")), "h0"));
+        server.pages.put("Trash", round(new JSONArray(), "h0"));
+        for (String mailbox : List.of(inbox, sent, trash)) {
+            sync(server, mailbox);
+        }
+        server.pages.put("INBOX", delta(new JSONArray(), "h1"));
+        server.pages.put("Sent", delta(new JSONArray(), "h1"));
+        return server;
+    }
+
+    private static JSONObject twin(String handle) throws JSONException {
+        JSONObject member = sized(handle, 1000 + Integer.parseInt(handle));
+        member.getJSONObject("summary").put("uid", "m@example.org");
+        return member.put("linkId", "m@example.org");
+    }
+
+    private static JSONObject trashed(String checkpoint, String... handles) throws JSONException {
+        JSONArray members = new JSONArray();
+        for (String handle : handles) {
+            members.put(twin(handle));
+        }
+        return round(members, checkpoint);
+    }
+
+    /** The handles of a mailbox's live rows, one staged by its provisional one. */
+    private String handles(String collection) {
+        return scalar(
+                "SELECT group_concat(handle) FROM (SELECT coalesce(b.handle, i.link_id) AS handle"
+                        + " FROM items i LEFT JOIN bindings b ON b.item = i.id"
+                        + " WHERE i.collection = ? AND i.deleted = 0 ORDER BY 1)",
+                collection);
     }
 }
