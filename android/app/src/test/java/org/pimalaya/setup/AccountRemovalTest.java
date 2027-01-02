@@ -123,6 +123,7 @@ public class AccountRemovalTest {
                 DefaultCollection.of(context, EMAIL, PimdirSummary.CALENDAR, calendars).id);
 
         FirstSync.owe(context, EMAIL, PimDomain.MAIL);
+        SenderName.learn(context, EMAIL, "Jane Doe");
         SenderName.set(context, EMAIL, "Jane");
         BackgroundCheck.setNotifies(context, EMAIL, true);
         BackgroundCheck.setInterval(context, EMAIL, 240);

@@ -310,6 +310,12 @@ final class Native {
     static native String listMailboxes(Transport transport, long session);
 
     /**
+     * The name the server keeps for the address {@code sender}, as {@code
+     * {name}}, empty when it has none or the backend keeps none.
+     */
+    static native String senderName(Transport transport, long session, String sender);
+
+    /**
      * One page of a mailbox's listing, the engine's enumerate (SYNC 4, 5).
      *
      * <p>Takes a {@link MailRequest}, returns a {@link MailPage}. Graph delta

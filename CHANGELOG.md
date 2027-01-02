@@ -38,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Added files shared from other apps, which open a new message with them attached, and `mailto:` links, which open one filled in.
 - Added autosaving the message being written to the drafts, after a pause in the typing and when the app is left. Leaving the composer asks only when more was typed since, and a no lets that alone go.
 - Added the composer's state in its bar: *Draft*, *Not saved* or when it was saved or autosaved, the save button inert with nothing new to save.
+- Added the name a JMAP server keeps for an account as its sender name, when none is set in its settings.
 - Added the sender's and the recipients' names in the composer, beside their addresses, the recipients' kept by a reply, a draft and the message sent.
 - Added the recipients on a draft's row, marked *Draft*, in place of the reader's own address.
 - Added sending messages and saved drafts out by themselves, as soon as they are written, on mobile data too.

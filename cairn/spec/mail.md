@@ -148,7 +148,14 @@ Each address field of the composer SHALL hold one removable chip per recipient. 
 
 A recipient SHALL keep the display name it comes with, from the message replied to, a draft or a pasted `Name <address>`, and its chip SHALL show the name with the address beside it, never the name alone. The name SHALL go with the recipient in a draft, in the message kept on the phone and in the message sent, quoted or encoded as its header asks. It SHALL be one line, whatever it was decoded from, and SHALL be dropped where it only repeats the address or the address is changed. A name SHALL never make a recipient pass that would be refused without it. An address standing before another recipient, in a list with no commas, SHALL be a recipient of its own, never the other's name.
 
-The From row SHALL show the account's sender name with its address, whole, as the message goes out under it, and the address alone when no name is set.
+The From row SHALL show the account's sender name with its address, whole, as the message goes out under it, and the address alone when it has no name.
+
+The sender name SHALL be the one set in the account's settings, else the one its JMAP server keeps for the identity the address sends as (`Identity/get`), else none. The server's SHALL be read by each whole pass over the account's mail and by its first sync, kept on the phone for writing offline, and replaced or dropped as the server changes it; a read that fails SHALL keep the last one and fail no pass. Clearing the name set, or setting it to the server's own, SHALL follow the server's again. Removing the account SHALL forget both.
+
+#### Scenario: No name set
+- GIVEN an account with no name set, its server naming it *Jane Doe*
+- WHEN its mail has synced and a message is written
+- THEN the From row shows `Jane Doe <jane@example.org>`, and the message goes out under that name
 
 #### Scenario: A pasted list
 - GIVEN `a@x.org, b@y.org` pasted into the To field

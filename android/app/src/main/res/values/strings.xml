@@ -1092,7 +1092,7 @@
     <string name="account_enable_note">Off: nothing syncs and the lists leave it out. Its data stays on this phone.</string>
     <string name="sender_name">Your name</string>
     <string name="sender_name_none">Not set</string>
-    <string name="sender_name_message">Shown to recipients beside your address.</string>
+    <string name="sender_name_message">Shown to recipients beside your address. Left empty, it is the name your server has for you, if any.</string>
     <string name="mail_scope_title">Sync period</string>
     <string name="mail_scope_message">Older mail stays on the server. Narrowing frees space now.</string>
     <string-array name="mail_scopes">

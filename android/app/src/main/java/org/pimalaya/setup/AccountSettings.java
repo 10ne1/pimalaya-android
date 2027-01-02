@@ -1298,7 +1298,7 @@ public final class AccountSettings {
                 R.string.sender_name_message,
                 field,
                 () -> {
-                    SenderName.set(host, email, field.text());
+                    SenderName.set(host, email, field.text().trim());
                     render();
                 });
     }

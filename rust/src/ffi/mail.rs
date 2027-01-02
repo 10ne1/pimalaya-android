@@ -121,6 +121,32 @@ pub extern "system" fn Java_org_pimalaya_client_Native_listMailboxes<'local>(
     .resolve::<ErrorReply>()
 }
 
+/// `Native.senderName`: the name the server keeps for the address `sender`.
+///
+/// Returns `{"name": ".."}`, empty when it has none, or `{"error": ".."}`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_pimalaya_client_Native_senderName<'local>(
+    mut env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    transport: JObject<'local>,
+    handle: i64,
+    sender: JString<'local>,
+) -> JObject<'local> {
+    env.with_env(|env| -> Result<JObject<'local>, Error> {
+        let sender = read_string(env, &sender);
+        let mut client = Client::new(JniHost::new(env, &transport, None));
+        let json = match unsafe { bind(handle, &mut client) }
+            .and_then(|mut mail| mail.sender_name(&sender))
+        {
+            Ok(name) => json!({ "name": name }).to_string(),
+            Err(err) => error_json(err),
+        };
+
+        Ok(env.new_string(json)?.into())
+    })
+    .resolve::<ErrorReply>()
+}
+
 /// `Native.enumerateMailbox`: answers the engine's `enumerate` with a page.
 ///
 /// `request` is a [`MailRequest`] (pimdir SYNC §4, §5), the yield the app
