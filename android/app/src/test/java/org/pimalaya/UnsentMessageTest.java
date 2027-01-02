@@ -18,6 +18,7 @@ import android.net.NetworkCapabilities;
 import android.os.Looper;
 import android.text.format.DateUtils;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.TextView;
 
@@ -423,7 +424,7 @@ public class UnsentMessageTest {
         assertEquals(1, store().outbox().outgoing(JANE).size());
     }
 
-    /** Picks Delete draft in the composer's menu, its only entry over a saved one. */
+    /** Picks Delete draft in the composer's menu, its last entry over a saved one. */
     private static void discard(MainActivity host) {
         pick(host, R.string.compose_draft_delete);
     }
@@ -432,9 +433,11 @@ public class UnsentMessageTest {
         host.findViewById(R.id.bar_more).performClick();
         android.view.Menu menu =
                 org.robolectric.shadows.ShadowPopupMenu.getLatestPopupMenu().getMenu();
-        assertEquals(1, menu.size());
-        assertEquals(host.getString(title), menu.getItem(0).getTitle());
-        menu.performIdentifierAction(menu.getItem(0).getItemId(), 0);
+        assertEquals(2, menu.size());
+        assertEquals(host.getString(R.string.compose_send_wait), menu.getItem(0).getTitle());
+        assertEquals(host.getString(title), menu.getItem(1).getTitle());
+        // The entries have no id to be told apart by.
+        org.robolectric.util.ReflectionHelpers.callInstanceMethod(menu.getItem(1), "invoke");
     }
 
     /** The dialog asks {@code question}, its button saying {@code answer}. */
@@ -1115,6 +1118,15 @@ public class UnsentMessageTest {
         }
         assertEquals(state.isEmpty() ? View.GONE : View.VISIBLE, line.getVisibility());
         assertEquals("Save", savable, host.findViewById(R.id.bar_draft).isEnabled());
+    }
+
+    @Test
+    public void sendEndsTheBarAfterSaveAndTheMenu() {
+        ViewGroup bar = start().get().findViewById(R.id.compose_bar);
+        int count = bar.getChildCount();
+        assertEquals(R.id.bar_draft, bar.getChildAt(count - 3).getId());
+        assertEquals(R.id.bar_more, bar.getChildAt(count - 2).getId());
+        assertEquals(R.id.bar_send, bar.getChildAt(count - 1).getId());
     }
 
     @Test

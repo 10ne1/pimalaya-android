@@ -785,9 +785,13 @@ public class MainActivity extends Host
         return true;
     }
 
-    /** The composer's menu: deleting the draft, or discarding what was never saved. */
+    /**
+     * The composer's menu: sending to wait for a reply, as a long press on Send
+     * offers, and deleting the draft, or discarding what was never saved.
+     */
     private void composeMenu(View anchor) {
         android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        Ui.item(menu, R.string.compose_send_wait, () -> compose.sendAndWait());
         Ui.item(
                 menu,
                 compose.isDraft() ? R.string.compose_draft_delete : R.string.compose_discard,

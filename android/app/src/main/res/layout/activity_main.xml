@@ -582,15 +582,9 @@
                     android:tint="?android:attr/textColorPrimary"
                     android:tooltipText="@string/compose_draft_save" />
 
-                <!-- Send, the page's main action, naming what it does. -->
-                <TextView
-                    android:id="@+id/bar_send"
-                    style="@style/BarAction"
-                    android:drawableStart="@drawable/bar_send"
-                    android:text="@string/compose_send" />
-
-                <!-- What is seldom wanted: throwing the message away, out of
-                     reach of the save button. Narrow, for the title's sake. -->
+                <!-- What is seldom wanted: sending and waiting for a reply, and
+                     throwing the message away, a slip off the save button
+                     opening a menu. Narrow, for the title's sake. -->
                 <ImageButton
                     android:id="@+id/bar_more"
                     android:layout_width="32dp"
@@ -600,6 +594,13 @@
                     android:src="@drawable/ic_more_vert"
                     android:tint="?android:attr/textColorPrimary"
                     android:tooltipText="@string/compose_more" />
+
+                <!-- Send, the page's main action, naming what it does. -->
+                <TextView
+                    android:id="@+id/bar_send"
+                    style="@style/BarAction"
+                    android:drawableStart="@drawable/bar_send"
+                    android:text="@string/compose_send" />
 
             </LinearLayout>
 
