@@ -466,19 +466,28 @@ public final class MessageCompose {
 
     /**
      * Opens a draft to go on writing it, or in the reader, saying so, when the
-     * composer cannot hold all of it. Read after any save or send under way, as
-     * one being sent is a draft no more.
+     * composer cannot hold all of it. Read after any save or send under way, and
+     * not opened when that took it out of the drafts.
      */
     public void openDraft(MailStore.StoredMessage draft) {
         int from = host.screen;
         boolean thread = from == Panels.THREAD;
+        boolean[] gone = {false};
         host.background(
                 host.interactive,
                 () -> {
                     SAVES.submit(() -> {}).get();
+                    gone[0] = parts.mail().message(draft.collection, draft.id) == null;
+                    if (gone[0]) {
+                        return null;
+                    }
                     return drafts.read(draft, messageView.sourceOf(draft));
                 },
                 message -> {
+                    if (gone[0]) {
+                        host.postAlive(mailList::reload);
+                        return;
+                    }
                     if (host.screen != from) {
                         if (message != null) {
                             drop(message.dir);

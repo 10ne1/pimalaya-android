@@ -2120,4 +2120,131 @@ public class UnsentMessageTest {
             assertEquals(value, to.value());
         }
     }
+
+    /** A draft the server holds, tapped while it is being sent, is not opened again. */
+    @Test
+    public void openingABoundDraftWhileItIsBeingSentDoesNotReopenIt() throws Exception {
+        MainActivity host = start().get();
+        String drafts = store().collectionOf(JANE, "Drafts");
+        String raw =
+                "From: " + JANE + "\r\nTo: ann@example.org\r\nSubject: Bound\r\n"
+                        + "Message-ID: <bound-1@example.org>\r\nDate: Mon, 5 Jan 2026 09:00:00 +0000\r\n\r\nHello\r\n";
+        byte[] bytes = raw.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String hash = org.pimalaya.pimdir.PimdirHash.of(bytes);
+        new org.pimalaya.pimdir.PimdirBlobs(App.of(context).pimdir().blobs()).put(hash, bytes);
+        org.json.JSONArray writes =
+                new org.json.JSONArray()
+                        .put(
+                                new org.json.JSONObject()
+                                        .put("op", "storeObject")
+                                        .put("hash", hash)
+                                        .put("size", bytes.length)
+                                        .put("persisted", true))
+                        .put(
+                                new org.json.JSONObject()
+                                        .put("op", "upsert")
+                                        .put(
+                                                "placement",
+                                                new org.json.JSONObject()
+                                                        .put("collection", drafts)
+                                                        .put("handle", "99")
+                                                        .put("linkId", "bound-1@example.org")
+                                                        .put("object", hash)
+                                                        .put("level", "full")
+                                                        .put("status", "clean")
+                                                        .put(
+                                                                "flags",
+                                                                new org.json.JSONArray()
+                                                                        .put("\\Seen")
+                                                                        .put("\\Draft"))
+                                                        .put(
+                                                                "summary",
+                                                                org.pimalaya.pimdir.PimdirSummary.mail(
+                                                                        "bound-1@example.org",
+                                                                        "Bound",
+                                                                        "",
+                                                                        JANE,
+                                                                        null,
+                                                                        "Mon, 5 Jan 2026 09:00:00 +0000",
+                                                                        0,
+                                                                        false))
+                                                        .put("sortKey", "2026-01-05T09:00:00Z")
+                                                        .put(
+                                                                "base",
+                                                                new org.json.JSONObject()
+                                                                        .put(
+                                                                                "flags",
+                                                                                new org.json.JSONArray()
+                                                                                        .put("\\Seen")
+                                                                                        .put("\\Draft")))));
+        new org.pimalaya.pimdir.PimdirStorage(App.of(context).pimdir()).applyWrites(writes);
+
+        MailStore.StoredMessage draft = store().message(drafts, "bound-1@example.org");
+        assertNotNull(draft);
+        openDraft(host, draft);
+        assertEquals(Panels.COMPOSE, host.screen);
+
+        CountDownLatch gate = new CountDownLatch(1);
+        saves().execute(
+                () -> {
+                    try {
+                        gate.await(20, TimeUnit.SECONDS);
+                    } catch (InterruptedException stopped) {
+                        throw new AssertionError(stopped);
+                    }
+                });
+        try {
+            host.compose.send();
+            host.show(Panels.MAIL);
+            host.compose.openDraft(draft);
+        } finally {
+            gate.countDown();
+        }
+        settled(host);
+
+        assertEquals(1, store().outbox().outgoing(JANE).size());
+        assertEquals(List.of(), listed("Drafts"));
+        assertEquals(
+                "sent bound draft must not reopen in composer or reader",
+                Panels.MAIL,
+                host.screen);
+    }
+
+    /** Nor is one only the phone holds, its screen rotated meanwhile. */
+    @Test
+    public void openingALocalDraftAfterRotationMidSendDoesNotReopenIt() throws Exception {
+        ActivityController<MainActivity> controller = start();
+        type(controller.get());
+        controller.get().compose.saveDraft();
+        settled(controller.get());
+        MailStore.StoredMessage draft = listed("Drafts").get(0);
+
+        CountDownLatch gate = new CountDownLatch(1);
+        saves().execute(
+                () -> {
+                    try {
+                        gate.await(20, TimeUnit.SECONDS);
+                    } catch (InterruptedException stopped) {
+                        throw new AssertionError(stopped);
+                    }
+                });
+        MainActivity again;
+        try {
+            controller.get().compose.send();
+            controller.recreate();
+            again = controller.get();
+            assertEquals(Panels.MAIL, again.screen);
+            again.compose.openDraft(draft);
+        } finally {
+            gate.countDown();
+        }
+        settled(again);
+
+        assertEquals(1, store().outbox().outgoing(JANE).size());
+        assertEquals(List.of(), listed("Drafts"));
+        assertEquals(
+                "sent local draft must not reopen in composer or reader",
+                Panels.MAIL,
+                again.screen);
+    }
 }
