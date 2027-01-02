@@ -8,6 +8,7 @@ import org.pimalaya.client.Clients;
 import org.pimalaya.client.Flags;
 import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirDb;
+import org.pimalaya.pimdir.PimdirIndexDb;
 import org.pimalaya.pimdir.PimdirStorage;
 import org.pimalaya.pimdir.Stager;
 
@@ -29,6 +30,17 @@ public final class MailStager extends Stager {
     /** The app's context, for what the account keeps beside the store. */
     Context context() {
         return pimdir.context();
+    }
+
+    /**
+     * Has the search index take in a body stored outside a pass: what it names
+     * may join it to a thread.
+     */
+    void indexSoon() {
+        PimdirIndexDb index = pimdir.index();
+        if (index != null) {
+            index.refreshSoon();
+        }
     }
 
     MailStore mail() {
@@ -189,7 +201,7 @@ public final class MailStager extends Stager {
         String trash = mail().policy().trashOf(message.accountEmail);
         if (!trash.isEmpty() && !trash.equals(message.mailbox)) {
             String target = mail().collectionOf(message.accountEmail, trash);
-            if (movedFromAnother(message, handle, target)) {
+            if (goesThere(message, handle, target)) {
                 mutateRemove(message.collection, handle);
             } else {
                 stageMove(message, target);
@@ -205,23 +217,27 @@ public final class MailStager extends Stager {
     }
 
     /**
-     * Whether a move of this message out of another mailbox into {@code target}
-     * waits to be sent, on an account listed account-wide, where its copies are
-     * one message. That move carries it; a second one from here would take the
-     * first's place and be refused, its markers lost.
+     * Whether this message is in {@code target} already or on its way there from
+     * another mailbox, on an account listed account-wide, where its copies are
+     * one message: it only leaves this one. A second move would take the place
+     * of one not sent, its markers lost, or show it twice in the target.
      */
-    private boolean movedFromAnother(
+    private boolean goesThere(
             MailStore.StoredMessage message, String handle, String target) {
-        if (!accountWide(message.collection) || !offline.isPendingCreate(target, message.id)) {
+        if (!accountWide(message.collection)) {
+            return false;
+        }
+        if (offline.isDelivered(target, message.id)
+                || offline.liveElsewhere(message.collection, handle, List.of()).contains(target)) {
+            return true;
+        }
+        if (!offline.isPendingCreate(target, message.id)) {
             return false;
         }
         String[] from = offline.moveSourceOf(target, message.id);
         return from != null
-                && PimdirAccount.accountIdOf(from[0])
-                        .equals(PimdirAccount.accountIdOf(message.collection))
                 && handle.equals(from[1])
-                && !from[0].equals(message.collection)
-                && !offline.isDelivered(target, message.id);
+                && !from[0].equals(message.collection);
     }
 
     /**
@@ -242,7 +258,9 @@ public final class MailStager extends Stager {
                 () -> {
                     String[] from = offline.moveSourceOf(message.collection, message.id);
                     boolean unpushed =
-                            from != null && !offline.isDelivered(message.collection, message.id);
+                            from != null
+                                    && offline.isPendingCreate(message.collection, message.id)
+                                    && !offline.isDelivered(message.collection, message.id);
                     mutateRemove(message.collection, handle);
                     if (!unpushed) {
                         return;

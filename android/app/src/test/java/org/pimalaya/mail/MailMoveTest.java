@@ -1121,6 +1121,36 @@ public class MailMoveTest {
     }
 
     /**
+     * One message deleted in two accounts, then for good in one: that one goes
+     * from its server without waiting for the other account.
+     */
+    @Test
+    public void aDeleteForGoodWaitsForNoOtherAccount() throws Exception {
+        String email = "amy@example.com";
+        store.replaceMailboxes(
+                email, List.of(new Mailbox("INBOX", "inbox"), new Mailbox("Trash", "trash")));
+        String amyInbox = store.collectionOf(email, "INBOX");
+        MailPolicy.markAccountWide(context, accountId, true);
+        MailPolicy.markAccountWide(context, new PimdirAccount(context).idOf(email), true);
+        file(amyInbox, named("42", "Hello"));
+        file(trash, named("50", "Old"));
+        file(amyInbox, named("50", "Old"));
+
+        stager().stageDelete(store.message(inbox, "42"));
+        stager().stageDelete(store.message(amyInbox, "42"));
+        stager().stageDelete(store.message(amyInbox, "50"));
+        assertEquals(MailStager.Deletion.ERASED,
+                stager().stageDelete(store.message(trash, "50")));
+
+        Server server = new Server();
+        server.listed = new JSONArray().put(named("42", "Hello"));
+        sync(server, inbox);
+        server.listed = new JSONArray().put(named("50", "Old"));
+        sync(server, trash);
+        assertEquals(List.of("relocate INBOX 42 Trash", "destroy Trash 50"), server.calls);
+    }
+
+    /**
      * A removal from one mailbox of a message the phone shows in another, if
      * only in a view of the account or on its way there, never destroys it.
      */
@@ -1141,6 +1171,40 @@ public class MailMoveTest {
         server.listed = new JSONArray().put(named("42", "Hello"));
         sync(server, inbox);
         assertEquals(List.of("detach INBOX 42"), server.calls);
+    }
+
+    /**
+     * The second copy deleted once the first one's move went out, the trash not
+     * listed since: it only leaves its mailbox, and the trash holds one.
+     */
+    @Test
+    public void aSecondCopyDeletedAfterTheFirstWentOutIsOneInTheTrash() throws Exception {
+        MailPolicy.markAccountWide(context, accountId, true);
+        String archive = store.collectionOf(EMAIL, "Archive");
+        file(archive, named("42", "Hello"));
+        synced(archive);
+        stager().stageFlag(store.message(inbox, "42"), Flags.Marker.SEEN, true);
+
+        stager().stageDelete(store.message(inbox, "42"));
+        Server server = new Server();
+        server.pages.put("INBOX", delta(new JSONArray(), "h1"));
+        server.pages.put("Trash", delta(new JSONArray(), "h1"));
+        pass(server);
+
+        stager().stageDelete(store.message(archive, "42"));
+        server.pages.put("INBOX", delta(new JSONArray(), "h2", "42"));
+        server.pages.put("Archive", delta(new JSONArray(), "h2"));
+        server.pages.put("Trash", delta(new JSONArray().put(named("42", "Hello")), "h2"));
+        sync(server, archive);
+        sync(server, trash);
+        assertEquals(
+                "one copy in trash after sync: " + server.calls,
+                "1",
+                scalar("SELECT count(*) FROM items WHERE collection = ? AND deleted = 0", trash));
+        assertEquals(
+                "read mark preserved in trash",
+                "1",
+                scalar("SELECT marks & 1 FROM items WHERE collection = ? AND deleted = 0", trash));
     }
 
     /** The read marker staged before a Gmail delete reaches the server. */

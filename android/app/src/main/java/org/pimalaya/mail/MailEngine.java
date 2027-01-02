@@ -1431,6 +1431,11 @@ public final class MailEngine extends PimdirEngine {
             String collection, String mailbox, String handle, JSONObject change)
             throws JSONException {
         String to = change.isNull("to") ? null : change.optString("to", null);
+        // NOTE: another account's own move of the same message: none goes from
+        // one account to another.
+        if (to != null && !ownCollection(to)) {
+            to = null;
+        }
         if (to == null) {
             MessageRef message = new MessageRef(mailbox, handle);
             try {
@@ -1456,10 +1461,6 @@ public final class MailEngine extends PimdirEngine {
             }
             return result(handle, true, null, null);
         }
-        if (!ownCollection(to)) {
-            return result(handle, false, null, null);
-        }
-
         String linkId = change.optString("linkId", null);
         synchronized (locks.store) {
             if (linkId == null) {
