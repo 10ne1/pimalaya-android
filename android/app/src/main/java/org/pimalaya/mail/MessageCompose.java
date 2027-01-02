@@ -417,17 +417,21 @@ public final class MessageCompose {
      * Opens what another app handed over, {@code taken} run once it is open or
      * turned down; nothing while the composer is not free, to be asked again
      * ({@link #onFree}). It takes the place of an earlier message still asking
-     * who sends it.
+     * who sends it, or whether the open one may go.
      */
     public void take(Incoming incoming, Runnable taken) {
-        boolean told = question != null && question.isShowing() || host.isShowingError();
-        if (recovering || told || busy && (quiet == null || quiet.sends)) {
+        boolean asks = question != null && question.isShowing();
+        boolean picks = senders != null && senders.isShowing();
+        if (recovering || host.isShowingError() || busy && (quiet == null || quiet.sends)) {
             return;
         }
-        if (senders != null && senders.isShowing()) {
-            if (offered == incoming) {
-                return;
-            }
+        if ((asks || picks) && offered == incoming) {
+            return;
+        }
+        if (asks) {
+            question.dismiss();
+        }
+        if (picks) {
             senders.cancel();
         }
         offered = incoming;
