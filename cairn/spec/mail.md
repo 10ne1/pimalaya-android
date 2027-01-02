@@ -444,7 +444,7 @@ An HTML body SHALL fit the screen's width, reflowed where its layout allows and 
 - THEN the bar holds Delete and Send again, and no More
 
 ### Requirement: A message is marked unread from the reader
-Unread SHALL stage the message's `\Seen` marker off (A message's markers can be written) and go back to the list. The message SHALL stay unread when its body lands after that, until it is opened again.
+Unread SHALL stage the message's `\Seen` marker off (A message's markers can be written) and leave the reader for what it was opened from: the list, the thread or Deleted items. The message SHALL stay unread when its body lands after that, until it is opened again.
 
 #### Scenario: The body still on its way
 - GIVEN an unread message just opened, its body still being fetched

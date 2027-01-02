@@ -124,6 +124,21 @@ public class MessageBarTest {
         assertEquals(Panels.MAIL, host.screen);
     }
 
+    /** From a thread, back to it; from Deleted items, back there. */
+    @Test
+    public void unreadGoesBackToWhatTheReaderWasOpenedFrom() throws Exception {
+        reader.openFromThread(message());
+        settle();
+        press("Unread");
+        assertEquals(Panels.THREAD, host.screen);
+
+        boolean[] back = {false};
+        reader.open(message(), () -> back[0] = true);
+        settle();
+        press("Unread");
+        assertTrue("raised again", back[0]);
+    }
+
     /** The body lands after Unread was pressed, and would mark it read. */
     @Test
     public void aBodyComingInAfterUnreadLeavesItSo() throws Exception {

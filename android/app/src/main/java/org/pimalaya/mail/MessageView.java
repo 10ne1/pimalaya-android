@@ -647,7 +647,7 @@ public final class MessageView implements FilesList.Origins {
                 () -> write(Flags.Marker.FLAGGED, !flagged));
     }
 
-    /** Marks the open message unread, then goes back to the list. */
+    /** Marks the open message unread, then leaves the reader. */
     private void markUnread() {
         MailStore.StoredMessage message = current;
         keptUnread = true;
@@ -658,7 +658,7 @@ public final class MessageView implements FilesList.Origins {
                 () -> {
                     mailList.reload();
                     if (current == message && host.screen == Panels.MESSAGE) {
-                        host.show(Panels.MAIL);
+                        leave();
                     }
                 });
     }
