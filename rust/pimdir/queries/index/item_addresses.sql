@@ -3,5 +3,5 @@
 SELECT a.role, a.position, a.value AS address, a.name FROM store.items i
 JOIN store.summary_value a ON a.item = i.id
 WHERE i.collection = :collection AND i.seq = :seq AND i.deleted = 0
-  AND a.role NOT IN ('in-reply-to', 'category')
+  AND a.role NOT IN ('in-reply-to', 'references', 'category')
 ORDER BY a.role, a.position;

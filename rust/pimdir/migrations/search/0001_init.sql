@@ -145,3 +145,27 @@ CREATE TABLE message (
 
 CREATE INDEX message_by_thread ON message(thread);
 CREATE INDEX message_by_parent ON message(parent);
+
+-- The app's own beside the canonical tables. What each held message names
+-- before it, oldest first, its direct parent last: its References ids, then
+-- the In-Reply-To one when they lack it; read from its body, else from its
+-- summary. `message` keeps a parent alone, which names nothing past a
+-- message the store does not hold.
+CREATE TABLE mention (
+    link_id  TEXT    NOT NULL CHECK (typeof(link_id) = 'text'),
+    position INTEGER NOT NULL CHECK (typeof(position) = 'integer'),
+    named    TEXT    NOT NULL CHECK (typeof(named) = 'text'),
+    PRIMARY KEY (link_id, position)
+);
+
+-- The conversation of every id a held message naming one bears or names,
+-- held or not: two messages naming one id are in one conversation, however
+-- many between them the store lacks. An id with no row is alone. A
+-- conversation stays whole when a message of it goes, and goes with its last
+-- held one.
+CREATE TABLE conversation (
+    id     TEXT PRIMARY KEY CHECK (typeof(id) = 'text'),
+    thread TEXT NOT NULL CHECK (typeof(thread) = 'text')
+);
+
+CREATE INDEX conversation_by_thread ON conversation(thread);

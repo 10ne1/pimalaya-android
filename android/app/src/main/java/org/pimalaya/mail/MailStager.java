@@ -53,11 +53,31 @@ public final class MailStager extends Stager {
         }
     }
 
-    /** Stages one marker added or removed; the next sync pushes the change. */
+    /**
+     * Stages one marker added or removed; the next sync pushes the change.
+     *
+     * <p>On an account listed account-wide, a message in several mailboxes is
+     * one with one set of markers, so each of its copies here takes it: one
+     * left unread would show the message unread, and take the read one's place
+     * in a mailbox both were moved to. All Mail, which no list shows, waits for
+     * the sync.
+     */
     public void stageFlag(MailStore.StoredMessage message, Flags.Marker flag, boolean add)
             throws JSONException {
-        stageMarker(
-                message, offline.handleFor(message.collection, message.id), flag, add);
+        String handle = offline.handleFor(message.collection, message.id);
+        stageMarker(message, handle, flag, add);
+        String accountId = PimdirAccount.accountIdOf(message.collection);
+        if (!MailPolicy.accountWide(context(), accountId)) {
+            return;
+        }
+        for (String holder :
+                offline.liveElsewhere(
+                        message.collection, handle, List.of(MailStore.allMailOf(accountId)))) {
+            Flags held = mail().knownFlagsOf(holder, message.id);
+            if (held != null && held.has(flag) != add) {
+                mutateFlags(holder, handle, held.with(flag, add), held);
+            }
+        }
     }
 
     /**
@@ -140,7 +160,12 @@ public final class MailStager extends Stager {
         String handle = offline.handleFor(message.collection, message.id);
         String trash = mail().policy().trashOf(message.accountEmail);
         if (!trash.isEmpty() && !trash.equals(message.mailbox)) {
-            stageMove(message, mail().collectionOf(message.accountEmail, trash));
+            String target = mail().collectionOf(message.accountEmail, trash);
+            if (movedFromAnother(message, handle, target)) {
+                mutateRemove(message.collection, handle);
+            } else {
+                stageMove(message, target);
+            }
             return Deletion.MOVED;
         }
         if (!trash.isEmpty() && mail().policy().expungesOne(message.accountEmail)) {
@@ -154,6 +179,25 @@ public final class MailStager extends Stager {
         }
         stageMarker(message, handle, Flags.Marker.DELETED, true);
         return Deletion.MARKED;
+    }
+
+    /**
+     * Whether a move of this message out of another mailbox into {@code target}
+     * waits to be sent, on an account listed account-wide, where its copies are
+     * one message. That move carries it; a second one from here would take the
+     * first's place and be refused, its markers lost.
+     */
+    private boolean movedFromAnother(
+            MailStore.StoredMessage message, String handle, String target) {
+        if (!MailPolicy.accountWide(
+                context(), PimdirAccount.accountIdOf(message.collection))) {
+            return false;
+        }
+        String[] from = offline.moveSourceOf(target, message.id);
+        return from != null
+                && handle.equals(from[1])
+                && !from[0].equals(message.collection)
+                && !offline.isDelivered(target, message.id);
     }
 
     /**

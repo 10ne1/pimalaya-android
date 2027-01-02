@@ -104,6 +104,48 @@ A long press on a message SHALL start a selection holding it, and while one runs
 - WHEN they are selected and the bar's star is pressed
 - THEN all three are starred
 
+### Requirement: The mail list groups by thread
+Unless *Group by thread* is off in the app's settings, the mail list SHALL show one row per thread and account: where the newest of its listed messages is, under that message's sender and date, with the subject of the oldest listed and, for more than one, how many messages it has. The row SHALL be unread, starred or carrying an attachment when any of its listed messages is. One message in two shown mailboxes SHALL be one. A search, and a list with no search index or one still being built, SHALL show each message alone. The header SHALL go on counting messages.
+
+#### Scenario: A mailing list's thread
+- GIVEN an inbox holding a patch and two replies to it, the last one unread
+- WHEN the list shows
+- THEN it has one row for them, at the last reply's date, bold, under the patch's subject, counting 3
+
+#### Scenario: The same thread in two accounts
+- GIVEN two accounts both subscribed to a mailing list
+- WHEN the list shows both
+- THEN each account has its own row for the thread
+
+### Requirement: A thread opens as a tree
+A tap on a row of several messages SHALL open the thread's page: every message of that account's thread the phone holds, whatever mailbox it is in, each once, stepped in under the nearest message it names that is there, the replies to one by date. Messages in the trash or the junk SHALL be left out unless the thread was opened from there. The page SHALL open near its first unread message and say how many messages and unread ones it has; a row SHALL say its subject only where it is another than the one it answers. A tap SHALL open the message in the reader, or a draft in the composer, and leaving the reader SHALL lead back to the page. The reader of a message with others in its thread SHALL offer the thread, saying how many messages it has.
+
+#### Scenario: A message that is not on the phone
+- GIVEN a thread whose second message is older than the mail kept, and a third answering it
+- WHEN the thread is opened
+- THEN the third stands under the first
+
+### Requirement: A thread is selected whole
+Selecting a row of several messages SHALL select those it lists at that moment: marking, starring and deleting act on all of them, and none that arrives later. The selection and the question before a deletion SHALL count messages, one in two mailboxes once.
+
+#### Scenario: Deleting a thread
+- GIVEN a row of 14 messages, selected
+- WHEN Delete is pressed
+- THEN "Delete these 14 messages?" is asked, and a yes moves all 14 to the trash
+
+### Requirement: Messages are threaded by the ids they name
+The store SHALL keep the ids of a message's `References`, from its listing and from its body, as `summary_value` rows of the role `references`, the first id and the nearest 49 of a longer chain, beside its `In-Reply-To`. The search index SHALL join two messages naming one id, or one naming the other, whether or not that id's message is on the phone, and SHALL never join by subject. Of several `In-Reply-To` ids beside a `References`, none SHALL be read as the parent. Messages joined SHALL stay joined when another of them goes.
+
+#### Scenario: A gap in a thread
+- GIVEN a patch and an answer to a message that is not on the phone, its `References` naming both
+- WHEN the index has taken them in
+- THEN they are one thread
+
+#### Scenario: Two patches of one subject
+- GIVEN two messages of the same subject naming no common id
+- WHEN the index has taken them in
+- THEN they are two threads
+
 ### Requirement: An extension is enabled before it is used
 A connection SHALL ENABLE CONDSTORE and QRESYNC when it opens, where the server advertises them, RFC 7162 section 3.1 requiring it before a SELECT may carry the QRESYNC parameter. QRESYNC SHALL be used only on a connection whose `ENABLED` answer named it, compared without regard to case: a server answering ENABLE with a bare `OK` enabled nothing, and its `HIGHESTMODSEQ` moves with nothing listed under a QRESYNC SELECT (iCloud). A refused ENABLE, or one naming no QRESYNC, SHALL forget the capability rather than fail the connection, every listing after taking the full round, and a QRESYNC select the server refuses anyway SHALL fall back to a full round.
 
@@ -170,7 +212,7 @@ The sender name SHALL be the one set in the account's settings, else the one its
 - THEN her chip says *Ann Lee* each time, and the `To` header names her
 
 ### Requirement: A message's markers can be written
-The app SHALL write the `\Seen`, `\Answered` and `\Flagged` markers of one message in the store, and the next sync SHALL push the difference between the staged set and the set the source last agreed on, so a keyword the app does not model is never replaced. The markers are named the IMAP way whichever backend answers, JMAP's keywords mapping onto the same three (RFC 8621 section 4.1.1). On Graph `\Seen` is `isRead` and `\Flagged` the follow-up flag; Graph keeps no answered marker, so a Graph message never carries `\Answered` and writing one is refused. On Gmail `\Seen` is the absence of `UNREAD` and `\Flagged` is `STARRED`, with no answered marker either.
+The app SHALL write the `\Seen`, `\Answered` and `\Flagged` markers of one message in the store, and the next sync SHALL push the difference between the staged set and the set the source last agreed on, so a keyword the app does not model is never replaced. The markers are named the IMAP way whichever backend answers, JMAP's keywords mapping onto the same three (RFC 8621 section 4.1.1). On Graph `\Seen` is `isRead` and `\Flagged` the follow-up flag; Graph keeps no answered marker, so a Graph message never carries `\Answered` and writing one is refused. On Gmail `\Seen` is the absence of `UNREAD` and `\Flagged` is `STARRED`, with no answered marker either. On an account listed account-wide (JMAP, Gmail), where a message in several mailboxes is one, a marker SHALL go on each of its copies on the phone but All Mail's, which the sync sets.
 
 #### Scenario: Marking a message read
 - GIVEN a message the store holds without `\Seen`
@@ -193,6 +235,11 @@ The app SHALL write the `\Seen`, `\Answered` and `\Flagged` markers of one messa
 - WHEN the sync pushes the marker
 - THEN the change is held and logged, and the mailbox's sync goes on
 
+#### Scenario: A message in two mailboxes
+- GIVEN a JMAP message listed in the inbox and in another mailbox, unread
+- WHEN it is opened from the one
+- THEN it is read in the other at once
+
 ### Requirement: Opening a message marks it read
 Opening a message SHALL mark it read in the store, once its body has arrived, and the next sync SHALL push it. The fetch itself SHALL NOT: it asks for `BODY.PEEK[]`, so a read that failed leaves the message unread.
 
@@ -207,7 +254,7 @@ Opening a message SHALL mark it read in the store, once its body has arrived, an
 - THEN it is still unread
 
 ### Requirement: A message is deleted into the account's trash
-Deleting a message outside the trash SHALL stage a move into the mailbox the account records as its trash: the row SHALL leave its mailbox and show in the trash at once. The next sync SHALL relocate it as staged: on IMAP with MOVE, or where the server implements no MOVE with COPY and `\Deleted`, then `UID EXPUNGE` where it announces `UIDPLUS`; on Graph into the folder Graph names `deleteditems`, recognised by id when the roster is read; on Gmail with `messages.trash`; on JMAP through `mailboxIds`.
+Deleting a message outside the trash SHALL stage a move into the mailbox the account records as its trash: the row SHALL leave its mailbox and show in the trash at once. The next sync SHALL relocate it as staged: on IMAP with MOVE, or where the server implements no MOVE with COPY and `\Deleted`, then `UID EXPUNGE` where it announces `UIDPLUS`; on Graph into the folder Graph names `deleteditems`, recognised by id when the roster is read; on Gmail with `messages.trash`; on JMAP through `mailboxIds`. On an account listed account-wide, deleting a message from a second mailbox while its move from the first waits SHALL take it out of the second alone, the move carrying it to the trash with its markers.
 
 Deleting a message in the trash SHALL stage a removal, pushed as a permanent delete: on IMAP `\Deleted` then `UID EXPUNGE` (RFC 4315); on Graph `permanentDelete`; on Gmail `messages.delete`; on JMAP `Email/set` destroy. On an account listed account-wide (Gmail, JMAP), where one id names a message in every mailbox, a removal SHALL take the message out of its mailbox alone while the account holds the same server id live in another mailbox (Gmail's All Mail aside; a Message-ID, which two messages may share, tells nothing): a Gmail label removed, `messages.untrash` out of the trash, `messages.trash` out of `SENT` or `DRAFT` (which Gmail takes no label change of), a JMAP mailbox removed from `mailboxIds`; only a message held nowhere else SHALL be deleted for good. A mailbox that is a view of the account (JMAP's `all`, `flagged` and `important` roles, which list a message for what it is marked) holds no message; Gmail's stars and importance hold one outside the trash alone. On JMAP a message deleted, then deleted for good before any sync, SHALL be moved into the trash and destroyed there, a server being free to destroy nothing elsewhere; on an account listed account-wide (Gmail, JMAP), deleting it for good before that move went SHALL also stage its removal in every other mailbox holding it live, so it leaves the phone at once and is destroyed rather than only detached. Where an IMAP account records no trash, or the message sits in the trash of an account whose last session announced no `UIDPLUS` (an expunge without it is mailbox-wide), a delete SHALL stage `\Deleted` in place: the row stays, its line saying it is marked deleted, and the toast says so. An account no session recorded yet SHALL read as announcing it. A JMAP account recording none SHALL refuse the delete outright: RFC 8621 has no counterpart to `\Deleted`. Deleting a message still in the outbox SHALL cancel its submission and withdraw its staged sent copy, there being nothing on the server to tell.
 
@@ -272,6 +319,11 @@ Deleting SHALL ask first, from the reader and from a selection alike. The questi
 - GIVEN an IMAP account whose trash is unticked and was never listed
 - WHEN a message is deleted from the inbox
 - THEN it shows in the trash at once, and the next sync of the inbox moves it into the trash on the server, the trash still not listed by that mailbox's sync (MailMoveTest `aDeleteIntoATrashNeverListedIsStagedAndPushed`)
+
+#### Scenario: A message deleted from two mailboxes at once
+- GIVEN a JMAP message read on the phone, listed in two mailboxes, both copies selected
+- WHEN they are deleted and the sync runs
+- THEN the message is in the server's trash, read, and no change is refused
 
 ### Requirement: A message is restored from Deleted items
 Restoring a message SHALL stage a move out of the trash, asking for no mailbox: back to where it was deleted from when the server has not been told of the delete yet, else into the drafts mailbox for a message marked `\Draft` where the account has one (carried from `$draft` on JMAP), else into the sent mail for a message the account's own address sent, else into the inbox. It SHALL leave Deleted items at once and show there. A move not pushed yet that is staged again, a restore of a delete or a delete of a restore, SHALL take the first one back rather than stage a second, the message's marks kept.
@@ -338,7 +390,7 @@ The app SHALL compose a message from the composer's fields: `Date`, `Message-ID`
 - THEN the message carries it in a `Bcc` header, which RFC 5322 section 3.6.3 provides for a message prepared for sending
 
 ### Requirement: The reader replies and forwards
-The reader SHALL offer Reply and Forward in its bar (The reader leaves the page to the message). Reply SHALL answer everyone on it: the sender, and every other address in its `To` and `Cc`, each once and under its name, the account's own left out; a message the account sent itself answers its recipients. The reply SHALL be sent from the message's account, carry the subject behind one `Re:`, quote the text under a line naming who wrote it and when, and carry `In-Reply-To` and `References` built from the `Message-ID` and `In-Reply-To` the store keeps for the message. Once queued, it SHALL mark the parent `\Answered` where the backend keeps that marker. Forward SHALL open on no recipient, the subject behind one `Fwd:`, and the message's headers over its text, with every file of the message (A forward takes the message's files). A reply SHALL take none.
+The reader SHALL offer Reply and Forward in its bar (The reader leaves the page to the message). Reply SHALL answer everyone on it: the sender, and every other address in its `To` and `Cc`, each once and under its name, the account's own left out; a message the account sent itself answers its recipients. The reply SHALL be sent from the message's account, carry the subject behind one `Re:`, quote the text under a line naming who wrote it and when, and carry `In-Reply-To` and `References` built from the `Message-ID` and the `References` the store keeps for the message, its `In-Reply-To` standing in where it has none. Once queued, it SHALL mark the parent `\Answered` where the backend keeps that marker. Forward SHALL open on no recipient, the subject behind one `Fwd:`, and the message's headers over its text, with every file of the message (A forward takes the message's files). A reply SHALL take none.
 
 #### Scenario: Replying to a message with a copy
 - GIVEN a message from Ada to the account and Bob, copying Carol

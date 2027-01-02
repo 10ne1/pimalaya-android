@@ -47,6 +47,7 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -81,6 +82,9 @@ public final class MessageView implements FilesList.Origins {
 
     /** The list read again after a write; set by the list once built. */
     MailList mailList;
+
+    /** The page of the open message's thread; set by the list once built. */
+    ThreadPage threadPage;
 
     /** The composer replies and forwards open; set by it once built. */
     MessageCompose compose;
@@ -145,6 +149,9 @@ public final class MessageView implements FilesList.Origins {
     /** What leaving the reader raises over the mail list, null for nothing. */
     private Runnable back;
 
+    /** Whether the reader was opened from its message's thread, its way back. */
+    private boolean fromThread;
+
     /** Opens the reader on one row, then fetches what it does not hold. */
     public void open(MailStore.StoredMessage message) {
         open(message, null);
@@ -152,7 +159,17 @@ public final class MessageView implements FilesList.Origins {
 
     /** Opens the reader on one row, {@code back} run once it is left. */
     public void open(MailStore.StoredMessage message, Runnable back) {
+        open(message, back, false);
+    }
+
+    /** Opens the reader on a message of the thread shown, left back to it. */
+    void openFromThread(MailStore.StoredMessage message) {
+        open(message, null, true);
+    }
+
+    private void open(MailStore.StoredMessage message, Runnable back, boolean fromThread) {
         this.back = back;
+        this.fromThread = fromThread;
         current = message;
         loaded = null;
         seen = message.seen();
@@ -164,22 +181,66 @@ public final class MessageView implements FilesList.Origins {
 
         header(message);
         badges(new ArrayList<>());
+        thread(message, 1);
         actions();
         fold();
         loading();
         host.show(Panels.MESSAGE);
 
         load(message);
+        countThread(message);
+    }
+
+    /**
+     * Counts the message's thread for its badge, apart from its body, which
+     * must not wait for a search index being built.
+     */
+    private void countThread(MailStore.StoredMessage message) {
+        mailList.reads()
+                .execute(
+                        () -> {
+                            int count = parts.mail().thread(message).size();
+                            host.postAlive(
+                                    () -> {
+                                        if (current == message) {
+                                            thread(message, count);
+                                        }
+                                    });
+                        });
     }
 
     /** Leaves the reader for what it was opened from. */
     public void leave() {
         Runnable from = back;
         back = null;
+        if (fromThread) {
+            fromThread = false;
+            host.show(Panels.THREAD);
+            return;
+        }
         host.show(Panels.MAIL);
         if (from != null) {
             from.run();
         }
+    }
+
+    /**
+     * The badge opening the message's thread, saying how many messages are in
+     * it; none for a message alone.
+     */
+    private void thread(MailStore.StoredMessage message, int count) {
+        TextView badge = host.findViewById(R.id.message_view_thread);
+        badge.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
+        badge.setText(
+                host.getResources().getQuantityString(R.plurals.thread_messages, count, count));
+        badge.setOnClickListener(
+                view -> {
+                    if (fromThread) {
+                        leave();
+                    } else {
+                        threadPage.open(message, back);
+                    }
+                });
     }
 
     /** The header the store already knows, drawn before anything loads. */
@@ -997,21 +1058,26 @@ public final class MessageView implements FilesList.Origins {
      *
      * <p>It counts the messages lost for good: those in the trash, which
      * nothing brings back. It names drafts as such when there is nothing else.
+     * A message in two mailboxes, both given, is one message.
      */
     public void confirmDelete(List<MailStore.StoredMessage> messages, Runnable done) {
         host.io.execute(
                 () -> {
-                    int lost = 0;
+                    Set<String> counted = new HashSet<>();
+                    Set<String> lost = new HashSet<>();
                     int drafts = 0;
                     for (MailStore.StoredMessage message : messages) {
+                        String one = message.accountEmail + "\n" + message.id;
+                        counted.add(one);
                         if (parts.mail().erases(message)) {
-                            lost++;
+                            lost.add(one);
                         }
                         if (parts.mail().draftOf(message) != null) {
                             drafts++;
                         }
                     }
-                    int unrestorable = lost;
+                    int count = counted.size();
+                    int unrestorable = lost.size();
                     int asked =
                             drafts == messages.size()
                                     ? R.plurals.drafts_delete_confirm
@@ -1021,10 +1087,10 @@ public final class MessageView implements FilesList.Origins {
                                 String question =
                                         host.getResources()
                                                 .getQuantityString(
-                                                        asked, messages.size(), messages.size());
+                                                        asked, count, count);
                                 if (unrestorable > 0) {
                                     String warning =
-                                            messages.size() == 1
+                                            count == 1
                                                     ? host.getString(
                                                             R.string.message_delete_unrestorable)
                                                     : host.getResources()

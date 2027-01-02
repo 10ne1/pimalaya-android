@@ -66,6 +66,23 @@
                     android:textColor="?android:attr/textColorPrimary"
                     android:textSize="16sp" />
 
+                <!-- How many messages the row stands for, a thread's. -->
+                <TextView
+                    android:id="@+id/message_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/badge_background"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingStart="7dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="7dp"
+                    android:paddingBottom="2dp"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
                 <TextView
                     android:id="@+id/message_date"
                     android:layout_width="wrap_content"

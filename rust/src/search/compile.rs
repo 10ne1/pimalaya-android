@@ -576,7 +576,7 @@ FROM hits h) WHERE {after} ORDER BY {order} LIMIT {limit} OFFSET {offset}",
              SELECT i.collection, i.seq FROM store.summary_value a \
              JOIN store.items i ON i.id = a.item \
              WHERE i.deleted = 0 AND i.retained_at IS NULL \
-               AND a.role NOT IN ('in-reply-to', 'category') AND a.value IN ( \
+               AND a.role NOT IN ('in-reply-to', 'references', 'category') AND a.value IN ( \
                SELECT e.value FROM store.summary_value e \
                JOIN store.items ei ON ei.id = e.item \
                WHERE e.role = 'email' AND (ei.collection, ei.seq) IN ({contacts}))"

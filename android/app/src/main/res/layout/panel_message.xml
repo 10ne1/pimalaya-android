@@ -45,6 +45,24 @@
             android:textColor="?android:attr/textColorSecondary"
             android:textSize="14sp" />
 
+        <!-- The message's thread, opened by a tap: how many messages are in
+             it, nothing for a message alone. -->
+        <TextView
+            android:id="@+id/message_view_thread"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/badge_background"
+            android:gravity="center_vertical"
+            android:paddingStart="10dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="6dp"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
         <!-- The meta card, folded by default to the sender and the date: a
              tap unfolds the recipients, the full date and the links. Its
              text alone scrolls sideways when an address runs past it. -->

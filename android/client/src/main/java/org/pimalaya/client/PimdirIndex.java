@@ -28,7 +28,8 @@ public final class PimdirIndex {
     /**
      * A statement of the index its owner runs itself, its parameters
      * numbered: {@code ATTACH_STORE} (the store's path bound), {@code
-     * BEGIN_RUN} and {@code COMMIT_RUN}, a run's deferred transaction.
+     * BEGIN_RUN} and {@code COMMIT_RUN}, a run's deferred transaction, and
+     * {@code CONVERSATIONS}, the conversation of every held mail in one.
      */
     public static String statement(String name) {
         return Native.pimdirIndexStatement(name);
@@ -99,6 +100,16 @@ public final class PimdirIndex {
      */
     public static JSONObject cardFacts(Steps index) {
         return Replies.object(Native.pimdirIndexCardFacts(index));
+    }
+
+    /**
+     * The held messages of the conversation the mail of {@code linkId} is
+     * in, itself alone when it is in none: {@code {members: [{linkId,
+     * collections, names}]}}, {@code names} the ids it names before it,
+     * oldest first, its direct parent last.
+     */
+    public static JSONObject members(Steps index, String linkId) {
+        return Replies.object(Native.pimdirIndexMembers(index, linkId));
     }
 
     /**

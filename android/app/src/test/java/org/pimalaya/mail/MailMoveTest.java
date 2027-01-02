@@ -999,6 +999,36 @@ public class MailMoveTest {
         assertEquals(List.of("detach Archive 7"), server.calls);
     }
 
+    /**
+     * One message in two mailboxes of an account-wide source has one set of
+     * markers: both copies take one, and both moved to the trash it is read
+     * there. On another source they are two messages.
+     */
+    @Test
+    public void aMarkerGoesOnEveryCopyOfAMessage() throws Exception {
+        String archive = store.collectionOf(EMAIL, "Archive");
+        String marks = "SELECT marks & 1 FROM items WHERE collection = ? AND link_id = '42'";
+        file(archive, named("42", "Hello"));
+
+        stager().stageFlag(store.message(inbox, "42"), Flags.Marker.SEEN, true);
+        assertEquals("1", scalar(marks, inbox));
+        assertEquals("another message elsewhere", "0", scalar(marks, archive));
+        stager().stageFlag(store.message(inbox, "42"), Flags.Marker.SEEN, false);
+
+        MailPolicy.markAccountWide(context, accountId, true);
+        stager().stageFlag(store.message(inbox, "42"), Flags.Marker.SEEN, true);
+        assertEquals("1", scalar(marks, inbox));
+        assertEquals("1", scalar(marks, archive));
+
+        stager().stageDelete(store.message(inbox, "42"));
+        stager().stageDelete(store.message(archive, "42"));
+        assertEquals("1", scalar(marks, trash));
+        assertNull(store.message(inbox, "42"));
+        assertNull(store.message(archive, "42"));
+        assertEquals("the first move stands", inbox,
+                new PimdirStorage(pimdir).moveSourceOf(trash, "42")[0]);
+    }
+
     /** The read marker staged before a Gmail delete reaches the server. */
     @Test
     public void aGmailDeleteOfAnOpenedMessageLandsRead() throws Exception {

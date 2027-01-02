@@ -462,11 +462,12 @@ public final class MessageCompose {
      * composer cannot hold all of it.
      */
     public void openDraft(MailStore.StoredMessage draft) {
+        int from = host.screen;
         host.background(
                 host.interactive,
                 () -> drafts.read(draft, messageView.sourceOf(draft)),
                 message -> {
-                    if (host.screen != Panels.MAIL) {
+                    if (host.screen != from) {
                         if (message != null) {
                             drop(message.dir);
                         }

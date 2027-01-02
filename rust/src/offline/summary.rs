@@ -24,6 +24,37 @@ use serde::{Deserialize, Serialize};
 /// The `summary_value` role of a message's In-Reply-To ids (Annex A.1).
 const IN_REPLY_TO: &str = "in-reply-to";
 
+/// The `summary_value` role of a message's `References` ids, the app's own:
+/// Annex A.1 keeps none, and io-pimdir leaves a role it does not know alone.
+const REFERENCES: &str = "references";
+
+/// What tells a `References` id among a summary's `in_reply_to`, a character
+/// no msg-id holds (RFC 5322 §3.6.4).
+///
+/// io-pimdir's summary has no field for them, and the sync engine hands on
+/// the summary alone: carried there they reach every write a summary
+/// reaches, and leave as rows of their own ([`SummaryJson`]).
+const REFERENCE: char = '\u{1f}';
+
+/// States the ids a message's `References` names in its summary.
+pub fn state_references(summary: &mut PimdirMailSummary, references: Vec<String>) {
+    let stated = references.iter().map(|id| format!("{REFERENCE}{id}"));
+    summary.in_reply_to.extend(stated);
+}
+
+/// A summary's `In-Reply-To` ids, then its `References` ids.
+fn named(summary: &PimdirMailSummary) -> (Vec<String>, Vec<String>) {
+    let mut replied = Vec::new();
+    let mut references = Vec::new();
+    for id in &summary.in_reply_to {
+        match id.strip_prefix(REFERENCE) {
+            Some(id) => references.push(id.to_string()),
+            None => replied.push(id.clone()),
+        }
+    }
+    (replied, references)
+}
+
 /// The `summary_value` role of a task's categories (Annex A.4).
 const CATEGORY: &str = "category";
 
@@ -99,7 +130,11 @@ impl From<&PimdirSummary> for SummaryJson {
     fn from(summary: &PimdirSummary) -> Self {
         let mut values = Vec::new();
         match summary {
-            PimdirSummary::Mail(mail) => list(&mut values, IN_REPLY_TO, &mail.in_reply_to),
+            PimdirSummary::Mail(mail) => {
+                let (replied, references) = named(mail);
+                list(&mut values, IN_REPLY_TO, &replied);
+                list(&mut values, REFERENCES, &references);
+            }
             PimdirSummary::Task(task) => list(&mut values, CATEGORY, &task.categories),
             _ => {}
         }
@@ -232,21 +267,25 @@ impl From<SummaryJson> for PimdirSummary {
                 size: wire.size,
                 part: wire.part,
             }),
-            _ => Self::Mail(PimdirMailSummary {
-                in_reply_to: listed(&wire.values, IN_REPLY_TO),
-                from: role_of(&wire.values, PimdirAddressRole::From),
-                to: role_of(&wire.values, PimdirAddressRole::To),
-                cc: role_of(&wire.values, PimdirAddressRole::Cc),
-                bcc: role_of(&wire.values, PimdirAddressRole::Bcc),
-                message_id: wire.uid,
-                subject: wire.title,
-                sender: wire.sender,
-                sender_name: wire.sender_name,
-                date: wire.date,
-                size: wire.size,
-                attachment: wire.attachment,
-                invitation: wire.invitation,
-            }),
+            _ => {
+                let mut summary = PimdirMailSummary {
+                    in_reply_to: listed(&wire.values, IN_REPLY_TO),
+                    from: role_of(&wire.values, PimdirAddressRole::From),
+                    to: role_of(&wire.values, PimdirAddressRole::To),
+                    cc: role_of(&wire.values, PimdirAddressRole::Cc),
+                    bcc: role_of(&wire.values, PimdirAddressRole::Bcc),
+                    message_id: wire.uid,
+                    subject: wire.title,
+                    sender: wire.sender,
+                    sender_name: wire.sender_name,
+                    date: wire.date,
+                    size: wire.size,
+                    attachment: wire.attachment,
+                    invitation: wire.invitation,
+                };
+                state_references(&mut summary, listed(&wire.values, REFERENCES));
+                Self::Mail(summary)
+            }
         }
     }
 }
@@ -464,6 +503,45 @@ mod tests {
         assert_eq!(rows[4]["position"], 1);
         assert_eq!(rows[5]["role"], "cc");
         assert_eq!(rows[5]["position"], 0);
+
+        let back: PimdirSummary = from_value::<SummaryJson>(wire).unwrap().into();
+        assert_eq!(back, summary);
+    }
+
+    /// A message's references are values of a role of their own, apart from
+    /// its In-Reply-To ids, and come back the same.
+    #[test]
+    fn a_mail_summary_carries_its_references_apart() {
+        let mail = b"Message-ID: <m1@x>\r\nIn-Reply-To: <p2@x>\r\n\
+                     References: <p1@x> <p2@x>\r\nSubject: Hi\r\nFrom: a@x\r\n\r\nbody\r\n";
+        let summary = crate::mail::references::whole(mail)
+            .unwrap()
+            .summary
+            .unwrap();
+
+        let wire = to_value(SummaryJson::from(&summary)).unwrap();
+        let rows: Vec<(&str, u64, &str)> = wire["values"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let text = |key: &str| row[key].as_str().unwrap();
+                (
+                    text("role"),
+                    row["position"].as_u64().unwrap(),
+                    text("value"),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("in-reply-to", 0, "p2@x"),
+                ("references", 0, "p1@x"),
+                ("references", 1, "p2@x"),
+                ("from", 0, "a@x"),
+            ]
+        );
 
         let back: PimdirSummary = from_value::<SummaryJson>(wire).unwrap().into();
         assert_eq!(back, summary);

@@ -31,7 +31,7 @@ pub const VERSION: i64 = 1;
 
 /// The revision of what SEARCH §6 leaves to an indexer that is this
 /// shape's own (SEARCH §2): its FTS4 tables and what it writes in them.
-const EXTRACTOR: &str = "pimalaya-android 2";
+const EXTRACTOR: &str = "pimalaya-android 3";
 
 /// The indexer's revision recorded in `index_meta.extractor` (SEARCH §2):
 /// the shape's own, then io-pimdir's, whose extraction it runs. An index

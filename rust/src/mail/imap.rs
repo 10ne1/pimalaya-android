@@ -79,10 +79,7 @@ use io_imap::{
     },
 };
 use io_pim::endpoint::{PimEndpoint, PimEndpointSession, PimMemo};
-use io_pimdir::summary::{
-    PimdirSummary,
-    mail::{PimdirMailSummary, derive_meta},
-};
+use io_pimdir::summary::mail::PimdirMailSummary;
 use jiff::{SignedDuration, Timestamp, tz::TimeZone};
 use log::{debug, warn};
 use url::Url;
@@ -101,7 +98,7 @@ use crate::{
         listing::{
             Floor, IMAP_PAGE, Listing, MailPage, MailRequest, Named, SENT_MARGIN_DAYS, Scope,
         },
-        port, sasl, secret, source_path,
+        port, references, sasl, secret, source_path,
     },
 };
 
@@ -137,9 +134,9 @@ const BODY_BATCH: usize = 50;
 const BODY_BATCH_BYTES: u64 = 12 * 1024 * 1024;
 
 /// The header fields a listing reads off every message: what Annex A's
-/// summary and addresses are derived from, `Content-Type` for the
-/// attachment mark read without the body.
-const HEADER_FIELDS: [&str; 9] = [
+/// summary and addresses are derived from, `References` for the thread,
+/// `Content-Type` for the attachment mark read without the body.
+const HEADER_FIELDS: [&str; 10] = [
     "DATE",
     "FROM",
     "TO",
@@ -148,6 +145,7 @@ const HEADER_FIELDS: [&str; 9] = [
     "SUBJECT",
     "MESSAGE-ID",
     "IN-REPLY-TO",
+    "REFERENCES",
     "CONTENT-TYPE",
 ];
 
@@ -2056,10 +2054,7 @@ fn header(items: Vec<MessageDataItem<'static>>) -> Option<(u32, Header)> {
         }
     }
 
-    let derivation = derive_meta(&fields, size, None);
-    let Some(PimdirSummary::Mail(summary)) = derivation.summary else {
-        return None;
-    };
+    let summary = references::meta(&fields, size, None)?;
     Some((
         uid?,
         Header {

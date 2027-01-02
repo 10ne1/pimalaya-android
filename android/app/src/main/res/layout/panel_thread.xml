@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A mail thread (ThreadPage): its subject and count (item_thread_top)
+     over its messages, the list's rows, each stepped in under the one it
+     answers. -->
+<ListView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/thread_list"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:divider="@null"
+    android:dividerHeight="0dp"
+    android:listSelector="@android:color/transparent"
+    android:paddingBottom="@dimen/list_end"
+    android:scrollbars="none" />

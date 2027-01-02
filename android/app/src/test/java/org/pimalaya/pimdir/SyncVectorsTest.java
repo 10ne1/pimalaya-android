@@ -1401,7 +1401,7 @@ public class SyncVectorsTest {
                 query =
                         "SELECT i.collection, i.link_id, a.role, a.position, a.value, a.name"
                                 + " FROM summary_value a JOIN items i ON i.id = a.item"
-                                + " WHERE a.role NOT IN ('in-reply-to', 'category')";
+                                + " WHERE a.role NOT IN ('in-reply-to', 'references', 'category')";
                 break;
             case "references":
                 query =

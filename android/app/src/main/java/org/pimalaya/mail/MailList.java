@@ -38,6 +38,7 @@ import org.pimalaya.account.SyncScope;
 import org.pimalaya.client.Flags;
 import org.pimalaya.ui.Avatar;
 import org.pimalaya.ui.AvatarSlot;
+import org.pimalaya.pimdir.PimdirAccount;
 import org.pimalaya.pimdir.PimdirCollections;
 import org.pimalaya.ui.FilterPanel;
 import org.pimalaya.ui.Dates;
@@ -170,11 +171,10 @@ public final class MailList implements SelectionBar.Owner {
     private int generation;
 
     /** The pages read, by index, the least recently drawn dropped first. */
-    private final Map<Integer, List<MailStore.StoredMessage>> pages =
-            new LinkedHashMap<Integer, List<MailStore.StoredMessage>>(16, 0.75f, true) {
+    private final Map<Integer, List<Row>> pages =
+            new LinkedHashMap<Integer, List<Row>>(16, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(
-                        Map.Entry<Integer, List<MailStore.StoredMessage>> eldest) {
+                protected boolean removeEldestEntry(Map.Entry<Integer, List<Row>> eldest) {
                     return size() > CACHED_PAGES;
                 }
             };
@@ -224,8 +224,67 @@ public final class MailList implements SelectionBar.Owner {
     /** Run once {@link #folders} changed, for the drawer to follow. */
     public Runnable onFolders = () -> {};
 
-    /** The messages selected one by one, keyed by their store id. */
-    private final Map<String, MailStore.StoredMessage> selected = new LinkedHashMap<>();
+    /**
+     * One row: the message it draws, and when the list is by thread, the
+     * thread's listed messages and the subject it started under.
+     */
+    private record Row(
+            MailStore.StoredMessage message, MailThreads.Group thread, String subject) {
+        /** A message's own row. */
+        static Row of(MailStore.StoredMessage message) {
+            return new Row(message, null, message.subject);
+        }
+
+        /** Whether it stands for several messages. */
+        boolean threaded() {
+            return thread != null && thread.messages() > 1;
+        }
+
+        /** What a selection of it holds. */
+        List<Picked> picked() {
+            if (thread == null) {
+                return List.of(Picked.of(message));
+            }
+            List<Picked> picked = new ArrayList<>();
+            for (MailThreads.Copy copy : thread.copies) {
+                picked.add(
+                        new Picked(
+                                copy.key(),
+                                copy.seen(),
+                                copy.flagged(),
+                                null,
+                                new String[] {copy.collection(), copy.id()}));
+            }
+            return picked;
+        }
+    }
+
+    /**
+     * One message selected: read already, or a thread's, named by {@code at},
+     * its collection and link id, and read once acted on.
+     */
+    private record Picked(
+            String key,
+            boolean seen,
+            boolean flagged,
+            MailStore.StoredMessage message,
+            String[] at) {
+        static Picked of(MailStore.StoredMessage message) {
+            boolean pending = message.pending();
+            return new Picked(
+                    keyOf(message),
+                    pending || message.seen(),
+                    pending || message.flagged(),
+                    message,
+                    null);
+        }
+    }
+
+    /**
+     * The messages selected one by one, keyed by their store id. A thread's
+     * row selects those it held: one arriving later is not among them.
+     */
+    private final Map<String, Picked> selected = new LinkedHashMap<>();
 
     /**
      * Whether all the query lets through is selected, {@link #excluded} aside.
@@ -237,13 +296,34 @@ public final class MailList implements SelectionBar.Owner {
     /** A reload asked for by a sync write, held until the burst settles. */
     private final Runnable settled = this::reload;
 
+    /** The page a row of several messages opens onto. */
+    private final ThreadPage threadPage;
+
     /** The list over the store, syncing through {@code sync}. */
     public MailList(Host host, MailStore store, MailSync sync, MessageView messageView) {
         this.host = host;
         this.store = store;
         this.sync = sync;
         this.messageView = messageView;
+        this.threadPage = new ThreadPage(host, store, messageView, this);
         messageView.mailList = this;
+        messageView.threadPage = threadPage;
+    }
+
+    /** The page showing one thread. */
+    public ThreadPage threadPage() {
+        return threadPage;
+    }
+
+    /**
+     * The search index took in what was written: the threads may be others.
+     */
+    public void folded() {
+        if (host.screen == Panels.MAIL && MailThreads.on(host) && query.trim().isEmpty()) {
+            reload();
+        } else if (host.screen == Panels.THREAD) {
+            threadPage.refresh();
+        }
     }
 
     /** Wires the list, header, chips and footer to their views. */
@@ -265,28 +345,32 @@ public final class MailList implements SelectionBar.Owner {
         list.setAdapter(adapter);
         list.setOnItemClickListener(
                 (parent, view, position, id) -> {
-                    MailStore.StoredMessage message = messageAt(header.rowAt(position));
-                    if (message == null) {
+                    Row row = rowAt(header.rowAt(position));
+                    if (row == null) {
                         return;
                     }
                     if (isSelectionMode()) {
-                        toggle(message);
+                        toggle(row);
                         return;
                     }
-                    MailStore.StoredMessage draft = store.draftOf(message);
+                    if (row.threaded()) {
+                        threadPage.open(row.message(), null);
+                        return;
+                    }
+                    MailStore.StoredMessage draft = store.draftOf(row.message());
                     if (draft != null) {
                         messageView.compose.openDraft(draft);
                     } else {
-                        messageView.open(message);
+                        messageView.open(row.message());
                     }
                 });
         list.setOnItemLongClickListener(
                 (parent, view, position, id) -> {
-                    MailStore.StoredMessage message = messageAt(header.rowAt(position));
-                    if (message == null) {
+                    Row row = rowAt(header.rowAt(position));
+                    if (row == null) {
                         return false;
                     }
-                    toggle(message);
+                    toggle(row);
                     return true;
                 });
 
@@ -308,6 +392,16 @@ public final class MailList implements SelectionBar.Owner {
                                     host.main.removeCallbacks(settled);
                                     host.main.postDelayed(settled, SETTLE_MILLIS);
                                 });
+    }
+
+    /** Whether the list shows one row per thread; on until turned off. */
+    public static boolean byThread(android.content.Context context) {
+        return MailThreads.on(context);
+    }
+
+    /** Groups the list by thread, or shows each message alone. */
+    public static void setByThread(android.content.Context context, boolean on) {
+        MailThreads.setOn(context, on);
     }
 
     /** The list's one reader, for reads kept off the sync's thread. */
@@ -344,6 +438,7 @@ public final class MailList implements SelectionBar.Owner {
         String words = query;
         Integer seen = unreadOnly == readOnly ? null : Integer.valueOf(unreadOnly ? 0 : 1);
         boolean attachments = attachmentsOnly;
+        boolean threading = MailThreads.on(host) && query.trim().isEmpty();
         String outboxLabel = store.outbox().outboxName();
         String undated = host.getString(R.string.date_unknown);
 
@@ -400,9 +495,21 @@ public final class MailList implements SelectionBar.Owner {
                     }
 
                     int minutes = offsetMinutes();
-                    List<MailStore.Day> days = store.countByDay(listed, minutes);
+                    List<MailThreads.Group> threads =
+                            threading ? store.threads(listed, minutes) : null;
+                    List<MailStore.Day> days =
+                            threads == null
+                                    ? store.countByDay(listed, minutes)
+                                    : MailThreads.days(threads);
                     long shownUnread = store.count(listed.unread());
                     Layout next = Layout.of(host, outbox, outboxLabel, undated, days, shownUnread);
+                    if (threads != null) {
+                        next.threads = threads;
+                        next.messages = outbox.size();
+                        for (MailThreads.Group thread : threads) {
+                            next.messages += thread.copies.size();
+                        }
+                    }
                     next.days = days;
                     next.minutes = minutes;
                     next.footer = footer;
@@ -411,16 +518,16 @@ public final class MailList implements SelectionBar.Owner {
 
                     // NOTE: the pages around where the list stands, read
                     // before the swap, so the rows on screen stay drawn.
-                    Map<Integer, List<MailStore.StoredMessage>> read = new HashMap<>();
+                    Map<Integer, List<Row>> read = new HashMap<>();
                     int first = Math.max(0, around - outbox.size()) / PAGE;
                     MailStore.StoredMessage after = null;
                     for (int page = Math.max(0, first - 1); page <= first + 1; page++) {
                         if ((long) page * PAGE >= next.synced) {
                             break;
                         }
-                        List<MailStore.StoredMessage> rows = read(listed, next, after, page);
+                        List<Row> rows = read(listed, next, after, page);
                         read.put(page, rows);
-                        after = rows.size() < PAGE ? null : rows.get(rows.size() - 1);
+                        after = lastOf(rows);
                     }
 
                     host.postAlive(
@@ -540,7 +647,7 @@ public final class MailList implements SelectionBar.Owner {
         updateSelectionUi();
 
         android.content.res.Resources resources = host.getResources();
-        int rows = (int) Math.min(Integer.MAX_VALUE, layout.rows());
+        int rows = (int) Math.min(Integer.MAX_VALUE, layout.messages);
         int unread = (int) Math.min(Integer.MAX_VALUE, layout.unread);
         header.meta(
                 unread > 0
@@ -845,6 +952,12 @@ public final class MailList implements SelectionBar.Owner {
         /** Each mailbox's role, by collection id. */
         Map<String, String> roles = Map.of();
 
+        /** The rows by thread, newest first; null for one row per message. */
+        List<MailThreads.Group> threads;
+
+        /** How many messages the rows stand for, the waiting ones included. */
+        long messages;
+
         int size;
 
         /** The per-day counts laid out, newest first, undated last. */
@@ -862,6 +975,7 @@ public final class MailList implements SelectionBar.Owner {
             this.outbox = outbox;
             this.synced = synced;
             this.unread = unread;
+            this.messages = outbox.size() + synced;
         }
 
         static Layout empty() {
@@ -984,23 +1098,23 @@ public final class MailList implements SelectionBar.Owner {
     }
 
     /**
-     * The message a position draws, null at a header or while paging.
+     * The row a position draws, null at a header or while paging.
      *
      * <p>A missing page is asked for.
      */
-    private MailStore.StoredMessage messageAt(int position) {
+    private Row rowAt(int position) {
         long row = layout.rowAt(position);
         if (row < 0) {
             return null;
         }
         if (row < layout.outbox.size()) {
-            return layout.outbox.get((int) row);
+            return Row.of(layout.outbox.get((int) row));
         }
         long synced = row - layout.outbox.size();
         int page = (int) (synced / PAGE);
         int offset = (int) (synced % PAGE);
 
-        List<MailStore.StoredMessage> rows = pages.get(page);
+        List<Row> rows = pages.get(page);
         if (rows == null) {
             load(page);
             return null;
@@ -1010,6 +1124,12 @@ public final class MailList implements SelectionBar.Owner {
             load(page + 1);
         }
         return offset < rows.size() ? rows.get(offset) : null;
+    }
+
+    /** The last message of a whole page, which the next follows; else null. */
+    private static MailStore.StoredMessage lastOf(List<Row> rows) {
+        Row last = rows == null || rows.size() < PAGE ? null : rows.get(PAGE - 1);
+        return last == null ? null : last.message();
     }
 
     /**
@@ -1024,13 +1144,11 @@ public final class MailList implements SelectionBar.Owner {
         int asked = generation;
         MailStore.Query listed = currentQuery;
         Layout shown = layout;
-        List<MailStore.StoredMessage> previous = pages.get(page - 1);
-        MailStore.StoredMessage after =
-                previous == null || previous.size() < PAGE ? null : previous.get(PAGE - 1);
+        MailStore.StoredMessage after = lastOf(pages.get(page - 1));
 
         reads.execute(
                 () -> {
-                    List<MailStore.StoredMessage> rows = read(listed, shown, after, page);
+                    List<Row> rows = read(listed, shown, after, page);
                     host.postAlive(
                             () -> {
                                 if (asked != generation) {
@@ -1047,18 +1165,59 @@ public final class MailList implements SelectionBar.Owner {
      * One page: after {@code after}, else from its first row's day start.
      *
      * <p>The day start comes from the layout's day counts
-     * ({@link Layout#seek}).
+     * ({@link Layout#seek}). By thread, the messages the page's rows draw,
+     * a row whose message is gone staying empty until the next reload.
      */
-    private List<MailStore.StoredMessage> read(
+    private List<Row> read(
             MailStore.Query listed, Layout shown, MailStore.StoredMessage after, int page) {
         long first = (long) page * PAGE;
-        if (after != null || first == 0) {
-            return store.page(listed, after, first, PAGE);
+        if (shown.threads != null) {
+            return threads(shown.threads, (int) first);
         }
-        Seek seek = shown.seek(first);
-        return seek == null
-                ? store.page(listed, null, first, PAGE)
-                : store.pageBelow(listed, seek.key, seek.skip, PAGE);
+        List<MailStore.StoredMessage> messages;
+        Seek seek = after != null || first == 0 ? null : shown.seek(first);
+        if (seek == null) {
+            messages = store.page(listed, after, first, PAGE);
+        } else {
+            messages = store.pageBelow(listed, seek.key, seek.skip, PAGE);
+        }
+        List<Row> rows = new ArrayList<>(messages.size());
+        for (MailStore.StoredMessage message : messages) {
+            rows.add(Row.of(message));
+        }
+        return rows;
+    }
+
+    /** One page of the rows by thread, from row {@code first}. */
+    private List<Row> threads(List<MailThreads.Group> threads, int first) {
+        List<MailThreads.Group> page =
+                threads.subList(
+                        Math.min(first, threads.size()), Math.min(first + PAGE, threads.size()));
+        List<String[]> keys = new ArrayList<>();
+        for (MailThreads.Group thread : page) {
+            keys.add(new String[] {thread.newest().collection(), thread.newest().id()});
+        }
+        for (MailThreads.Group thread : page) {
+            if (thread.messages() > 1) {
+                keys.add(new String[] {thread.oldest().collection(), thread.oldest().id()});
+            }
+        }
+        List<MailStore.StoredMessage> messages = store.messages(keys);
+        List<Row> rows = new ArrayList<>(page.size());
+        int next = page.size();
+        for (int at = 0; at < page.size(); at++) {
+            MailStore.StoredMessage newest = messages.get(at);
+            MailStore.StoredMessage oldest =
+                    page.get(at).messages() > 1 ? messages.get(next++) : newest;
+            rows.add(
+                    newest == null
+                            ? null
+                            : new Row(
+                                    newest,
+                                    page.get(at),
+                                    oldest == null ? newest.subject : oldest.subject));
+        }
+        return rows;
     }
 
     /**
@@ -1091,7 +1250,7 @@ public final class MailList implements SelectionBar.Owner {
 
         @Override
         public Object getItem(int position) {
-            return messageAt(position);
+            return rowAt(position);
         }
 
         @Override
@@ -1140,11 +1299,12 @@ public final class MailList implements SelectionBar.Owner {
             view.findViewById(R.id.message_divider)
                     .setVisibility(layout.opensSection(position) ? View.GONE : View.VISIBLE);
 
-            MailStore.StoredMessage message = messageAt(position);
-            if (message == null) {
+            Row row = rowAt(position);
+            if (row == null) {
                 placeholder(view);
             } else {
-                bind(view, message);
+                bind(view, row.message(), isSelected(row));
+                bindThread(view, row);
             }
             return view;
         }
@@ -1161,6 +1321,7 @@ public final class MailList implements SelectionBar.Owner {
         view.findViewById(R.id.message_star).setVisibility(View.GONE);
         view.findViewById(R.id.message_attachment).setVisibility(View.GONE);
         view.findViewById(R.id.message_answered).setVisibility(View.GONE);
+        view.findViewById(R.id.message_count).setVisibility(View.GONE);
         back(view, false);
     }
 
@@ -1199,8 +1360,42 @@ public final class MailList implements SelectionBar.Owner {
         return taken || owed ? 0 : R.string.mail_row_not_downloaded;
     }
 
-    /** One message's row. */
-    private void bind(View view, MailStore.StoredMessage message) {
+    /**
+     * What a thread's row says beside its newest message: how many there are,
+     * the subject they started under, and whether any is unread or marked.
+     */
+    private void bindThread(View view, Row row) {
+        TextView count = view.findViewById(R.id.message_count);
+        count.setVisibility(row.threaded() ? View.VISIBLE : View.GONE);
+        if (!row.threaded()) {
+            return;
+        }
+        int messages = row.thread().messages();
+        count.setText(String.valueOf(messages));
+        count.setContentDescription(
+                host.getResources().getQuantityString(R.plurals.mail_meta, messages, messages));
+        TextView subject = view.findViewById(R.id.message_subject);
+        subject.setText(
+                row.subject().isEmpty()
+                        ? host.getString(R.string.message_no_subject)
+                        : row.subject());
+        unread(view, row.thread().unread());
+        view.findViewById(R.id.message_star)
+                .setVisibility(row.thread().flagged() ? View.VISIBLE : View.GONE);
+        view.findViewById(R.id.message_attachment)
+                .setVisibility(row.thread().attachment() ? View.VISIBLE : View.GONE);
+    }
+
+    /** Marks a row unread, by its badge and its bold lines, or not. */
+    private static void unread(View view, boolean unread) {
+        int face = unread ? Typeface.BOLD : Typeface.NORMAL;
+        AvatarSlot.unread(view, unread);
+        ((TextView) view.findViewById(R.id.message_from)).setTypeface(null, face);
+        ((TextView) view.findViewById(R.id.message_subject)).setTypeface(null, face);
+    }
+
+    /** One message's row, as the list and a thread's page draw it. */
+    void bind(View view, MailStore.StoredMessage message, boolean picked) {
         TextView subject = view.findViewById(R.id.message_subject);
         TextView from = view.findViewById(R.id.message_from);
         TextView date = view.findViewById(R.id.message_date);
@@ -1224,7 +1419,6 @@ public final class MailList implements SelectionBar.Owner {
 
         // NOTE: keyed by address alone, so a sender respelling their name
         // keeps the colour the eye learned.
-        boolean unread = !message.seen() && !message.pending();
         boolean addressed = message.recipients != null && !message.recipients.isEmpty();
         String face = addressed ? message.recipients.get(0).address() : message.fromAddress;
         AvatarSlot.bind(
@@ -1234,10 +1428,9 @@ public final class MailList implements SelectionBar.Owner {
                 message.recipients == null || addressed ? 0 : roleIcon("drafts"),
                 face,
                 null,
-                isSelected(message));
-        AvatarSlot.unread(view, unread);
-        from.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
-        subject.setTypeface(null, unread ? Typeface.BOLD : Typeface.NORMAL);
+                picked);
+        unread(view, !message.seen() && !message.pending());
+        view.findViewById(R.id.message_count).setVisibility(View.GONE);
 
         bindMarks(view, message);
     }
@@ -1312,33 +1505,67 @@ public final class MailList implements SelectionBar.Owner {
     private static String keyOf(MailStore.StoredMessage message) {
         return message.pending()
                 ? "\u0001queued/" + message.queued.id()
-                : message.collection + "/" + message.id;
+                : MailThreads.keyOf(message.collection, message.id);
     }
 
-    private boolean isSelected(MailStore.StoredMessage message) {
-        return allSelected
-                ? !excluded.contains(keyOf(message))
-                : selected.containsKey(keyOf(message));
+    private boolean isSelected(Row row) {
+        for (Picked picked : row.picked()) {
+            if (allSelected ? excluded.contains(picked.key()) : selected.containsKey(picked.key())) {
+                return !allSelected;
+            }
+        }
+        return allSelected;
     }
 
-    /** How many messages the selection holds. */
+    /**
+     * How many messages the selection holds, one a thread's row holds in two
+     * mailboxes counted once.
+     */
     private long selectedCount() {
-        return allSelected ? Math.max(0, layout.rows() - excluded.size()) : selected.size();
+        if (allSelected && layout.threads != null) {
+            long count = 0;
+            for (MailStore.StoredMessage message : layout.outbox) {
+                count += excluded.contains(keyOf(message)) ? 0 : 1;
+            }
+            for (MailThreads.Group thread : layout.threads) {
+                boolean left =
+                        thread.copies.stream().anyMatch(copy -> excluded.contains(copy.key()));
+                count += left ? 0 : thread.messages();
+            }
+            return count;
+        }
+        if (allSelected) {
+            return Math.max(0, layout.messages - excluded.size());
+        }
+        Set<String> messages = new HashSet<>();
+        for (Picked picked : selected.values()) {
+            messages.add(
+                    picked.at() == null
+                            ? picked.key()
+                            : PimdirAccount.accountIdOf(picked.at()[0]) + "/" + picked.at()[1]);
+        }
+        return messages.size();
     }
 
-    /** Adds a message to the selection, or takes it out. */
-    private void toggle(MailStore.StoredMessage message) {
-        String key = keyOf(message);
-        if (allSelected) {
-            if (!excluded.remove(key)) {
-                excluded.add(key);
+    /** Adds a row's messages to the selection, or takes them out. */
+    private void toggle(Row row) {
+        boolean on = isSelected(row);
+        for (Picked picked : row.picked()) {
+            if (allSelected) {
+                if (on) {
+                    excluded.add(picked.key());
+                } else {
+                    excluded.remove(picked.key());
+                }
+            } else if (on) {
+                selected.remove(picked.key());
+            } else {
+                selected.put(picked.key(), picked);
             }
-            if (excluded.size() >= layout.rows()) {
-                allSelected = false;
-                excluded.clear();
-            }
-        } else if (selected.remove(key) == null) {
-            selected.put(key, message);
+        }
+        if (allSelected && excluded.size() >= layout.messages) {
+            allSelected = false;
+            excluded.clear();
         }
         adapter.notifyDataSetChanged();
         updateSelectionUi();
@@ -1370,16 +1597,32 @@ public final class MailList implements SelectionBar.Owner {
     /**
      * Hands the selected messages over once read.
      *
-     * <p>Picked rows as they are; a select-all read from the store off the main
-     * thread.
+     * <p>Picked messages as they are, a thread's and a select-all read from the
+     * store off the main thread. By thread, all is what the rows shown hold:
+     * a message arriving in one left out is left out too.
      */
     private void withSelection(Consumer<List<MailStore.StoredMessage>> act) {
         if (!allSelected) {
-            act.accept(new ArrayList<>(selected.values()));
+            List<Picked> picked = new ArrayList<>(selected.values());
+            reads.execute(
+                    () -> {
+                        List<MailStore.StoredMessage> messages = new ArrayList<>();
+                        for (Picked one : picked) {
+                            MailStore.StoredMessage message =
+                                    one.message() != null
+                                            ? one.message()
+                                            : store.message(one.at()[0], one.at()[1]);
+                            if (message != null) {
+                                messages.add(message);
+                            }
+                        }
+                        hand(messages, act);
+                    });
             return;
         }
         MailStore.Query listed = currentQuery;
         List<MailStore.StoredMessage> outbox = new ArrayList<>(layout.outbox);
+        List<MailThreads.Group> threads = layout.threads;
         Set<String> left = new HashSet<>(excluded);
         reads.execute(
                 () -> {
@@ -1388,7 +1631,30 @@ public final class MailList implements SelectionBar.Owner {
                         messages.addAll(store.all(listed));
                     }
                     messages.removeIf(message -> left.contains(keyOf(message)));
-                    host.postAlive(() -> act.accept(Collections.unmodifiableList(messages)));
+                    if (threads != null) {
+                        Set<String> shown = new HashSet<>();
+                        for (MailThreads.Group thread : threads) {
+                            for (MailThreads.Copy copy : thread.copies) {
+                                shown.add(copy.key());
+                            }
+                        }
+                        messages.removeIf(
+                                message -> !message.pending() && !shown.contains(keyOf(message)));
+                    }
+                    hand(messages, act);
+                });
+    }
+
+    /** Hands messages read over, unless there are none any more. */
+    private void hand(
+            List<MailStore.StoredMessage> messages, Consumer<List<MailStore.StoredMessage>> act) {
+        host.postAlive(
+                () -> {
+                    if (messages.isEmpty()) {
+                        exitSelection();
+                    } else {
+                        act.accept(Collections.unmodifiableList(messages));
+                    }
                 });
     }
 
@@ -1413,9 +1679,9 @@ public final class MailList implements SelectionBar.Owner {
         // flag back, the store counting the unread and not the starred.
         boolean anyUnread = allSelected && layout.unread > 0;
         boolean anyPlain = allSelected;
-        for (MailStore.StoredMessage message : selected.values()) {
-            anyUnread |= !message.seen() && !message.pending();
-            anyPlain |= !message.flagged() && !message.pending();
+        for (Picked picked : selected.values()) {
+            anyUnread |= !picked.seen();
+            anyPlain |= !picked.flagged();
         }
         SelectionBar.show(
                 host,

@@ -55,10 +55,7 @@ use io_gmail::v1::{
     send::{GMAIL_API_BASE, GmailSendError},
 };
 use io_http::coroutine::Http;
-use io_pimdir::summary::{
-    PimdirSummary, derive,
-    mail::{PimdirMailSummary, derive_meta},
-};
+use io_pimdir::summary::{PimdirSummary, mail::PimdirMailSummary};
 use log::debug;
 use rand::random_range;
 
@@ -66,9 +63,9 @@ use crate::{
     client::{Auth, Client, Host, http::HttpWay, throttle},
     error::{BridgeError, converged, coroutine_error},
     mail::{
-        Mailbox, SendFailure, derivable,
+        Mailbox, SendFailure,
         listing::{GMAIL_PAGE, Named, Scope, flags},
-        source_path,
+        references, source_path,
     },
 };
 
@@ -149,11 +146,12 @@ const MAX_TRIES: u32 = 6;
 /// History records per `history.list` page, the API's ceiling.
 const HISTORY_PAGE: u32 = 500;
 
-/// The headers a metadata read asks for: Annex A's summary and addresses.
+/// The headers a metadata read asks for: Annex A's summary and addresses,
+/// and the `References` a thread is joined by.
 ///
 /// `Date` is the header, never Gmail's reception time; `Content-Type`
 /// gives the attachment mark without the body.
-const ENVELOPE_HEADERS: [&str; 8] = [
+const ENVELOPE_HEADERS: [&str; 9] = [
     "Date",
     "From",
     "To",
@@ -161,6 +159,7 @@ const ENVELOPE_HEADERS: [&str; 8] = [
     "Subject",
     "Message-ID",
     "In-Reply-To",
+    "References",
     "Content-Type",
 ];
 
@@ -602,7 +601,7 @@ fn written(id: String, message: GmailMessage, dir: &Path) -> Result<Fetched, Bri
     let path = source_path(dir, &id);
     fs::write(&path, &bytes).map_err(|err| format!("Could not write `{id}`: {err}"))?;
 
-    let derived = derive("message/rfc822", derivable(&bytes));
+    let derived = references::whole(&bytes);
     let summary = match derived.and_then(|derived| derived.summary) {
         Some(PimdirSummary::Mail(summary)) => summary,
         _ => PimdirMailSummary::default(),
@@ -1161,11 +1160,8 @@ fn envelope(message: GmailMessage) -> GmailEnvelope {
     }
     headers.push_str("\r\n");
 
-    let derivation = derive_meta(headers.as_bytes(), message.size_estimate, None);
-    let summary = match derivation.summary {
-        Some(PimdirSummary::Mail(summary)) => summary,
-        _ => PimdirMailSummary::default(),
-    };
+    let summary =
+        references::meta(headers.as_bytes(), message.size_estimate, None).unwrap_or_default();
 
     GmailEnvelope {
         flags: marks(&message.label_ids),
